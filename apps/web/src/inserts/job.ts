@@ -129,6 +129,10 @@ export function clipBudgets(counts: readonly number[], total: number, cap: numbe
   return budgets;
 }
 
+/** Whose inserts a montage takes: the team's, the person's own folders, or both. */
+export const INSERT_SOURCES = ['team', 'mine', 'both'] as const;
+export type InsertSource = (typeof INSERT_SOURCES)[number];
+
 /** The page's settings: what is read, how the plan is made, where the result goes. */
 export interface InsertsSetup {
   voice: Picked | null;

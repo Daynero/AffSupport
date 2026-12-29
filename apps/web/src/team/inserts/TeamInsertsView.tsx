@@ -1,0 +1,271 @@
+import '../../styles/team-inserts.lazy.css';
+import { useId, useState } from 'react';
+import { Clapperboard, ChevronDown, Folder, FolderPlus, FolderX, X } from 'lucide-react';
+import { useI18n, type TranslationKey } from '../../i18n';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import {
+  Badge,
+  Button,
+  Collapse,
+  FileName,
+  IconButton,
+  Progress,
+  Skeleton
+} from '../../components/ui/index';
+import { PaidButton } from '../../studio/ai/PaidButton';
+import { SettingsSection } from '../workspace/SettingsSection';
+
+/** What happened to the clips of a folder since the team was last given them. */
+export const INSERT_CHANGES = ['added', 'renamed', 'moved', 'removed'] as const;
+export type InsertChange = (typeof INSERT_CHANGES)[number];
+
+const CHANGE_WORDS: Record<InsertChange, TranslationKey> = {
+  added: 'teamInsertsAdded',
+  renamed: 'teamInsertsRenamed',
+  moved: 'teamInsertsMoved',
+  removed: 'teamInsertsRemoved'
+};
+
+export interface InsertsRootRow {
+  id: string;
+  name: string;
+  /** In the trash, or erased: its clips are with nobody until it is back. */
+  state: 'live' | 'trashed' | 'gone';
+  folders: number;
+  clips: number;
+  /** How many, and the first of their names. */
+  changes: Record<InsertChange, { count: number; names: string[] }>;
+}
+
+export interface TeamInsertsRun {
+  /** Somebody else's; null when it is the reader's own. */
+  by: string | null;
+  done: number;
+  total: number;
+  /** The clips are looked at, and their themes are being named. */
+  sorting: boolean;
+}
+
+export interface TeamInsertsViewProps {
+  roots: readonly InsertsRootRow[] | null;
+  /** Clips the team takes now; null while it was never given any. */
+  ready: { clips: number; when: string } | null;
+  /** Something the team does not have yet, whether it costs anything or not. */
+  changed: boolean;
+  /** Clips nobody has looked at yet, and how many of them today's чарунки are enough for. */
+  waiting: number;
+  today: number;
+  price: number;
+  missing: number;
+  /** More folders or clips than the studio reads. */
+  limit: string | null;
+  run: TeamInsertsRun | null;
+  error: string | null;
+  /** The space gives its inserts to a whole team of spaces. */
+  spaces: number | null;
+  onAdd(): void;
+  onRemove(id: string): void;
+  onRefresh(): void;
+  onStop(): void;
+}
+
+/** The folders a space gives to its team's studio, what has changed in them, and the one button. */
+export function TeamInsertsView(props: TeamInsertsViewProps) {
+  const { t } = useI18n();
+  const titleId = useId();
+  const { roots, ready, run, spaces } = props;
+  return (
+    <SettingsSection
+      icon={Clapperboard}
+      titleId={titleId}
+      title={t('teamInsertsTitle')}
+      className="team-inserts"
+      aside={
+        ready && (
+          <span className="team-inserts-ready">
+            {spaces !== null && (
+              <Badge size="sm" variant="soft" color="secondary">
+                {t('teamInsertsSpaces', { count: spaces })}
+              </Badge>
+            )}
+            <span>{t('teamInsertsReady', { count: ready.clips, when: ready.when })}</span>
+          </span>
+        )
+      }
+    >
+      {roots === null ? (
+        <Skeleton shape="row" count={2} label={t('teamInsertsTitle')} />
+      ) : (
+        <>
+          {roots.length > 0 && (
+            <ul className="team-inserts-roots">
+              {roots.map(root => (
+                <Root
+                  key={root.id}
+                  root={root}
+                  locked={run !== null}
+                  onRemove={() => props.onRemove(root.id)}
+                />
+              ))}
+            </ul>
+          )}
+          <div className="team-inserts-foot">
+            <Button
+              variant={roots.length ? 'ghost' : 'solid'}
+              color={roots.length ? 'neutral' : 'primary'}
+              leading={<FolderPlus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+              disabled={run !== null}
+              onClick={props.onAdd}
+            >
+              {t(roots.length ? 'insertsAddFolder' : 'teamInsertsChoose')}
+            </Button>
+            {run ? <Run run={run} onStop={props.onStop} /> : <Refresh {...props} />}
+          </div>
+          {props.error && !run && (
+            <p className="team-inserts-error" role="alert">
+              {props.error}
+            </p>
+          )}
+        </>
+      )}
+    </SettingsSection>
+  );
+}
+
+function Refresh(props: TeamInsertsViewProps) {
+  const { t } = useI18n();
+  const { ready, waiting, today, price, missing, limit, changed } = props;
+  if (!changed) return null;
+  const part = waiting > 0 && today < waiting;
+  return (
+    <div className="team-inserts-refresh">
+      {limit ? (
+        <p className="team-inserts-limit">{limit}</p>
+      ) : (
+        <>
+          {part && (
+            <span className="team-inserts-part">
+              {t('teamInsertsToday', { count: today, total: waiting })}
+            </span>
+          )}
+          <PaidButton
+            label={ready ? 'teamInsertsRefresh' : 'teamInsertsLook'}
+            free={ready ? 'teamInsertsRefreshFree' : 'teamInsertsGive'}
+            price={price}
+            missing={missing}
+            foot
+            onPress={props.onRefresh}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Run({ run, onStop }: { run: TeamInsertsRun; onStop(): void }) {
+  const { t } = useI18n();
+  const words = run.sorting
+    ? t('insertsNamingThemes')
+    : t('teamInsertsLooking', { done: run.done, total: run.total });
+  return (
+    <div className="team-inserts-run">
+      <span className="team-inserts-run-copy">
+        <span aria-live="polite">{run.by ? `${run.by} · ${words}` : words}</span>
+        <Progress
+          value={run.sorting || !run.total ? undefined : Math.round((run.done / run.total) * 100)}
+          size="xs"
+          color="primary"
+          decorative
+        />
+      </span>
+      {!run.by && (
+        <IconButton size="sm" label={t('insertsLookStop')} onClick={onStop}>
+          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      )}
+    </div>
+  );
+}
+
+function Root({
+  root,
+  locked,
+  onRemove
+}: {
+  root: InsertsRootRow;
+  locked: boolean;
+  onRemove(): void;
+}) {
+  const { t } = useI18n();
+  const [shown, setShown] = useState<InsertChange | null>(null);
+  // What was open last stays drawn while it folds away.
+  const [last, setLast] = useState<InsertChange>('added');
+  const listId = useId();
+  const live = root.state === 'live';
+  const Icon = live ? Folder : FolderX;
+  const names = root.changes[last];
+  return (
+    <li className="team-inserts-root" data-state={root.state}>
+      <div className="team-inserts-row">
+        <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        <span className="team-inserts-copy">
+          <strong>
+            <FileName name={root.name} />
+          </strong>
+          <span>
+            {live
+              ? t('insertsScanFound', { folders: root.folders, clips: root.clips })
+              : t(root.state === 'trashed' ? 'teamInsertsTrashed' : 'teamInsertsGone')}
+          </span>
+        </span>
+        <span className="team-inserts-changes">
+          {live &&
+            INSERT_CHANGES.filter(change => root.changes[change].count > 0).map(change => (
+              <Button
+                key={change}
+                size="xs"
+                variant="soft"
+                color={change === 'removed' ? 'neutral' : 'secondary'}
+                aria-expanded={shown === change}
+                aria-controls={listId}
+                trailing={
+                  <ChevronDown
+                    size={14}
+                    strokeWidth={ICON_STROKE}
+                    aria-hidden="true"
+                    className={shown === change ? 'team-inserts-turn is-open' : 'team-inserts-turn'}
+                  />
+                }
+                onClick={() => {
+                  setLast(change);
+                  setShown(now => (now === change ? null : change));
+                }}
+              >
+                {t(CHANGE_WORDS[change], { count: root.changes[change].count })}
+              </Button>
+            ))}
+        </span>
+        <IconButton
+          size="sm"
+          label={t('insertsRemoveFolder', { name: root.name })}
+          disabled={locked}
+          onClick={onRemove}
+        >
+          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      </div>
+      <Collapse open={shown !== null}>
+        <ul id={listId} className="team-inserts-names">
+          {names.names.map((name, index) => (
+            <li key={`${index}-${name}`}>
+              <FileName name={name} />
+            </li>
+          ))}
+          {names.count > names.names.length && (
+            <li>{t('teamInsertsMore', { count: names.count - names.names.length })}</li>
+          )}
+        </ul>
+      </Collapse>
+    </li>
+  );
+}
