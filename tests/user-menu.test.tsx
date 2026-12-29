@@ -18,6 +18,13 @@ vi.mock('../apps/web/src/lib/referral-flag', () => ({
   useReferralUi: () => referral.on
 }));
 
+// Paying itself is a switch of its own: on the trial it is open and the friend programme is not.
+const billing = vi.hoisted(() => ({ on: true }));
+vi.mock('../apps/web/src/lib/billing-open', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/lib/billing-open')>()),
+  useBillingOpen: () => billing.on
+}));
+
 // The atlas and the guides are off in the product (no videos yet).
 const guides = vi.hoisted(() => ({ on: false }));
 vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
@@ -62,6 +69,7 @@ afterEach(() => {
   answerNews(null);
   vi.unstubAllEnvs();
   referral.on = true;
+  billing.on = true;
   guides.on = false;
   vi.restoreAllMocks();
 });
@@ -139,6 +147,26 @@ describe('user menu', () => {
 
     expect(screen.queryByRole('menuitem', { name: /Bring a friend/ })).toBeNull();
     expect(screen.getByRole('menuitem', { name: 'Spaces' })).toBeTruthy();
+  });
+
+  it('leads to the plan while paying is open, with the friend programme off (the trial)', () => {
+    referral.on = false;
+    render(<UserMenu />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Plan' }));
+
+    expect(location.pathname).toBe('/billing');
+  });
+
+  it('has no plan row while paying is closed', () => {
+    referral.on = false;
+    billing.on = false;
+    render(<UserMenu />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+
+    expect(screen.queryByRole('menuitem', { name: 'Plan' })).toBeNull();
   });
 
   it('reopens Soty updates from the menu, even after an update was cancelled', () => {

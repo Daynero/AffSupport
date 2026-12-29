@@ -28,6 +28,7 @@ import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
 import { analytics } from '../analytics/service';
 import { REFERRAL } from '../lib/tariff-plans';
+import { useBillingOpen } from '../lib/billing-open';
 import { useReferralUi } from '../lib/referral-flag';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
@@ -65,6 +66,7 @@ import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
  *   narrow bar only the avatar remains.
  */
 export function UserMenu() {
+  const paying = useBillingOpen();
   const referralUi = useReferralUi();
   const { user, profile, isAdmin, signOut, status } = useAuth();
   const { t, language, setLanguage } = useI18n();
@@ -134,7 +136,8 @@ export function UserMenu() {
       trailing: here('/account') ? hereMark : undefined,
       onSelect: () => navigateTo('/account')
     },
-    ...(referralUi
+    /* Paying can be open without the friend programme: the trial (101) is. */
+    ...(paying
       ? [
           {
             id: 'billing',

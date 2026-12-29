@@ -385,6 +385,12 @@ describe('the trial in the administration', () => {
     await waitFor(() => expect(screen.queryByText('head@example.com')).toBeNull());
   });
 
+  it('keeps a width for every column, so a phone scrolls and cuts no button', async () => {
+    render(<BillingTrialCard tariffs={[]} client={admin()} />);
+    const table = await screen.findByRole('table');
+    expect(table.style.getPropertyValue('--ui-table-columns')).not.toContain('minmax(0');
+  });
+
   it('says so when nobody has this address, and has no card on an older server', async () => {
     const { container } = render(<BillingTrialCard tariffs={[]} client={admin()} />);
     fireEvent.change(await screen.findByLabelText(/email/iu), {

@@ -138,7 +138,8 @@ export function BillingTrialCard({
         <Table
           size="sm"
           className="admin-table"
-          columns="minmax(0, 2fr) minmax(0, 2fr) minmax(0, 2fr) auto"
+          // Floors, so a phone scrolls the table in its frame instead of cutting «Порахувати».
+          columns="minmax(180px, 2fr) minmax(180px, 2fr) minmax(max-content, 2fr) auto"
           aria-labelledby={headingId}
         >
           <TableHeader>
