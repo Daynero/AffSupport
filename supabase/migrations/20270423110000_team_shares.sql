@@ -196,7 +196,7 @@ begin
 end;
 $$;
 
--- What the head needs for the team as it is, with these spaces beside it.
+-- What the head needs for the team as it is, with these spaces beside it. A Drive space joins no team.
 create function private.crew_needs(p_home uuid, p_teams uuid[]) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('gb', sum(x.gb), 'buyers', sum(x.buyers), 'helpers', sum(x.helpers))
@@ -212,6 +212,7 @@ language sql stable security definer set search_path = '' as $$
         from (select c.team_id from private.crew_spaces as c where c.home_id = p_home
               union select u.id from unnest(p_teams) as u(id)) as asked(team_id)
         join public.teams as t on t.id = asked.team_id and t.status = 'active' and t.id <> p_home
+             and private.space_is_r2(t.id)
         left join private.crew_shares as s on s.team_id = t.id and s.home_id = p_home
         cross join lateral private.crew_brings(t.id) as b) as x;
 $$;
