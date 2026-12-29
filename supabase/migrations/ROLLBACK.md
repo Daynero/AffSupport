@@ -8551,3 +8551,9 @@ every joined space is on its own plan again, with the days it stood given back.
 
 Adds six rows to `public.team_error_codes`. Nothing to undo: a code nobody raises does no harm, and
 receipts already written may name it.
+
+## 20270423130000 — what the analytics reads of the trial and the shares
+
+Adds the view `public.analytics_crew_spaces` and the column `trial` at the end of
+`public.analytics_billing_invoices`. To take it out, run
+`supabase/rollback/20270423130000_team_trial_analytics.sql`, before that of 20270423110000.

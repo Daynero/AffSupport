@@ -5,6 +5,8 @@ import type { ResolvedPeriod } from './types.js';
  * 099: payments. `billing` sums the invoices created in the period and lists the ones a person has
  * to look at; `billing <invoice-id>` tells one invoice's story from the journal.
  *
+ * What a head «pays» on the trial (101) is told apart and never added to the money.
+ *
  * Both views are written by the database in the transaction that moves the money's state, so what
  * they say is proven. What they cannot say is in `blind_spots`.
  */
@@ -26,6 +28,8 @@ export interface BillingInvoiceRow {
   refunded_at: string | null;
   /** The money went back and what it bought is still there. */
   take_back_pending: boolean;
+  /** 101: paid with a press on the trial. No money moved, and it is nobody's sale. */
+  trial: boolean;
 }
 export interface BillingJournalRow {
   at: string;
@@ -39,6 +43,7 @@ export interface BillingJournalRow {
 }
 export interface BillingData {
   supported: boolean;
+  /** Invoices of the trial (101) are apart, in `trial`, and in none of these numbers. */
   summary: {
     invoices: number;
     by_status: Record<string, number>;
@@ -50,6 +55,8 @@ export interface BillingData {
     without_page: number;
     pay_minutes_p50: number | null;
   } | null;
+  /** 101: the plans tried without money, in the period; null when the mark is not in this database. */
+  trial: { invoices: number; by_status: Record<string, number>; pretended_cents: number } | null;
   /** Every invoice that waits for a person, whatever the period. */
   attention: BillingInvoiceRow[];
   /** Provider events that fit no invoice or payment of ours, in the period. */
@@ -108,8 +115,11 @@ const invoiceRow = (row: Record<string, unknown>): BillingInvoiceRow => ({
   created_at: iso(row.created_at)!,
   paid_at: iso(row.paid_at),
   refunded_at: iso(row.refunded_at),
-  take_back_pending: row.take_back_pending === true
+  take_back_pending: row.take_back_pending === true,
+  trial: row.trial === true
 });
+const kept = (rows: BillingInvoiceRow[]) =>
+  rows.reduce((sum, row) => sum + row.received_cents - row.refunded_cents, 0);
 
 const LIMIT = 20_000;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -123,6 +133,7 @@ export async function getBilling(
   const empty: BillingData = {
     supported: false,
     summary: null,
+    trial: null,
     attention: [],
     unknown_events: null,
     invoice: null,
@@ -174,7 +185,16 @@ export async function getBilling(
     };
   }
 
-  const rows = (
+  const [mark] = await query<{ present: boolean }>(
+    `select count(*) = 1 as present from information_schema.columns
+      where table_schema = 'public' and table_name = 'analytics_billing_invoices' and column_name = 'trial'`,
+    []
+  );
+  if (!mark?.present)
+    blind_spots.push(
+      'The mark of the trial is not in this database (migration 20270423130000): invoices paid without money, if there are any, are counted as sales.'
+    );
+  const every = (
     await query<Record<string, unknown>>(
       `select * from public.analytics_billing_invoices
         where ($1::timestamptz is null or created_at >= $1::timestamptz)
@@ -183,10 +203,12 @@ export async function getBilling(
       [period.start, period.end]
     )
   ).map(invoiceRow);
-  if (rows.length > LIMIT) {
-    rows.length = LIMIT;
+  if (every.length > LIMIT) {
+    every.length = LIMIT;
     blind_spots.push(`Only the newest ${LIMIT} invoices of the period are counted.`);
   }
+  const rows = every.filter(row => !row.trial);
+  const tried = every.filter(row => row.trial);
   const waiting = await query<Record<string, unknown>>(
     `select * from public.analytics_billing_invoices
       where attention is not null order by updated_at desc limit 200`,
@@ -218,7 +240,7 @@ export async function getBilling(
       invoices: rows.length,
       by_status: tally(rows, 'status'),
       by_kind: tally(rows, 'kind'),
-      net_cents: rows.reduce((sum, row) => sum + row.received_cents - row.refunded_cents, 0),
+      net_cents: kept(rows),
       bonus_cents: rows
         .filter(row => row.status === 'paid')
         .reduce((sum, row) => sum + row.bonus_cents, 0),
@@ -229,7 +251,15 @@ export async function getBilling(
         ? Math.round(minutes[Math.ceil(minutes.length / 2) - 1]! * 10) / 10
         : null
     },
-    attention: waiting.map(invoiceRow),
+    trial: mark?.present
+      ? {
+          invoices: tried.length,
+          by_status: tally(tried, 'status'),
+          pretended_cents: kept(tried)
+        }
+      : null,
+    // Half a sum on the trial waits for its head's next press, not for a person.
+    attention: waiting.map(invoiceRow).filter(row => !row.trial),
     unknown_events: num(unknown?.n ?? 0),
     referral,
     blind_spots
@@ -280,7 +310,7 @@ const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 export function formatBilling(data: BillingData): string {
   const lines: string[] = [];
   const line = (row: BillingInvoiceRow) =>
-    `${row.id}  ${row.kind}${row.plan_code ? ` ${row.plan_code}` : ''}  ${usd(row.amount_cents)}  ${row.status}${row.attention ? `  ${row.attention}` : ''}${row.take_back_pending ? '  plan not taken back yet' : ''}`;
+    `${row.id}  ${row.kind}${row.plan_code ? ` ${row.plan_code}` : ''}  ${usd(row.amount_cents)}  ${row.status}${row.attention ? `  ${row.attention}` : ''}${row.take_back_pending ? '  plan not taken back yet' : ''}${row.trial ? '  trial, no money' : ''}`;
   if (data.summary) {
     const s = data.summary;
     lines.push(
@@ -290,6 +320,11 @@ export function formatBilling(data: BillingData): string {
       ...data.attention.map(row => `  ${line(row)}`)
     );
   }
+  if (data.trial?.invoices)
+    lines.push(
+      `Trial without money: ${data.trial.invoices} invoices, ${usd(data.trial.pretended_cents)} pretended`,
+      ...Object.entries(data.trial.by_status).map(([status, count]) => `  ${status}: ${count}`)
+    );
   if (data.referral) {
     const { cash_open: open, totals, requests, waiting } = data.referral;
     lines.push(

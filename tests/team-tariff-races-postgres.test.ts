@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localPostgres, startLocalPostgres, type LocalPostgres } from './support/local-postgres';
@@ -361,4 +362,28 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     for (const team of own)
       expect([await held(team), await allowed(team), await days(team)]).toEqual([false, true, 20]);
   }, 120_000);
+
+  it('is taken out while spaces live on the plan of a head, and goes back in', async () => {
+    const h = await head();
+    const own = [await joiner(2), await joiner(3)];
+    for (const j of own) await put(h.team, j.team)(a);
+    expect(await held(own[0]!.team)).toBe(true);
+    const names = [
+      '20270423100000_team_tariff_trial',
+      '20270423110000_team_shares',
+      '20270423130000_team_trial_analytics'
+    ];
+    const file = (kind: string, name: string) =>
+      readFileSync(`supabase/${kind}/${name}.sql`, 'utf8');
+    for (const name of [...names].reverse()) await db.db.exec(file('rollback', name));
+    for (const j of own)
+      expect([await allowed(j.team), await days(j.team), await seats(j.team)]).toEqual([
+        true,
+        20,
+        expect.any(Number)
+      ]);
+    expect(await w.value("to_regclass('private.crew_shares') is null")).toBe(true);
+    for (const name of names) await db.db.exec(`begin; ${file('migrations', name)} commit;`);
+    expect(await w.value('private.task_cleanup_coverage_verified()')).toBe(true);
+  });
 });

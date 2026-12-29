@@ -150,7 +150,7 @@
 
 ## Діагностика
 
-`npm run analytics -- billing` показує мітку `trial` окремо від виручки; `diagnose <простір>` — чи під
+`npm run analytics -- billing` показує мітку `trial` окремо від виручки; `space-storage <простір>` (`crew`) — чи під
 командою, чия, частка, від якого дня, власний строк. Журнал — `space_tariff_events` з `stoodFrom` і `stoodDays`.
 
 ## Приймання

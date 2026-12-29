@@ -69,6 +69,12 @@ export interface SpaceStorageDiagnosis {
    * ids and numbers only. Null for all spaces, before that projection, and off the team's plan.
    */
   team_pool: Record<string, unknown> | null;
+  /**
+   * The team of spaces the one space asked for is in (101, 20270423130000): whose plan it lives on, its
+   * share and since when, what it uses, its own plan underneath. Null for all spaces, off a team, and
+   * before that projection.
+   */
+  crew: Record<string, unknown> | null;
   findings: string[];
   blind_spots: string[];
 }
@@ -285,6 +291,47 @@ function findings(spaces: readonly SpaceStorageRow[], asOf: number): string[] {
   return out;
 }
 
+/** The same of the team of spaces; `present` as in `teamPool`. */
+async function crewOf(
+  id: string
+): Promise<{ present: boolean; crew: Record<string, unknown> | null }> {
+  if (!(await hasProjection('analytics_crew_spaces'))) return { present: false, crew: null };
+  const [raw] = await query<{ crew: unknown }>(
+    'select crew from public.analytics_crew_spaces where team_id = $1::uuid',
+    [id]
+  );
+  return { present: true, crew: object(raw?.crew) };
+}
+const object = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+function crewFindings(crew: Record<string, unknown> | null): string[] {
+  if (!crew) return [];
+  const out: string[] = [];
+  const share = object(crew.share);
+  const uses = object(crew.uses);
+  if (crew.plan_held !== true)
+    out.push(
+      crew.head === true
+        ? 'team of spaces: the head has no «Team» plan the spaces can live on; each is on its own'
+        : 'team of spaces: the head’s plan is not in force; this space is on its own'
+    );
+  else if (crew.head !== true && !share)
+    out.push(
+      'team of spaces: the head’s plan is in force and this space is not on it yet (crew_sync)'
+    );
+  if (share && uses) {
+    if (Number(uses.gb) > Number(share.gb))
+      out.push(`team of spaces: ${uses.gb} GB used of a share of ${share.gb}; uploads are refused`);
+    const places = Number(share.buyers) + Number(share.helpers);
+    if (Number(uses.people) > places)
+      out.push(`team of spaces: ${uses.people} people on ${places} places`);
+  }
+  return out;
+}
+
 /** `present`: whether this database has the projection at all; without it "no pool" is not known. */
 async function teamPool(
   id: string
@@ -333,6 +380,7 @@ export async function getSpaceStorageDiagnosis(
       spaces: [],
       public_links: null,
       team_pool: null,
+      crew: null,
       findings: [],
       blind_spots: [
         'The space storage projection (analytics_space_storage, 057) is not in this database: nothing about R2 spaces can be said, not even zero.',
@@ -345,6 +393,7 @@ export async function getSpaceStorageDiagnosis(
       spaces: [],
       public_links: null,
       team_pool: null,
+      crew: null,
       findings: [],
       blind_spots: BLIND_SPOTS
     };
@@ -357,14 +406,17 @@ export async function getSpaceStorageDiagnosis(
   const spaces = rows.slice(0, LIMIT).map(row);
   const links = id === null ? await publicLinks() : null;
   const shared = id === null ? null : await teamPool(id);
+  const crew = id === null ? null : await crewOf(id);
   return {
     status: 'ok',
     spaces,
     public_links: links,
     team_pool: shared?.pool ?? null,
+    crew: crew?.crew ?? null,
     findings: [
       ...findings(spaces, Date.parse(asOf)),
       ...poolFindings(shared?.pool ?? null),
+      ...crewFindings(crew?.crew ?? null),
       ...(links && links.queued_failing > 0
         ? [
             `public links: ${links.queued_failing} file(s) failed to prepare and are tried again (${links.error_code ?? 'UNKNOWN'})`
@@ -376,6 +428,11 @@ export async function getSpaceStorageDiagnosis(
       ...(shared && !shared.present
         ? [
             'The team pool projection (analytics_team_pools) is not in this database: whether shares hold anyone here is unknown.'
+          ]
+        : []),
+      ...(crew && !crew.present
+        ? [
+            'The projection of teams of spaces (analytics_crew_spaces) is not in this database: whether the space lives on another’s plan is unknown.'
           ]
         : []),
       ...BLIND_SPOTS

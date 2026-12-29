@@ -124,6 +124,34 @@ describe('space-storage', () => {
     expect((await getSpaceStorageDiagnosis(LIVE, AS_OF)).public_links).toBeNull();
   });
 
+  it('says whose plan a space of a team lives on, and what is wrong with its share', async () => {
+    await db.exec(`${PROJECTION};`);
+    const unknown = await getSpaceStorageDiagnosis(LIVE, AS_OF);
+    expect(unknown.crew).toBeNull();
+    expect(unknown.blind_spots.join(' ')).toContain('analytics_crew_spaces');
+
+    const on = {
+      head: false,
+      plan_held: true,
+      share: { gb: 10, buyers: 1, helpers: 1 },
+      uses: { gb: 12, buyers: 1, people: 3 }
+    };
+    await db.exec(`create table public.analytics_crew_spaces(team_id uuid, crew jsonb);
+      insert into public.analytics_crew_spaces values ('${LIVE}', '${JSON.stringify(on)}'),
+        ('${GONE}', '{"head":true,"plan_held":false,"share":null}');`);
+    const known = await getSpaceStorageDiagnosis(LIVE, AS_OF);
+    expect(known.crew).toEqual(on);
+    expect(known.findings).toEqual([
+      'team of spaces: 12 GB used of a share of 10; uploads are refused',
+      'team of spaces: 3 people on 2 places'
+    ]);
+    expect(known.blind_spots.join(' ')).not.toContain('analytics_crew_spaces');
+    expect((await getSpaceStorageDiagnosis(GONE, AS_OF)).findings.join(' ')).toMatch(
+      /each is on its own/u
+    );
+    expect((await getSpaceStorageDiagnosis(null, AS_OF)).crew).toBeNull();
+  });
+
   it('shows the pool of one team and who is out of room, and says when it cannot know', async () => {
     await db.exec(`${PROJECTION};`);
     const unknown = await getSpaceStorageDiagnosis(LIVE, AS_OF);

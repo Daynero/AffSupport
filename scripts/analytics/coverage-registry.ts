@@ -2911,7 +2911,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'A webhook with a wrong signature and an event the database could not record: the edge function log only (BILLING_WEBHOOK_REFUSED, BILLING_EVENT_NOT_RECORDED).',
       'What was chosen on the way to an invoice that was never made: only the screens are known (team.billing_screens).'
     ],
-    note: '099, switched off (private.billing_settings.enabled = false), so no rows is the expected answer until it is opened. Every step is a row the database wrote in the transaction that moved the money: `billing --json` for the sums, attention and events without an invoice, `billing <invoice-id> --json` for one story. Views public.analytics_billing_invoices and analytics_billing_journal carry no person, space, page address, provider reference or payment id. An absent view is unknown, not zero.'
+    note: '099, switched off (private.billing_settings.enabled = false), so no rows is the expected answer until it is opened. Every step is a row the database wrote in the transaction that moved the money: `billing --json` for the sums, attention and events without an invoice, `billing <invoice-id> --json` for one story. Views public.analytics_billing_invoices and analytics_billing_journal carry no person, space, page address, provider reference or payment id. An absent view is unknown, not zero. 101: a head on the trial of the «Team» plan pays with a press; those invoices carry `trial`, are counted apart in data.trial and are in no sum of money. The team of spaces such a plan carries: `space-storage <space> --json` → data.crew.'
   },
   {
     id: 'team.referral_cash',

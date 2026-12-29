@@ -640,6 +640,59 @@ describe('what the sites that are out read', () => {
   });
 });
 
+describe('what the analytics reads (20270423130000)', () => {
+  const name = '20270423130000_team_trial_analytics.sql';
+  const crew = (team: string) =>
+    value<Record<string, unknown>>(
+      '(select crew from public.analytics_crew_spaces where team_id = $1)',
+      [team]
+    );
+
+  it('tells whose plan a space lives on, by ids and numbers', async () => {
+    const { user, team: home } = await headWith({ until: '2027-01-30', helpers: 1 });
+    const { team } = await buyer({ until: '2027-01-05' });
+    await fill(team, 3);
+    await join(home, team);
+    await set(user, home, team, 40, 2, 1);
+    const old = await db.root<Record<string, unknown>>(
+      'select * from public.analytics_billing_invoices order by id limit 1'
+    );
+    await db.db.exec(`begin; ${readFileSync(`supabase/migrations/${name}`, 'utf8')} commit;`);
+    const [invoice] = await db.root<Record<string, unknown>>(
+      'select * from public.analytics_billing_invoices order by id limit 1'
+    );
+    expect(invoice).toMatchObject({ ...old[0], trial: true });
+
+    expect(await crew(team)).toMatchObject({
+      home_id: home,
+      head: false,
+      plan_held: true,
+      plan_until: '2027-01-30',
+      held_from: '2026-12-30',
+      share: { gb: 40, buyers: 2, helpers: 1 },
+      uses: { gb: 3, buyers: 1, people: 1 },
+      days_stand: true,
+      own: { plan: 'solo', ends_on: '2027-01-05', revoked: false }
+    });
+    expect(await crew(home)).toMatchObject({
+      head: true,
+      held_from: null,
+      share: null,
+      spaces: [{ team_id: team, gb: 40, buyers: 2, helpers: 1 }]
+    });
+    // After the head's plan the same view says who is on their own, and nobody but the reader asks it.
+    at('2027-02-10');
+    await db.root('select private.crew_sync_due()');
+    expect(await crew(team)).toMatchObject({ plan_held: false, share: null, held_from: null });
+    for (const role of ['anon', 'authenticated', 'service_role'])
+      expect(
+        await value(`has_table_privilege('${role}', 'public.analytics_crew_spaces', 'select')
+          or has_function_privilege('${role}', 'private.crew_diagnosis(uuid)', 'execute')`)
+      ).toBe(false);
+    await db.db.exec(readFileSync(`supabase/rollback/${name}`, 'utf8'));
+  });
+});
+
 describe('the way back', () => {
   it('returns every space to its own plan and leaves the database as it was', async () => {
     const { team: home } = await headWith();
@@ -649,8 +702,14 @@ describe('the way back', () => {
     await db.db.exec(readFileSync('supabase/rollback/20270423110000_team_shares.sql', 'utf8'));
     expect(await until(team)).toBe('2027-01-26');
     const left = changes(before, await snapshotDatabase(db));
-    // The rows are this file's own.
-    expect(left.filter(line => !/^\+ (tariffs|members|events|payments): /.test(line))).toEqual([]);
+    // The rows are this file's own; the view keeps the mark of the trial, as the invoice does.
+    expect(
+      left.filter(
+        line =>
+          !/^\+ (tariffs|members|events|payments): /.test(line) &&
+          !/^. (views|columns): analytics_billing_invoices/.test(line)
+      )
+    ).toEqual([]);
     await applyMigrationsAfter(db, BEFORE, NEXT);
   });
 });
