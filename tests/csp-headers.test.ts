@@ -131,6 +131,14 @@ describe('the content policy', () => {
     expect(directive('connect-src')).not.toContain('youtube');
   });
 
+  it('lets the press on a poster start that player, and lets no one else start by itself (094)', () => {
+    const permissions = /Permissions-Policy:\s*(.+)/u.exec(headers)?.[1] ?? '';
+    // `self` is what the page passes on to the frame: without it the player stands still.
+    expect(permissions.split(', ')).toContain('autoplay=(self "https://www.youtube-nocookie.com")');
+    expect(permissions).toContain('encrypted-media=()');
+    expect(permissions).not.toContain('*');
+  });
+
   it('does not set the embedder policy', () => {
     // Deliberate: it would break the loopback handshake frame and cross-origin
     // avatars, both of which are load-bearing.
