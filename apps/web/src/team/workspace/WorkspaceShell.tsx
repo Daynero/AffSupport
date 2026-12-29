@@ -62,6 +62,8 @@ import { LazySpaceFolderEntry } from '../space-folder/LazySpaceFolderEntry';
 import { spaceOnR2 } from '../storage/spaceSignals';
 import { useSpriteRebuilder } from '../storage/useSpriteRebuilder';
 import type { SpaceSettingsClient } from './SpaceSettings';
+import { useGivenInserts } from '../inserts/givenStore';
+import { useInsertsKeeper } from '../inserts/useInsertsKeeper';
 import { SettingsDialog } from './SettingsDialog';
 import { LazyCatalogUpdaterDialog } from '../catalog-updater/LazyCatalogUpdaterDialog';
 import { useCatalogUpdater } from '../catalog-updater/useCatalogUpdater';
@@ -302,6 +304,9 @@ const CONTENT_TABS: { section: TeamSection; label: TranslationKey }[] = [
   { section: 'accounts', label: 'teamSectionAccounts' },
   { section: 'members', label: 'teamSectionMembers' }
 ];
+
+/** The sections a content manager (100) is not shown; an address of one still opens. */
+const NOT_CONTENT: ReadonlySet<TeamSection> = new Set(['launches', 'accounts']);
 
 /** How often the listing re-reads itself while the catalogue is being written. */
 const INDEXING_REFRESH_MS = 5_000;
@@ -570,6 +575,11 @@ export function WorkspaceShell({
    * built with the space; the rest follow in idle time (below), so a press on a
    * tab finds its board already there.
    */
+  useInsertsKeeper(teamId);
+  // A content manager works with files and tasks: launches and accounts are not theirs.
+  const content = useGivenInserts(teamId)?.content === true;
+  const contentNow = useRef(content);
+  contentNow.current = content;
   const [remembered, setVisited] = useState<ReadonlySet<TeamSection>>(() => new Set([section]));
   useEffect(() => {
     setVisited(previous => (previous.has(section) ? previous : new Set(previous).add(section)));
@@ -748,6 +758,7 @@ export function WorkspaceShell({
       if (cancelled) return;
       const target = queue.shift();
       if (!target) return;
+      if (contentNow.current && NOT_CONTENT.has(target)) return next();
       const mount = () => {
         if (cancelled) return;
         if (document.visibilityState === 'hidden' || onScreen.current === 'studio') {
@@ -1593,7 +1604,9 @@ export function WorkspaceShell({
                         goToSection(tab.id);
                       }}
                       items={CONTENT_TABS.filter(
-                        tab => tab.section !== 'uploads' || uploadsShown
+                        tab =>
+                          (tab.section !== 'uploads' || uploadsShown) &&
+                          !(content && NOT_CONTENT.has(tab.section) && tab.section !== section)
                       ).map(tab => ({
                         id: tab.section,
                         label: t(tab.label),

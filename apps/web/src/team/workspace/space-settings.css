@@ -627,3 +627,12 @@
     order: -1;
   }
 }
+
+/* Something in the room behind the tab waits for its person. */
+.team-settings-tab-dot {
+  display: block;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-primary-solid);
+}

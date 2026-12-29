@@ -1,9 +1,9 @@
 import './space-settings.css';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleUserRound, Link2 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { initials } from '../../components/UserAvatar';
-import { Button, Link, Separator } from '../../components/ui/index';
+import { Button, Link, Separator, Skeleton, Tabs } from '../../components/ui/index';
 import { isR2Space } from '../../api/space-storage';
 import { useI18n } from '../../i18n';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
@@ -27,13 +27,20 @@ import { poolPieces } from '../pool/refusal';
 import { SpaceTariffSection } from '../tariffs/SpaceTariffSection';
 import { CatalogVideoR2UsageSection } from '../tariffs/CatalogVideoR2UsageSection';
 import type { TeamSettingsTab } from '../routes';
-import { Tabs } from '../../components/ui/index';
+import { insertsReview, useGivenInserts } from '../inserts/givenStore';
+import type { FolderPickerClient } from '../catalog/FolderPicker';
 import type { StorageHealth } from '@video-compressor/shared';
 
 /* A team's pool, or the tariff as it is: known once the pool of an R2 space is read. */
 const { Component: SpacePlanSection } = recoverableLazy(
   poolPieces,
   pieces => pieces.SpacePlanSection
+);
+
+/* What a space gives to the Studio of its team: only the spaces of a team load it. */
+const { Component: TeamInsertsTab, preload: preloadTeamInserts } = recoverableLazy(
+  () => import('../inserts/TeamInsertsTab'),
+  module => module.TeamInsertsTab
 );
 
 export interface SharePreferenceSettingsClient {
@@ -184,15 +191,32 @@ export function SpaceSettings({
     onBeforeCloseChange?.(allowLeave);
     return () => onBeforeCloseChange?.(() => true);
   }, [allowLeave, onBeforeCloseChange]);
-  const tabs = [
+  const given = useGivenInserts(teamId);
+  const keepsInserts = given?.team === true && given.manage;
+  const insertsChanged = insertsReview.use(keepsInserts ? teamId : null).value?.changed === true;
+  useEffect(() => {
+    if (keepsInserts) void preloadTeamInserts();
+  }, [keepsInserts]);
+  const [asked, setTab] = useState<TeamSettingsTab>(initialTab ?? 'general');
+  // Until the space has said whether it has inserts, a link to them waits on their room.
+  const inserts = keepsInserts || (given === undefined && asked === 'inserts');
+  // The rest of the settings are not a content manager's.
+  const only = given?.content === true && keepsInserts;
+  const tab = only ? 'inserts' : asked === 'inserts' && !inserts ? 'general' : asked;
+  const every: { id: TeamSettingsTab; label: string; badge?: ReactNode }[] = [
     { id: 'general' as const, label: t('teamSettingsTabGeneral') },
     { id: 'tags' as const, label: t('teamSettingsTabTags') },
     { id: 'restitch' as const, label: t('teamSettingsTabRestitch') },
-    { id: 'product-catalog' as const, label: t('teamSettingsTabProductCatalog') }
+    { id: 'product-catalog' as const, label: t('teamSettingsTabProductCatalog') },
+    {
+      id: 'inserts' as const,
+      label: t('teamInsertsTitle'),
+      badge: insertsChanged ? (
+        <span className="team-settings-tab-dot" role="img" aria-label={t('teamInsertsChanged')} />
+      ) : undefined
+    }
   ];
-  const [tab, setTab] = useState<(typeof tabs)[number]['id']>(() =>
-    initialTab && tabs.some(item => item.id === initialTab) ? initialTab : 'general'
-  );
+  const tabs = every.filter(({ id }) => (id === 'inserts' ? inserts : !only));
   const sectionRef = useRef<HTMLElement>(null);
   const changed = () => {
     setRevision(value => value + 1);
@@ -253,7 +277,7 @@ export function SpaceSettings({
               sectionRef.current?.closest('.modal')?.scrollTo({ top: 0 });
             }}
             panelId={id => `team-settings-panel-${id}`}
-            items={tabs.map(item => ({ id: item.id, label: item.label }))}
+            items={tabs}
           />
           {onOpenAccount && (
             <>
@@ -367,6 +391,16 @@ export function SpaceSettings({
             client={client}
             onDraftChange={setCatalogDraft}
           />
+        )}
+
+        {tab === 'inserts' && keepsInserts && (
+          <Suspense fallback={<Skeleton shape="row" count={3} label={t('teamInsertsTitle')} />}>
+            <TeamInsertsTab
+              key={teamId}
+              teamId={teamId}
+              client={client as unknown as FolderPickerClient}
+            />
+          </Suspense>
         )}
       </div>
     </section>

@@ -51,6 +51,7 @@ interface Review {
   } | null;
 }
 interface Inserts {
+  resume: boolean;
   team: boolean;
   manage: boolean;
   folders: string[];
@@ -304,16 +305,24 @@ describe('the version the team takes', () => {
         state,
         done
       ]);
-    expect(await hold(DESIGNER, 'job-one-1', 'run')).toMatchObject({ by: null, job: 'job-one-1' });
-    expect(await hold(HEAD, 'job-two-2', 'run', 5)).toMatchObject({
+    const resume = async (user: string) => (await inserts(user, home)).resume;
+    expect(await hold(DESIGNER, 'job-one-1', 'start')).toMatchObject({
+      by: null,
+      job: 'job-one-1'
+    });
+    expect(await hold(HEAD, 'job-two-2', 'start', 5)).toMatchObject({
       by: 'designer',
       job: null,
       done: 1
     });
     expect(await hold(HEAD, 'job-two-2', 'stop')).toMatchObject({ by: 'designer', live: true });
     expect(await hold(DESIGNER, 'job-one-1', 'later')).toMatchObject({ later: true, live: false });
-    expect(await hold(HEAD, 'job-two-2', 'run')).toMatchObject({ by: null, job: 'job-two-2' });
-    expect(await hold(HEAD, 'job-two-2', 'stop')).toBeNull();
+    expect([await resume(DESIGNER), await resume(HEAD)]).toEqual([true, false]);
+    expect(await hold(HEAD, 'job-two-2', 'start')).toMatchObject({ by: null, job: 'job-two-2' });
+    expect(await resume(DESIGNER)).toBe(false);
+    // Stopped from another tab: the one at work is told by its next word, and does not begin again.
+    expect(await hold(HEAD, 'job-of-another-tab', 'stop')).toBeNull();
+    expect(await hold(HEAD, 'job-two-2', 'run')).toBeNull();
   });
 });
 

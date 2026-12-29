@@ -62,9 +62,11 @@ export interface TeamInsertsViewProps {
   /** Clips nobody has looked at yet, and how many of them one press can do today. */
   waiting: number;
   today: number;
-  /** Of today's part: nothing within the tariff of the team. */
-  price: number;
+  /** Of today's part: nothing within the tariff of the team. Null until it is counted. */
+  price: number | null;
   missing: number;
+  /** Clips whose frames are still being made: they are looked at after that. */
+  preparing: number;
   /** More folders or clips than the studio reads. */
   limit: string | null;
   run: TeamInsertsRun | null;
@@ -136,6 +138,11 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
             {/* Whoever still has чарунки today can take the next part of somebody else's run. */}
             {(!run || (run.tomorrow && run.by !== null)) && <Refresh {...props} />}
           </div>
+          <Collapse open={props.preparing > 0 && !working}>
+            <p className="team-inserts-preparing" role="status">
+              {t('teamInsertsPreparing', { count: props.preparing })}
+            </p>
+          </Collapse>
           {props.error && !working && (
             <p className="team-inserts-error" role="alert">
               {props.error}

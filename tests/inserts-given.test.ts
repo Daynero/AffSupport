@@ -24,12 +24,15 @@ const HEAD = 'head';
 const given = (version = 1, names = ['Море', 'Гори']): GivenInserts => ({
   team: true,
   manage: false,
+  content: false,
+  resume: false,
   folders: [],
   sources: [
     {
       teamId: HEAD,
       space: 'Голова',
       version,
+      total: names.length,
       roots: [
         {
           id: 'root',
@@ -158,6 +161,8 @@ describe('the media of a montage with clips of another space', () => {
     name: key,
     folder: 'f',
     durationMs: 1000,
+    width: 1080,
+    height: 1920,
     ...(space ? { space } : {})
   });
 

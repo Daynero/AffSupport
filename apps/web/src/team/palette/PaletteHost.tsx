@@ -42,6 +42,7 @@ import {
 import { preloadCatalogUpdater } from '../catalog-updater/LazyCatalogUpdaterDialog';
 import { WorkspacePalette, type PaletteResult } from './WorkspacePalette';
 import { runExplorerCommand } from '../explorer/explorerCommands';
+import { useGivenInserts } from '../inserts/givenStore';
 import { usePaletteResults, type PaletteCommand } from './usePaletteResults';
 import { SECTION_LETTERS, SHEET_KEYS, SURFACE_LETTERS, formatShortcut } from './keys';
 import { KNOWLEDGE_UI_ENABLED } from '../../lib/knowledge-flag';
@@ -112,7 +113,8 @@ const SETTINGS_TAB_LABEL: Record<TeamSettingsTab, TranslationKey> = {
   general: 'teamSettingsTabGeneral',
   tags: 'teamSettingsTabTags',
   restitch: 'teamSettingsTabRestitch',
-  'product-catalog': 'teamSettingsTabProductCatalog'
+  'product-catalog': 'teamSettingsTabProductCatalog',
+  inserts: 'teamInsertsTitle'
 };
 
 /** The words `team_palette_chosen` reports for each kind of row. */
@@ -189,6 +191,10 @@ export function PaletteHost({
   const [query, setQuery] = useState('');
   const can = (flag: Parameters<NonNullable<typeof team>['can']>[0]) => team?.can(flag) ?? false;
   const activeTeam = team?.activeTeam ?? null;
+  const given = useGivenInserts(teamId);
+  // Launches and accounts are not a content manager's (100), nor the settings but the inserts.
+  const content = given?.content === true;
+  const keepsInserts = given?.team === true && given.manage;
   const manager = activeTeam?.role === 'owner' || activeTeam?.role === 'admin';
   const withStudio = studioAvailable(activeTeam?.storageBackend, activeTeam?.permissions);
 
@@ -218,7 +224,9 @@ export function PaletteHost({
   const commands = useMemo<PaletteCommand[]>(() => {
     const filesWritable = can('upload') && (space?.browsable ?? true) && !space?.readOnly;
     const list: PaletteCommand[] = TEAM_SECTIONS.filter(
-      section => section !== 'uploads' || space?.uploads
+      section =>
+        (section !== 'uploads' || space?.uploads) &&
+        !(content && (section === 'launches' || section === 'accounts'))
     ).map(section => ({
       id: section,
       kind: 'section' as const,
@@ -261,7 +269,8 @@ export function PaletteHost({
       onActive: preloadCatalogUpdater,
       run: () => go(surfaceHref({ updater: true }))
     });
-    for (const tab of TEAM_SETTINGS_TABS)
+    for (const tab of TEAM_SETTINGS_TABS) {
+      if (tab === 'inserts' ? !keepsInserts : content && keepsInserts) continue;
       list.push({
         id: `settings-${tab}`,
         kind: 'surface',
@@ -271,6 +280,7 @@ export function PaletteHost({
         icon: Settings,
         run: () => go(surfaceHref({ settings: true, settingsTab: tab }))
       });
+    }
     if (manager)
       list.push({
         id: 'history',
@@ -337,7 +347,7 @@ export function PaletteHost({
           );
         }
       });
-    if (can('edit'))
+    if (can('edit') && !content)
       list.push({
         id: 'new-launch',
         kind: 'action',
@@ -346,7 +356,7 @@ export function PaletteHost({
         icon: Rocket,
         run: () => go(route('launches', { launchId: 'new', launchTab: 'settings' }))
       });
-    if (can('upload') && signedIn)
+    if (can('upload') && signedIn && !content)
       list.push({
         id: 'quick-launch',
         kind: 'action',
@@ -423,7 +433,19 @@ export function PaletteHost({
       });
     return list;
     // The space's state and rights are read as they are when the palette renders.
-  }, [t, team, space, signedIn, withStudio, manager, teamId, onShortcuts, onSheet]);
+  }, [
+    t,
+    team,
+    space,
+    signedIn,
+    withStudio,
+    manager,
+    content,
+    keepsInserts,
+    teamId,
+    onShortcuts,
+    onSheet
+  ]);
 
   const { results, loading, failed, retry } = usePaletteResults(query, {
     teamId,
@@ -431,6 +453,7 @@ export function PaletteHost({
     commands,
     members: can('manage_members'),
     montages: withStudio,
+    launches: !content,
     open: {
       material: material =>
         go(route('explorer', { folderId: material.parentFolderId, itemId: material.id })),

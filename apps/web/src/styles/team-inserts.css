@@ -115,6 +115,11 @@
   color: var(--color-error-text);
   font-size: var(--text-label);
 }
+.team-inserts-preparing {
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
 .team-crew-space {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 110px 110px 150px 32px;

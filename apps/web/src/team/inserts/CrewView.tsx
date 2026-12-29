@@ -32,6 +32,8 @@ export interface CrewSpaceRow {
   gives: CrewGives;
   /** The clips it gives; null while it gives none. */
   clips: number | null;
+  /** Of how many, while they are still being looked at. */
+  total: number | null;
 }
 
 /** A space asked into the team that has not answered yet. */
@@ -228,7 +230,11 @@ function Space({
                 onChange={onGives}
               />
               {space.gives === 'on' && space.clips !== null && (
-                <span>{t('crewClips', { count: space.clips })}</span>
+                <span>
+                  {space.total && space.total > space.clips
+                    ? t('crewClipsOf', { count: space.clips, total: space.total })
+                    : t('crewClips', { count: space.clips })}
+                </span>
               )}
             </>
           ) : space.gives === 'asked' ? (

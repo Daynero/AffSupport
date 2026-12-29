@@ -56,6 +56,8 @@ create table private.space_insert_sets (
   run_until timestamptz,
   run_done integer not null default 0,
   run_total integer not null default 0,
+  -- Every clip in the folders as the run began: how many the team will have at its end.
+  run_clips integer not null default 0,
   run_sorting boolean not null default false,
   -- It goes on by itself with this person's чарунки of the next day.
   run_later boolean not null default false
@@ -225,6 +227,13 @@ language sql stable security definer rows 1000 set search_path = '' as $$
    where g.team_id = p_team and g.until is null;
 $$;
 
+-- How many clips there will be, while they are still being looked at.
+create function private.space_insert_total(p_team uuid) returns integer
+language sql stable security definer set search_path = '' as $$
+  select s.run_clips from private.space_insert_sets as s
+   where s.team_id = p_team and (s.run_later or s.run_until > now());
+$$;
+
 -- 4. The studio -----------------------------------------------------------------------------------
 
 create function public.space_inserts(p_team uuid) returns jsonb
@@ -236,6 +245,11 @@ begin
   return jsonb_build_object(
     'team', private.space_on_team(p_team),
     'manage', private.inserts_manage(p_team, auth.uid()),
+    'content', private.is_content_manager(p_team, auth.uid()),
+    -- The reader's own run that waits for this day's чарунки.
+    'resume', exists (select 1 from private.space_insert_sets as s
+                       where s.team_id = p_team and s.run_later and s.run_by = auth.uid())
+              and private.inserts_manage(p_team, auth.uid()) and private.space_on_team(p_team),
     -- For the folder's own sign and the question before it is deleted.
     'folders', (select coalesce(jsonb_agg(r.folder_id order by r.place), '[]'::jsonb)
                   from private.space_insert_roots as r where r.team_id = p_team and not r.leaving),
@@ -245,8 +259,7 @@ begin
           'space', case when source.id <> p_team then (select t.name from public.teams as t where t.id = source.id) end,
           'version', coalesce((select s.version from private.space_insert_sets as s where s.team_id = source.id), 0),
           -- Of how many the clips are, while they are still being looked at.
-          'total', (select r.run_total from private.space_insert_sets as r
-                     where r.team_id = source.id and (r.run_later or r.run_until > now())),
+          'total', private.space_insert_total(source.id),
           'roots', given.roots) order by source.place), '[]'::jsonb)
       from private.insert_sources(p_team) with ordinality as source(id, place)
       cross join lateral (
@@ -502,8 +515,8 @@ begin
 end;
 $$;
 
--- One tab at a time is at work, and says so every so often. `p_state`: run, sorting, later (it goes on
--- with tomorrow's чарунки) or stop. Answers with whose run it is by now.
+-- One tab at a time is at work, and says so every so often. `p_state`: start, then run or sorting, and at
+-- the end stop or later (it goes on with tomorrow's чарунки). Answers with whose run it is by now.
 create function public.hold_space_inserts(p_team uuid, p_job text, p_state text, p_done integer, p_total integer)
 returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
@@ -513,16 +526,20 @@ begin
   perform private.inserts_manager(p_team);
   if p_job is null or char_length(p_job) not between 8 and 64 or p_done is null or p_total is null
      or p_done < 0 or p_total not between 0 and 100000 or p_state is null
-     or p_state not in ('run', 'sorting', 'later', 'stop') then
+     or p_state not in ('start', 'run', 'sorting', 'later', 'stop') then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
   insert into private.space_insert_sets (team_id) values (p_team) on conflict do nothing;
-  if p_state in ('run', 'sorting') then
+  if p_state in ('start', 'run', 'sorting') then
     update private.space_insert_sets as s
        set run_by = me, run_job = p_job, run_until = now() + interval '90 seconds', run_later = false,
-           run_done = p_done, run_total = p_total, run_sorting = p_state = 'sorting'
+           run_done = p_done, run_total = p_total, run_sorting = p_state = 'sorting',
+           run_clips = case when p_state = 'start' then
+             (select count(*) from private.space_insert_state(p_team, 1) as c where not c.leaving) else s.run_clips end
      where s.team_id = p_team
-       and (s.run_until is null or s.run_until <= now() or (s.run_by = me and s.run_job = p_job));
+       -- A run that was stopped from another tab does not begin again by its next word.
+       and ((p_state = 'start' and (s.run_until is null or s.run_until <= now()))
+         or (s.run_by = me and s.run_job = p_job));
   else
     -- Stopped from any tab of the person: the one at work is told so by its next word.
     update private.space_insert_sets as s
@@ -692,7 +709,9 @@ begin
             'gives', case when coalesce(c.gives_inserts, true) then 'on'
                           when c.gives_asked_at is not null then 'asked' else 'off' end,
             'clips', case when coalesce(c.gives_inserts, true) then
-              (select count(*) from private.space_insert_given(t.id)) end
+              (select count(*) from private.space_insert_given(t.id)) end,
+            -- Of how many the clips are, while they are still being looked at.
+            'total', case when coalesce(c.gives_inserts, true) then private.space_insert_total(t.id) end
           ) order by t.id <> p_team, lower(t.name), t.id)
           from public.teams as t
           left join private.crew_spaces as c on c.team_id = t.id
@@ -777,7 +796,7 @@ begin
     'private.crew_reads(uuid, uuid)', 'private.insert_reader(uuid, uuid)', 'private.space_insert_tree(uuid)',
     'private.space_insert_state(uuid, integer)', 'private.space_insert_given(uuid)',
     'private.insert_materials(uuid, uuid[])', 'private.reads_insert(uuid, uuid, uuid)',
-    'private.space_inserts_left(uuid)', 'private.space_insert_run(uuid)',
+    'private.space_inserts_left(uuid)', 'private.space_insert_run(uuid)', 'private.space_insert_total(uuid)',
     'public.space_inserts(uuid)', 'public.space_insert_clips(uuid, uuid, uuid[])',
     'public.space_insert_facts(uuid, uuid[])', 'public.space_inserts_review(uuid, integer)',
     'public.space_inserts_work(uuid, integer)', 'public.add_space_insert_roots(uuid, uuid[])',

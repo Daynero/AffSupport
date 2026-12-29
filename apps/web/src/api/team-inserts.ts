@@ -16,6 +16,7 @@ const count = (value: unknown): number => {
   const read = Number(value);
   return Number.isFinite(read) ? read : 0;
 };
+const size = (value: unknown): number | null => (count(value) > 0 ? count(value) : null);
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? value.filter(isRow) : []);
 const texts = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : [];
@@ -55,6 +56,8 @@ export interface GivenSource {
   space: string | null;
   /** Grows with every refresh: the clips are read again only then. */
   version: number;
+  /** How many clips there will be, while they are still being looked at; null when they are not. */
+  total: number | null;
   roots: GivenRoot[];
 }
 export interface GivenInserts {
@@ -62,6 +65,10 @@ export interface GivenInserts {
   team: boolean;
   /** The reader keeps the inserts of this space. */
   manage: boolean;
+  /** The reader is a content manager: launches and accounts are not theirs. */
+  content: boolean;
+  /** The reader's run waits for the чарунки of this day. */
+  resume: boolean;
   /** The folders this space gives, for the marks in the file browser. */
   folders: string[];
   sources: GivenSource[];
@@ -76,11 +83,14 @@ export async function readGivenInserts(
   return {
     team: data.team === true,
     manage: data.manage === true,
+    content: data.content === true,
+    resume: data.resume === true,
     folders: texts(data.folders),
     sources: rows(data.sources).map(source => ({
       teamId: text(source.teamId),
       space: textOrNull(source.space),
       version: count(source.version),
+      total: size(source.total),
       roots: rows(source.roots).map(root => ({
         id: text(root.id),
         name: text(root.name),
@@ -114,7 +124,6 @@ export interface GivenFolder {
   themes: ClipTheme[];
   clips: GivenClip[];
 }
-const size = (value: unknown): number | null => (count(value) > 0 ? count(value) : null);
 const clipOf = (row: Row): GivenClip => ({
   id: text(row.id),
   contentId: text(row.contentId ?? row.content_id),
@@ -182,6 +191,9 @@ export async function readGivenFacts(
 }
 
 // The folders a space gives -------------------------------------------------------------------
+
+/** How many clips the folders of a space may hold; of the folders, `INSERTS_MAX_FOLDERS`. */
+export const SPACE_INSERTS_MAX_CLIPS = 3000;
 
 export type InsertChange = 'added' | 'renamed' | 'moved' | 'removed';
 export interface InsertsRun {
@@ -311,7 +323,7 @@ export const setInsertRoot = async (
 export async function holdInserts(
   teamId: string,
   job: string,
-  state: 'run' | 'sorting' | 'later' | 'stop',
+  state: 'start' | 'run' | 'sorting' | 'later' | 'stop',
   done: number,
   total: number
 ): Promise<InsertsRun | null> {
@@ -349,6 +361,8 @@ export type Crew =
         lapsed: boolean;
         gives: CrewGives;
         clips: number | null;
+        /** Of how many, while they are still being looked at. */
+        total: number | null;
       }[];
       asks: { id: string; email: string; until: string }[];
     }
@@ -381,7 +395,8 @@ export async function readCrew(teamId: string, signal?: AbortSignal): Promise<Cr
         capacityBytes: count(space.capacityBytes),
         lapsed: space.lapsed === true,
         gives: givesOf(space.gives),
-        clips: space.clips === null || space.clips === undefined ? null : count(space.clips)
+        clips: space.clips === null || space.clips === undefined ? null : count(space.clips),
+        total: size(space.total)
       })),
       asks: rows(data.asks).map(one => ({
         id: text(one.id),

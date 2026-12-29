@@ -32,7 +32,7 @@ drop function public.space_inserts(uuid), public.space_insert_clips(uuid, uuid, 
   public.service_crew_looks_batch(uuid, uuid, uuid, text[], text, integer),
   public.service_crew_looks_take(uuid, uuid, text[], text, numeric),
   public.service_crew_looks_settle(uuid, uuid, text, boolean);
-drop function private.space_insert_run(uuid), private.space_inserts_left(uuid), private.reads_insert(uuid, uuid, uuid),
+drop function private.space_insert_run(uuid), private.space_insert_total(uuid), private.space_inserts_left(uuid), private.reads_insert(uuid, uuid, uuid),
   private.insert_materials(uuid, uuid[]), private.space_insert_given(uuid),
   private.space_insert_state(uuid, integer), private.space_insert_tree(uuid), private.insert_reader(uuid, uuid),
   private.crew_reads(uuid, uuid), private.insert_sources(uuid), private.inserts_manager(uuid),
