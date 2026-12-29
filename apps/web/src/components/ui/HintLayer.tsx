@@ -61,6 +61,9 @@ export function redundantHint(host: HTMLElement, text: string): boolean {
 
 const taken = new WeakSet<HTMLElement>();
 
+/** Elements whose only name is their hint: the name has to change when the hint does. */
+const named = new WeakSet<HTMLElement>();
+
 /**
  * Moves a native `title` onto the layer, so the operating system never draws it.
  *
@@ -78,7 +81,10 @@ function adopt(target: HTMLElement): void {
   if (!taken.has(native)) {
     taken.add(native);
     native.setAttribute = (name: string, value: string) => {
+      if (name === 'aria-label') named.delete(native);
       if (name !== 'title') return Element.prototype.setAttribute.call(native, name, value);
+      if (value && named.has(native))
+        Element.prototype.setAttribute.call(native, 'aria-label', value);
       if (value) Element.prototype.setAttribute.call(native, ATTRIBUTE, value);
       // `title=""` is how a control says it wants no hint (docs/DESIGN.md).
       else Element.prototype.removeAttribute.call(native, ATTRIBUTE);
@@ -89,6 +95,7 @@ function adopt(target: HTMLElement): void {
   native.setAttribute('title', text);
   if (text && !native.getAttribute('aria-label') && !native.textContent?.trim()) {
     native.setAttribute('aria-label', text);
+    named.add(native);
   }
 }
 

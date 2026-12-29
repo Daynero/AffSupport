@@ -286,3 +286,20 @@ it("shows a setting's hint to a keyboard, and hands it to a screen reader", asyn
   await user.tab({ shift: true });
   expect(bubble()).toBeUndefined();
 });
+
+it('renames a control named only by its hint when the hint changes', () => {
+  const at = (title: string) => (
+    <>
+      <HintLayer />
+      <button data-testid="own" title={title} />
+      <button data-testid="named" aria-label="Clip" title={title} />
+    </>
+  );
+  const view = render(at('coffee.mp4'));
+  fireEvent.mouseOver(screen.getByTestId('own'));
+  fireEvent.mouseOver(screen.getByTestId('named'));
+  expect(screen.getByTestId('own').getAttribute('aria-label')).toBe('coffee.mp4');
+  view.rerender(at('watch.mp4'));
+  expect(screen.getByTestId('own').getAttribute('aria-label')).toBe('watch.mp4');
+  expect(screen.getByTestId('named').getAttribute('aria-label')).toBe('Clip');
+});
