@@ -235,7 +235,8 @@ function InsertsWindow({
     scope,
     setup,
     apply: make => setSetup(make),
-    revision
+    revision,
+    team: null
   });
   const [picking, setPicking] = useState<Exclude<Picking, 'video'> | null>(null);
   const openVideo = useRef<(() => void) | null>(null);

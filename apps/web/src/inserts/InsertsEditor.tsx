@@ -185,11 +185,14 @@ export function InsertsEditor({
     setup,
     apply,
     revision,
+    team: { composed: data.composed !== null },
     free
   });
+  // The folders the montage takes, the team's among them: all that follows reads these.
+  const { taken } = recipe;
   const reading = useReading({
     teamId,
-    setup,
+    setup: taken,
     stored: data.voice,
     media,
     agent: { ready: agentReady, transcription: toolContracts.transcription ?? 0 },
@@ -198,7 +201,7 @@ export function InsertsEditor({
     flow
   });
   const { analysis, library } = reading;
-  const { wish, folders } = setup;
+  const { wish, folders } = taken;
   const videoMs = analysis?.durationMs ?? spaceFacts?.durationMs ?? 0;
   const wishBlur = useMemo(
     () =>
@@ -213,7 +216,7 @@ export function InsertsEditor({
   // at their own price; with none to add it can be planned anew, with the themes.
   const themeless = answer !== null && reading.pools !== null && !answer.pools;
   const extending =
-    themeless && setup.variations > montage.kept.length && composeKey(setup) === data.composed;
+    themeless && setup.variations > montage.kept.length && composeKey(taken) === data.composed;
   const planned = useMemo(
     () =>
       extending
@@ -229,7 +232,7 @@ export function InsertsEditor({
   const plan = usePlan({
     teamId,
     scope,
-    setup,
+    setup: taken,
     reading: planned,
     montage,
     // A montage whose answer was not kept can be made again, not laid by another rhythm.
@@ -411,7 +414,7 @@ export function InsertsEditor({
           hooksTitle: setup.hook.folder?.name ?? t('insertsHook'),
           loading: reading.clips === 'running',
           themes: reading.clipThemes,
-          empty: setup.folders.length === 0 && (
+          empty: folders.length === 0 && (
             <Button block variant="soft" onClick={() => pick('folder')}>
               {t('insertsAddFolder')}
             </Button>

@@ -104,7 +104,8 @@ function Recipe({
     scope: 'scope',
     setup,
     apply: make => setSetup(make),
-    revision
+    revision,
+    team: null
   });
   return (
     <RecipePanel

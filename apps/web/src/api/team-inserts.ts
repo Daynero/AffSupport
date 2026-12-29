@@ -3,7 +3,7 @@
  * spaces that are one team. An older server knows none of it, and says so with null.
  */
 
-import { CLIP_LOOKS_VERSION } from '@video-compressor/shared';
+import { CLIP_LOOKS_VERSION, type ClipTheme } from '@video-compressor/shared';
 import { teamErrorCodeOf } from '../team/errors';
 import { TeamApiError, untypedTeamRpcIfPresent } from './team';
 
@@ -111,7 +111,7 @@ export interface GivenClip {
 }
 export interface GivenFolder {
   id: string;
-  themes: { id: string; name: string }[];
+  themes: ClipTheme[];
   clips: GivenClip[];
 }
 const size = (value: unknown): number | null => (count(value) > 0 ? count(value) : null);
@@ -147,7 +147,12 @@ export async function readGivenClips(
     found.push(
       ...rows(data?.folders).map(folder => ({
         id: text(folder.id),
-        themes: rows(folder.themes).map(theme => ({ id: text(theme.id), name: text(theme.name) })),
+        themes: rows(folder.themes).map(theme => ({
+          id: text(theme.id),
+          name: text(theme.name),
+          family: text(theme.family) || text(theme.name),
+          about: text(theme.about)
+        })),
         clips: rows(folder.clips).map(clipOf)
       }))
     );

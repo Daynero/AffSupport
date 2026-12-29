@@ -15,6 +15,8 @@ import type { LibraryScan } from './library';
 export interface RecipeModel {
   setup: InsertsSetup;
   change(patch: Partial<InsertsSetup>): void;
+  /** The recipe with the folders the montage takes now, whoever they are of: what is read, planned. */
+  taken: InsertsSetup;
   /** The team's folders and whose are taken; null where no team gives any. */
   team: {
     source: InsertSource;

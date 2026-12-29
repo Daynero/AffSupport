@@ -10,19 +10,20 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { INSERTS_MAX_FOLDERS } from '@video-compressor/shared';
 import { spaceMaterialUrl, spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { useI18n } from '../i18n';
 import { teamErrorMessageFor } from '../team/errors';
 import { browserMediaDuration } from '../studio/media/browserFacts';
 import type { Picked } from '../studio/montage/types';
+import { useGivenInserts } from '../team/inserts/givenStore';
+import { firstSource, givenRoots, givesInserts, takenFolders, tooManyOf } from './given';
 import {
-  activeGroups,
   isClipRow,
   refreshedFolders,
   saveSetup,
   type InsertsGroup,
+  type InsertsRoot,
   type InsertsSetup
 } from './job';
 import { scanLibraryTree, type LibraryClient, type LibraryScan } from './library';
@@ -40,6 +41,8 @@ export const libraryClient: LibraryClient = {
   clipFacts: (teamId, ids, signal) => spaceStorageApi.clipFacts(teamId, ids, signal)
 };
 
+const NO_ROOTS: readonly InsertsRoot[] = [];
+
 const groupsOfScan = (scan: LibraryScan): InsertsGroup[] =>
   scan.groups.map(group => ({ ...group, description: '', off: false }));
 
@@ -55,11 +58,17 @@ export interface RecipeOptions {
   apply(change: (current: InsertsSetup) => InsertsSetup): void;
   /** The space's revision: the picked folders are looked at again when it moves. */
   revision: number;
+  /**
+   * Whether the team's inserts can be chosen here, and whether the montage was composed already:
+   * whose it takes is not guessed then. Null where only one's own folders are taken.
+   */
+  team: { composed: boolean } | null;
   free?: FreeChanges;
 }
 
 export function useRecipe(options: RecipeOptions): RecipeModel {
   const { teamId, scope, setup, revision } = options;
+  const composed = options.team?.composed ?? true;
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [found, setFound] = useState<Record<string, { folders: number; clips: number }>>({});
@@ -160,10 +169,56 @@ export function useRecipe(options: RecipeOptions): RecipeModel {
     return () => clearTimeout(timer);
   }, [search, revision]);
 
+  // What the team gives, kept in the recipe as it was last seen: until the answer is in, and when
+  // it does not come, the montage stands on that. Where nothing is given any more the montage takes
+  // the person's own folders, and remembers what it took before.
+  const given = useGivenInserts(options.team ? teamId : null);
+  const teamRoots = setup.given ?? NO_ROOTS;
+  const offered = given === undefined ? teamRoots.length > 0 : givesInserts(given);
+  const source = offered ? firstSource(setup, composed) : 'mine';
+  useEffect(() => {
+    if (!given || !givesInserts(given)) return;
+    const { given: before = NO_ROOTS, source: chosen } = latest.current;
+    if (chosen && givenRoots(before, given) === before) return;
+    change(current => {
+      const roots = givenRoots(current.given ?? NO_ROOTS, given);
+      return { ...current, given: roots, source: firstSource(current, composed) };
+    }, false);
+  }, [given, composed, change]);
+  const taken = useMemo<InsertsSetup>(
+    () =>
+      source === 'mine'
+        ? setup
+        : { ...setup, folders: [...takenFolders(setup.folders, teamRoots, source)] },
+    [setup, teamRoots, source]
+  );
+  /** Changes a picked folder where it stands: among the team's, or among one's own. */
+  const changeRoot = useCallback(
+    (rootId: string, make: (root: InsertsRoot) => InsertsRoot, shared: boolean) =>
+      change(current => {
+        const put = (roots: readonly InsertsRoot[]) =>
+          roots.map(root => (root.id === rootId && root.groups ? make(root) : root));
+        return shared && current.given?.some(root => root.id === rootId)
+          ? { ...current, given: put(current.given) }
+          : { ...current, folders: put(current.folders) };
+      }),
+    [change]
+  );
+
   const model = useMemo<RecipeModel>(
     () => ({
       setup,
-      team: null,
+      taken,
+      team: offered
+        ? {
+            source,
+            choose: next => {
+              setError(null);
+              change(current => ({ ...current, source: next }));
+            },
+            folders: teamRoots
+          }
+        : null,
       change(patch) {
         const before = latest.current;
         const after = { ...before, ...patch };
@@ -211,39 +266,30 @@ export function useRecipe(options: RecipeOptions): RecipeModel {
       },
       setGroup(rootId, groupId, patch) {
         setError(null);
-        change(current => ({
-          ...current,
-          folders: current.folders.map(root =>
-            root.id === rootId && root.groups
-              ? {
-                  ...root,
-                  groups: root.groups.map(group =>
-                    group.id === groupId ? { ...group, ...patch } : group
-                  )
-                }
-              : root
-          )
-        }));
+        changeRoot(
+          rootId,
+          root => ({
+            ...root,
+            groups: root.groups!.map(group =>
+              group.id === groupId ? { ...group, ...patch } : group
+            )
+          }),
+          source !== 'mine'
+        );
       },
       setAllGroups(rootId, off) {
         setError(null);
-        change(current => ({
-          ...current,
-          folders: current.folders.map(root =>
-            root.id === rootId && root.groups
-              ? { ...root, groups: root.groups.map(group => ({ ...group, off })) }
-              : root
-          )
-        }));
+        changeRoot(
+          rootId,
+          root => ({ ...root, groups: root.groups!.map(group => ({ ...group, off })) }),
+          source !== 'mine'
+        );
       },
       found,
-      tooMany:
-        activeGroups(setup.folders).length > INSERTS_MAX_FOLDERS
-          ? activeGroups(setup.folders).length
-          : null,
+      tooMany: tooManyOf(taken.folders),
       error
     }),
-    [setup, found, error, change, search]
+    [setup, taken, offered, source, teamRoots, found, error, change, changeRoot, search]
   );
   return model;
 }

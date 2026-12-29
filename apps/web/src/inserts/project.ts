@@ -32,11 +32,13 @@ import type { VoiceoverAnalysis } from './api';
 import {
   activeGroups,
   INITIAL_SETUP,
+  INSERT_SOURCES,
   loadSetup,
   steadyHookSeconds,
   type InsertsGroup,
   type InsertsRoot,
-  type InsertsSetup
+  type InsertsSetup,
+  type InsertSource
 } from './job';
 
 /** What was heard of the video, kept with the file it was heard in. */
@@ -346,6 +348,17 @@ function root(value: unknown): InsertsRoot | null {
   return { ...base, groups, capped: value.capped === true };
 }
 
+/** A folder of the team as the recipe keeps it; without its space it cannot be read. */
+function givenRoot(value: unknown): InsertsRoot | null {
+  const base = root(value);
+  if (!base || !isObj(value) || !isObj(value.team) || !isStr(value.team.teamId)) return null;
+  const { teamId, space, version } = value.team;
+  return {
+    ...base,
+    team: { teamId, space: isStr(space) ? space : null, version: isNum(version) ? version : 0 }
+  };
+}
+
 const ZOOMS: readonly InsertZoom[] = ['combo', 'alternate', 'in', 'out', 'none'];
 
 function recipe(value: unknown): InsertsSetup | null {
@@ -363,6 +376,14 @@ function recipe(value: unknown): InsertsSetup | null {
     voice,
     fresh: value.fresh === true,
     folders: value.folders.map(root).filter((entry): entry is InsertsRoot => entry !== null),
+    ...(INSERT_SOURCES.includes(value.source as InsertSource)
+      ? { source: value.source as InsertSource }
+      : {}),
+    ...(Array.isArray(value.given)
+      ? {
+          given: value.given.map(givenRoot).filter((entry): entry is InsertsRoot => entry !== null)
+        }
+      : {}),
     timing: steadyTiming(isObj(value.timing) ? value.timing : null),
     zoom: ZOOMS.includes(value.zoom as InsertZoom)
       ? (value.zoom as InsertZoom)
