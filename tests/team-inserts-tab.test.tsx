@@ -113,6 +113,35 @@ describe('the team inserts of a space', () => {
     expect(screen.queryByRole('button', { name: /Analyse/u })).toBeNull();
   });
 
+  it('counts the clips of the space anew among the spaces of the team once they are given', async () => {
+    const row = {
+      id: space,
+      name: 'Head',
+      owner: 'Ann',
+      own: true,
+      people: ['Ann'],
+      usedBytes: 0,
+      capacityBytes: 1,
+      lapsed: false,
+      gives: 'on',
+      clips: 0,
+      total: null
+    };
+    crew = { role: 'head', spaces: [row], asks: [] } as unknown as Crew;
+    review = { ...NOTHING, roots: [folder('a', 'Nature')], waiting: 2, left: 100, changed: true };
+    show();
+    expect(await screen.findByText('Clips: 0')).toBeTruthy();
+    crew = { role: 'head', spaces: [{ ...row, clips: 2 }], asks: [] } as unknown as Crew;
+    review = {
+      ...review,
+      waiting: 0,
+      changed: false,
+      ready: { clips: 2, at: '2026-12-30T00:00:00.000Z', version: 1 }
+    };
+    await insertsReview.refresh(space);
+    expect(await screen.findByText('Clips: 2')).toBeTruthy();
+  });
+
   it('looks for nothing while the month still has these clips', async () => {
     review = { ...NOTHING, roots: [folder('a', 'Nature')], waiting: 40, left: 100, changed: true };
     show();

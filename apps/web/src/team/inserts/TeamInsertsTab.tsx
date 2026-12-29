@@ -4,7 +4,7 @@
  * when this window is closed.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { INSERTS_MAX_FOLDERS } from '@video-compressor/shared';
 import {
   addInsertRoots,
@@ -113,6 +113,16 @@ function SpaceInserts({ teamId, client }: { teamId: string; client: FolderPicker
     }, every);
     return () => clearInterval(timer);
   }, [teamId, every, own.run]);
+
+  // What the space gives is counted among the spaces of the team too.
+  const givenAt = review && (review.ready?.at ?? '');
+  const counted = useRef(givenAt);
+  useEffect(() => {
+    if (typeof givenAt !== 'string' || counted.current === givenAt) return;
+    const first = typeof counted.current !== 'string';
+    counted.current = givenAt;
+    if (!first) void crewStore.refresh(teamId);
+  }, [teamId, givenAt]);
 
   const change = async (make: () => Promise<unknown>) => {
     setRefused(null);
