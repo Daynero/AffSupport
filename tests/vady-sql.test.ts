@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /**
@@ -1858,6 +1858,119 @@ describe('20261231923000–927000 the watchdog classes', () => {
         await agentOnline(off, '29 minutes');
       });
       expect(await waiting()).toEqual(['r2_copy_failed', 'video_set_preparing']);
+    });
+    describe('a failed R2 copy (76e72ff6)', () => {
+      const lone = id(8);
+      const failed = async (code: string | null, more: Record<string, unknown> = {}) => {
+        const copyId = id(8);
+        await replica(() =>
+          insertRow('private.catalog_video_r2_copies', {
+            id: copyId,
+            team_id: lone,
+            source_material_id: id(8),
+            source_version: copyId,
+            state: 'failed',
+            last_error: code,
+            size_bytes: 1000,
+            part_bytes: 5242880,
+            created_at: ago('1 hour'),
+            ...more
+          })
+        );
+        return copyId;
+      };
+      const video = async (lifecycle: string) => {
+        const material = id(8);
+        await replica(() =>
+          insertRow('public.team_materials', {
+            id: material,
+            team_id: lone,
+            kind: 'file',
+            category: 'video',
+            space_object_id: raw('gen_random_uuid()'),
+            parent_folder_id: raw('gen_random_uuid()'),
+            lifecycle,
+            trashed_at: lifecycle === 'trashed' ? raw('now()') : null
+          })
+        );
+        return material;
+      };
+      const told = async (copyId: string) =>
+        (await rowsOf('vady_check_catalog_video_work_unfinished', lone)).some(row =>
+          (row.evidence.ids as string[]).includes(copyId)
+        );
+      let sheet = '';
+      const GONE = 'VIDEO_R2_SOURCE_UNAVAILABLE';
+      const use = (copy_id: string) =>
+        replica(() =>
+          insertRow('private.catalog_video_r2_uses', {
+            catalog_material_id: sheet,
+            source_material_id: id(8),
+            copy_id,
+            team_id: lone
+          })
+        );
+      beforeAll(async () => {
+        await replica(async () => {
+          await space(lone);
+          sheet = await catalog(lone);
+        });
+      });
+      afterEach(async () => {
+        await replica(async () => {
+          await db.root('delete from private.catalog_video_r2_uses where team_id = $1', [lone]);
+          await db.root('delete from private.catalog_video_r2_copies where team_id = $1', [lone]);
+        });
+      });
+
+      it('called off, and nobody needs it: not reported', async () => {
+        expect(await told(await failed('VIDEO_R2_CANCELED'))).toBe(false);
+      });
+      it('its video is in the trash or erased, and nobody needs it: not reported', async () => {
+        const trashed = await video('trashed');
+        expect(await told(await failed(GONE, { source_material_id: trashed }))).toBe(false);
+        expect(await told(await failed(GONE))).toBe(false);
+      });
+      it('its video is gone, or it was called off, and a catalog needs it: reported', async () => {
+        for (const code of [GONE, 'VIDEO_R2_CANCELED']) {
+          const used = await failed(code);
+          await use(used);
+          expect(await told(used), `${code}, used`).toBe(true);
+          expect(await told(await failed(code, { requested_by_catalog: sheet })), code).toBe(true);
+        }
+      });
+      it('its video is gone and a launch still makes a catalog from it: reported', async () => {
+        const source = await video('trashed');
+        const copyId = await failed(GONE, { source_material_id: source });
+        const intent = id(8);
+        await replica(() =>
+          insertRow('private.catalog_generation_intents', {
+            id: intent,
+            team_id: lone,
+            video_material_id: source,
+            actor_id: OWNER,
+            request_key: `launch:${id(8)}:catalog`,
+            request_digest: 'x',
+            request_payload: {},
+            variant: 1,
+            state: 'planning'
+          })
+        );
+        expect(await told(copyId)).toBe(true);
+        await replica(async () => {
+          await db.root(
+            "update private.catalog_generation_intents set state = 'canceled' where id = $1",
+            [intent]
+          );
+        });
+        expect(await told(copyId), 'the launch gave it up').toBe(false);
+      });
+      it('a real failure: the video is there, or the code is another, unknown or none', async () => {
+        const active = await video('active');
+        expect(await told(await failed(GONE, { source_material_id: active }))).toBe(true);
+        for (const code of ['R2_UNAVAILABLE', 'SOMETHING_NEW', null])
+          expect(await told(await failed(code)), String(code)).toBe(true);
+      });
     });
     it('a Drive space is frozen: its stuck sets are not reported, those of R2 are', async () => {
       expect(await rowsOf('vady_check_catalog_video_work_unfinished', drive)).toEqual([]);
