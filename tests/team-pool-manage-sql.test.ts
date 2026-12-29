@@ -729,11 +729,14 @@ describe('what a buyer sees', () => {
           and p.prosrc ~ '(space_capacity_bytes|space_used_bytes|space_reserved_bytes|space_free_bytes|extra_storage_gb|space_storage_usage|space_author_usage)'
         order by 1`
     );
-    // Two are for the staff, and the other two answer of one's own share.
+    // Three are for the staff, two answer of one's own share, and the head of a team of spaces sees
+    // how full its spaces are.
     expect(knows.map(row => row.name)).toEqual([
+      'admin_crew_candidates',
       'admin_list_storage_r2_pilots_v2',
       'admin_undo_space_tariff_event',
       'ask_team_pool',
+      'crew_overview',
       'get_space_storage_summary'
     ]);
     const tables = await db.root<{ name: string }>(

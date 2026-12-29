@@ -8496,3 +8496,14 @@ and the functions `crew_*`, `admin_crew_*`, `space_home`, `space_on_team`, `spac
 `revoke execute on function public.crew_ask(uuid, text), public.crew_join(uuid, uuid) from authenticated;`
 and nobody joins any more. To take it out, run `supabase/rollback/20270422110000_crew_of_spaces.sql`
 after the rollbacks of the later migrations that stand on it; who was in a team is lost.
+
+## 20270422120000 — the inserts of a team
+
+Adds the tables `private.space_insert_roots`, `private.space_insert_sets`, `private.space_insert_clips`
+and `private.crew_looks`, and the functions behind the «Team inserts» settings, the studio's team
+folders and the clips looked at within the tariff. No row that exists is changed. To stop only the
+looks within the tariff (whoever presses pays again): `update private.billing_price_rules set
+team_clips_month = 0;`. To take the team's folders out of the studio and leave the rest: `revoke execute
+on function public.space_inserts(uuid) from authenticated;`. To take it all out, run
+`supabase/rollback/20270422120000_team_inserts.sql`, before that of 20270422110000: the picked folders
+are lost, what the clips show stays.
