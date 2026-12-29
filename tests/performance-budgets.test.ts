@@ -735,7 +735,7 @@ const FEATURE_STORAGE_VISIBLE_SHARED_ALLOWANCE = 723 + 384;
 // 2 254 333 -> 2 282 189 = +27 856 B, of it +19 053 B fetched when opened and +8 803 B on the first
 // screen, under its own ceiling: the signs on the given folders, the members' duty, the notices. The
 // run of the inserts was taken out of it. Over the ratchet of shared code by 27 312 B, of the total by
-// 27 275 B. Here the measure and 384 for a build's own spread.
+// 27 275 B. Allowed by the orchestrator (t10k) the same day: the measure and 384 for a build's own spread.
 const FEATURE_100_101_SHARED_ALLOWANCE = 27_312 + 384;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.

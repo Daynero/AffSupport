@@ -471,6 +471,22 @@ describe('another space of the team', () => {
     expect(await out()).toEqual(before);
   });
 
+  it('reads nothing from the trash, from that very moment', async () => {
+    const dog = clips['dog.mp4']!.id;
+    const lifecycle = (to: string) =>
+      plain(
+        `update public.team_materials set lifecycle = $2,
+           trashed_at = case when $2 = 'trashed' then now() end where id = $1`,
+        [dog, to]
+      );
+    expect(await file(BUYER, dog)).not.toBeNull();
+    await lifecycle('trashed');
+    expect(await facts(BUYER, [dog])).toHaveLength(0);
+    expect(await file(BUYER, dog)).toBeNull();
+    await lifecycle('active');
+    expect(await facts(BUYER, [dog])).toHaveLength(1);
+  });
+
   it('is told of the head, and the head of the spaces, in numbers', async () => {
     const seen = await as<Record<string, unknown>>(BUYER, 'public.crew_overview($1)', [buyer]);
     expect(seen).toEqual({
