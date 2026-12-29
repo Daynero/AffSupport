@@ -2489,7 +2489,7 @@ export const en = {
   teamInviteRole: 'Role',
   teamInviteRoleDetails: 'Role permissions',
   teamInviteAdminSummary: 'Manage content, shared settings and members.',
-  teamInviteContentSummary: 'The team’s files and shared inserts.',
+  teamInviteContentSummary: 'Files and shared inserts.',
   teamInviteEditorSummary: 'Add, edit and process content.',
   teamInviteViewerSummary: 'View and download content.',
   teamInviteSend: 'Send invitation',

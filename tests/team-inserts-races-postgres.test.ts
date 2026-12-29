@@ -237,7 +237,7 @@ describeRequiring(localPostgres, 'two presses on the inserts of a team at once',
     // Whatever is above two such jobs is spent.
     await db.root(
       `insert into private.ai_month_holds (op_key, month, usd_upper)
-       values ('crew_looks:others', private.ai_month_of(private.kyiv_today()), $1)`,
+       values ('crew_looks:others-of-the-month', private.ai_month_of(private.kyiv_today()), $1)`,
       [free - usd]
     );
     const met = await meet(
@@ -250,7 +250,9 @@ describeRequiring(localPostgres, 'two presses on the inserts of a team at once',
       two: { error: expect.stringContaining('AI_MONTH_EXHAUSTED') }
     });
     await settle(DESIGNER, 'last-money-1', false)(a);
-    await db.root("delete from private.ai_month_holds where op_key = 'crew_looks:others'");
+    await db.root(
+      "delete from private.ai_month_holds where op_key = 'crew_looks:others-of-the-month'"
+    );
   });
 
   it('two people start the run: one is at work, and the other is told whose it is', async () => {
@@ -261,9 +263,9 @@ describeRequiring(localPostgres, 'two presses on the inserts of a team at once',
       ]);
     const met = await meet(run(DESIGNER, 'run-number-1'), run(HEAD, 'run-number-2'));
     expect(met).toMatchObject({
-      one: { job: 'run-number-1', live: true },
+      one: { by: null, job: 'run-number-1', live: true },
       waited: true,
-      two: { value: { job: 'run-number-1', live: true } }
+      two: { value: { by: expect.any(String), job: null, live: true } }
     });
   });
 

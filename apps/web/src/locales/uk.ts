@@ -2476,7 +2476,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamInviteRole: 'Роль',
   teamInviteRoleDetails: 'Дозволи ролі',
   teamInviteAdminSummary: 'Керування вмістом, спільними налаштуваннями й учасниками.',
-  teamInviteContentSummary: 'Матеріали команди й спільні вставки.',
+  teamInviteContentSummary: 'Файли й спільні вставки.',
   teamInviteEditorSummary: 'Додавання, редагування й обробка вмісту.',
   teamInviteViewerSummary: 'Перегляд і скачування вмісту.',
   teamInviteSend: 'Надіслати запрошення',
