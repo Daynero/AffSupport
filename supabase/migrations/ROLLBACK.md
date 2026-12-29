@@ -1,5 +1,26 @@
 # Rollback notes
 
+## 20270422105000 — a content manager is not told of accounts and launches
+
+Only reads changed. `supabase/rollback/20270422105000_content_manager_reads.sql` with
+`psql -v ON_ERROR_STOP=1` answers them like any editor again; what they write stays refused. A later
+migration that replaced one of these functions whole is no obstacle: the file takes out its own lines
+and stops, changing nothing, if one is left.
+
+## 20270422100000 — the content manager
+
+An editor with `duty = 'content'`. To stop giving the role, leave the database and take the web back:
+every older site reads such a person as an editor, and the database still keeps them out of accounts
+and launches.
+
+To take it out: `supabase/rollback/20270422100000_content_manager.sql` with `psql -v ON_ERROR_STOP=1`,
+after 20270422110000 and 20270422105000. Whoever has the role becomes a **viewer**, not an editor: an
+editor would reach what they were never given. Write the list down first, to give the rights by hand:
+
+```sql
+select team_id, user_id from public.team_members where duty = 'content' and status = 'active';
+```
+
 ## 20270421110000 — a public copy nobody needs is not unfinished work
 
 One check of Vady changed, no data. To take it back, run

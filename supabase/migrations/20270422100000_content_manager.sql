@@ -207,7 +207,7 @@ create trigger content_manager_maker before insert on public.team_launches
   for each row execute function private.guard_content_manager_launch();
 
 -- The keys of the accounts. A list is empty, so an older site still opens its page.
-create function pg_temp.edit(p_function regprocedure, p_old text, p_new text) returns void
+create or replace function pg_temp.edit(p_function regprocedure, p_old text, p_new text) returns void
 language plpgsql as $$
 declare
   body text := pg_get_functiondef(p_function);
