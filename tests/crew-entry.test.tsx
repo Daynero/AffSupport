@@ -176,8 +176,11 @@ describe('the history of the head space', () => {
         />
       </AuthContextOverride>
     );
-    expect(await screen.findByText('Alpha joined the team')).toBeTruthy();
-    expect(screen.getByText('Beta joined the team')).toBeTruthy();
-    expect(screen.getByText('Gamma left the team')).toBeTruthy();
+    // Two spaces joining one after another are two lines: only the name tells them apart.
+    expect(await screen.findByText('Alpha')).toBeTruthy();
+    expect(screen.getByText('Beta')).toBeTruthy();
+    expect(screen.getAllByText('Space joined the team')).toHaveLength(2);
+    expect(screen.getByText('Gamma')).toBeTruthy();
+    expect(screen.getByText('Space left the team')).toBeTruthy();
   });
 });

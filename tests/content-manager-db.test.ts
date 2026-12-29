@@ -44,7 +44,8 @@ const account = (user: string) =>
   db.asUser(user, 'select * from public.create_team_account($1, $2)', [team, user]);
 
 beforeAll(async () => {
-  db = await createTeamTestDb();
+  // Without what comes after this part: the last test takes the part back.
+  db = await createTeamTestDb({ throughMigration: '20270422999999' });
   for (const [id, email] of [
     [OWNER, 'owner@example.test'],
     [DESIGNER, 'designer@example.test'],

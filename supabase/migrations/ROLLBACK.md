@@ -1,5 +1,29 @@
 # Rollback notes
 
+## 20270423110000 — the shares of a team
+
+To let the days of the joined spaces go by, and not stand, leave the database:
+`update private.billing_settings set crew_days_stand = false`. It counts from the next time a space
+leaves the team or its plan is changed; the days given back before stay given.
+
+To take it out: `supabase/rollback/20270423110000_team_shares.sql` with `psql -v ON_ERROR_STOP=1`,
+**before** 20270423100000, 20270422120000 and 20270422110000, in this order. Every joined space goes back
+to its own plan first, with the days it stood (given to the old Drive space, where the plan lies there); one that had no plan, or whose plan was over, is closed
+again. The spaces stay in the team, only without a share of it. The file stops, changing nothing, if a
+line of its own is gone from one of the functions. The migration can be applied again after it, and
+the shares then begin anew.
+
+## 20270423100000 — the Team plan tried out without money
+
+To stop it, leave the database: `select public.admin_set_billing_trial(false)` as a Soty administrator
+ends every trial, and each space has the plan of before with the days it had left. Nobody else saw it.
+
+To take it out: `supabase/rollback/20270423100000_team_tariff_trial.sql` with
+`psql -v ON_ERROR_STOP=1`. It ends the trials first, by the same function, and then takes its own lines
+out of the payment functions; it stops, changing nothing, if one of them is gone. The column
+`private.billing_invoices.trial` stays: without the mark those invoices would read as sales. The
+migration can be applied again after it.
+
 ## 20270422105000 — a content manager is not told of accounts and launches
 
 Only reads changed. `supabase/rollback/20270422105000_content_manager_reads.sql` with
@@ -8507,3 +8531,29 @@ team_clips_month = 0;`. To take the team's folders out of the studio and leave t
 on function public.space_inserts(uuid) from authenticated;`. To take it all out, run
 `supabase/rollback/20270422120000_team_inserts.sql`, before that of 20270422110000: the picked folders
 are lost, what the clips show stays.
+
+## 20270423100000 — the «Team» plan tried out without money
+
+Adds `private.billing_trials`, the columns `private.billing_settings.trial_enabled` and
+`billing_invoices.trial`, and the functions behind the trial. Nothing opens until an administrator puts
+a person on it. To stop it without taking it out, switch «Trial run of plans» off in the administration
+(`admin_set_billing_trial(false)`): everybody on it gets back the plan they had. To take it out, run
+`supabase/rollback/20270423100000_team_tariff_trial.sql`, after that of 20270423110000. The mark
+`billing_invoices.trial` stays: without it those invoices would read as sales.
+
+## 20270423110000 — the spaces of a team live on the head's plan
+
+Adds the shares of a team's plan and the cron job `soty-crew-shares`; no row that exists is rewritten.
+To take it out, run `supabase/rollback/20270423110000_team_shares.sql`, before that of 20270423100000:
+every joined space is on its own plan again, with the days it stood given back.
+
+## 20270423120000 — the codes of the trial and of the shares
+
+Adds six rows to `public.team_error_codes`. Nothing to undo: a code nobody raises does no harm, and
+receipts already written may name it.
+
+## 20270423130000 — what the analytics reads of the trial and the shares
+
+Adds the view `public.analytics_crew_spaces` and the column `trial` at the end of
+`public.analytics_billing_invoices`. To take it out, run
+`supabase/rollback/20270423130000_team_trial_analytics.sql`, before that of 20270423110000.

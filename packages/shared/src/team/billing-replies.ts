@@ -32,6 +32,8 @@ export const BILLING_REFUSALS = [
   'CHOOSE_SPACE',
   'SPACE_LIMIT',
   'SPACE_NOT_YOURS',
+  // The space stands on the plan of its team (101): its own days wait.
+  'SPACE_ON_TEAM',
   'PLAN_UNAVAILABLE',
   'SEATS_INVALID',
   'SEATS_IN_USE',
@@ -106,6 +108,8 @@ export interface BillingInvoice {
   expiresAt: string;
   paidAt: string | null;
   refundedAt: string | null;
+  /** The head tries the plan out (101): no money moves, and the payer says what became of it. */
+  trial?: true;
 }
 export type BillingOverview =
   | { enabled: false }
@@ -118,6 +122,8 @@ export type BillingOverview =
       spaces: BillingSpace[];
       waiting: BillingSubscription | null;
       invoices: BillingInvoice[];
+      /** Paying is open for this person alone, without money (101). */
+      trial?: true;
     };
 export type BillingQuote =
   | { ok: false; code: BillingRefusal }
@@ -227,7 +233,8 @@ export function parseBillingInvoice(value: unknown): BillingInvoice | null {
     createdAt: value.createdAt,
     expiresAt: value.expiresAt,
     paidAt: textOrNull(value.paidAt),
-    refundedAt: textOrNull(value.refundedAt)
+    refundedAt: textOrNull(value.refundedAt),
+    ...(value.trial === true ? { trial: true as const } : {})
   };
 }
 
@@ -258,7 +265,8 @@ export function parseBillingOverview(value: unknown): BillingOverview {
         : null
     ),
     waiting: parseSubscription(value.waiting),
-    invoices: some(value.invoices, parseBillingInvoice)
+    invoices: some(value.invoices, parseBillingInvoice),
+    ...(value.trial === true ? { trial: true as const } : {})
   };
 }
 

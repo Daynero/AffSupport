@@ -91,6 +91,19 @@ export const TEAM_POOL_ERROR_CODES = [
   'SHARE_IN_USE'
 ] as const;
 
+/**
+ * 101 — a plan shared between the spaces of a team, and the trial it is gone through on. Seeded by
+ * 20270423120000_team_trial_error_codes.sql.
+ */
+export const TEAM_TRIAL_ERROR_CODES = [
+  'CREW_NO_ROOM',
+  'CREW_NO_SEATS',
+  'CREW_SHARE_IN_USE',
+  'CREW_NOT_ALONE',
+  'NO_ACTIVE_PLAN',
+  'TRIAL_HAS_PAID'
+] as const;
+
 export const TEAM_ASSISTANT_ERROR_CODES = [
   'INSUFFICIENT_CREDITS',
   'AI_MONTH_EXHAUSTED',
@@ -273,6 +286,7 @@ export const TEAM_ERROR_CODES = [
   'SEATS_IN_USE',
   ...TEAM_SEAT_ERROR_CODES,
   ...TEAM_POOL_ERROR_CODES,
+  ...TEAM_TRIAL_ERROR_CODES,
   'SPACE_BLOCKED',
   'TARIFF_BOUND',
   'LEGACY_SPACES_REMAIN',

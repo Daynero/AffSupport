@@ -42,6 +42,7 @@ import { CreditIcon, ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../../team/errors';
 import { formatTariffDay, formatTariffShortDay, planLabel } from '../../team/tariffs/format';
+import { BillingTrialCard } from './BillingTrialCard';
 import { TariffEditDialog } from './TariffEditDialog';
 import { paidDaysText } from './PaymentField';
 import { TariffEndDialog } from './TariffEndDialog';
@@ -498,6 +499,7 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
         )}
       </Card>
 
+      <BillingTrialCard tariffs={data.rows} />
       {granting && (
         <TariffGrantDialog
           plans={data.plans}
@@ -650,6 +652,11 @@ function TariffRow({
           {row.legacyAlso && row.state !== 'legacy' && (
             <Badge size="xs" color="secondary" variant="subtle">
               {t('tariffStateLegacy')}
+            </Badge>
+          )}
+          {row.onTeam && (
+            <Badge size="xs" color="secondary" variant="subtle">
+              {t('adminTariffOnTeam', { name: row.onTeam })}
             </Badge>
           )}
         </span>

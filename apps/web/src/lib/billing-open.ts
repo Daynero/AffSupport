@@ -12,8 +12,13 @@ import {
  *
  * Asked once for a page load, and only by a page that has something to show. The last answer is
  * kept, so an entry is on its place in the first frame; a failed request changes nothing.
+ *
+ * On the trial (101) the switch is open to one person and closed to the rest, so an answer belongs
+ * to whoever is signed in: another person in the same browser starts from «closed» and asks anew.
  */
-const KEY = 'soty.billing-open.v1';
+const KEY = 'soty.billing-open.v2';
+/** Kept before an answer had a person. */
+const OLD_KEY = 'soty.billing-open.v1';
 
 let catalog: BillingCatalog | null = null;
 /** «Приведи друга» is on with it. A server that does not say so gives nothing for a friend. */
@@ -22,6 +27,10 @@ let read = false;
 let asked = false;
 /** The server has answered, or could not: what is known now is all there is to know. */
 let settled = false;
+/** Whose answer it is, and which request it came from. */
+let person: string | null = null;
+let turn = 0;
+let watched = false;
 const listeners = new Set<() => void>();
 const listen = (tell: () => void) => {
   listeners.add(tell);
@@ -40,11 +49,28 @@ function keep(reply: unknown): void {
   referral = catalog !== null && (reply as { referral?: unknown }).referral === true;
 }
 
+/** Who is signed in, read as the auth library keeps it: before it is even loaded. */
+function signedIn(): string | null {
+  try {
+    const key = Object.keys(window.localStorage).find(name => /^sb-.+-auth-token$/u.test(name));
+    const session: unknown = JSON.parse((key && window.localStorage.getItem(key)) || 'null');
+    const id = (session as { user?: { id?: unknown } } | null)?.user?.id;
+    return typeof id === 'string' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 function current(): BillingCatalog | null {
   if (!read) {
     read = true;
+    person = signedIn();
     try {
-      keep(JSON.parse(window.localStorage.getItem(KEY) ?? 'null'));
+      const kept = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as {
+        person?: unknown;
+        reply?: unknown;
+      } | null;
+      keep(kept && kept.person === person ? kept.reply : null);
     } catch {
       catalog = null;
     }
@@ -54,37 +80,68 @@ function current(): BillingCatalog | null {
 
 function take(reply: unknown): void {
   const next = parseBillingOpen(reply);
+  const before = JSON.stringify([current(), referral]);
   try {
-    if (next) window.localStorage.setItem(KEY, JSON.stringify(reply));
+    if (next) window.localStorage.setItem(KEY, JSON.stringify({ person, reply }));
     else window.localStorage.removeItem(KEY);
+    window.localStorage.removeItem(OLD_KEY);
   } catch {
     // A private window: the answer lives as long as the page.
   }
-  const before = JSON.stringify([current(), referral]);
   keep(reply);
   if (JSON.stringify([catalog, referral]) === before) return;
   listeners.forEach(tell => tell());
 }
 
+interface Client {
+  rpc: (name: string) => PromiseLike<{ data: unknown; error: unknown }>;
+  auth?: {
+    onAuthStateChange?: (
+      tell: (event: string, session: { user?: { id?: string } } | null) => void
+    ) => unknown;
+  };
+}
+
+/** Somebody else is signed in now: what the last one was told is not said to them. */
+function met(next: string | null): void {
+  if (next === person) return;
+  current();
+  person = next;
+  const shown = catalog !== null || settled;
+  keep(null);
+  asked = false;
+  settled = false;
+  if (shown) listeners.forEach(tell => tell());
+  ask();
+}
+
 function ask(): void {
   if (asked) return;
   asked = true;
+  current();
+  const mine = ++turn;
   void import('./supabase')
-    .then(({ getSupabaseClient }) =>
-      (
-        getSupabaseClient() as unknown as {
-          rpc: (name: string) => PromiseLike<{ data: unknown; error: unknown }>;
-        } | null
-      )?.rpc('billing_open')
-    )
+    .then(({ getSupabaseClient }) => {
+      const client = getSupabaseClient() as unknown as Client | null;
+      if (client && !watched) {
+        watched = true;
+        // The library holds its lock while it tells: nothing is asked from inside of it.
+        client.auth?.onAuthStateChange?.((_event, session) => {
+          const next = session?.user?.id ?? null;
+          window.setTimeout(() => met(next), 0);
+        });
+      }
+      return client?.rpc('billing_open');
+    })
     .then(reply => {
+      if (mine !== turn) return;
       if (reply && !reply.error) take(reply.data);
       else asked = false;
     })
     .catch(() => {
-      asked = false;
+      if (mine === turn) asked = false;
     })
-    .finally(settle);
+    .finally(() => mine === turn && settle());
 }
 
 /** The switch as it is known now, for code outside React. */

@@ -53,6 +53,31 @@ describe('billing', () => {
     expect(formatBilling(data)).toContain('UNDERPAID');
   });
 
+  it('keeps the trial out of the money, and says when it cannot tell it', async () => {
+    await db.exec(VIEWS);
+    const all = resolvePeriod('all', undefined);
+    const blind = await getBilling(all);
+    expect(blind.trial).toBeNull();
+    expect(blind.blind_spots.join(' ')).toContain('counted as sales');
+
+    await db.exec(`alter table public.analytics_billing_invoices add column trial boolean not null default false;
+      insert into public.analytics_billing_invoices
+        select ('09900000-0000-4000-8000-00000000000' || n)::uuid, kind, 'lead', 1, provider, status, attention, 9000, 0,
+               9000, 0, false, created_at, expires_at, paid_at, null, updated_at, false, true
+          from public.analytics_billing_invoices cross join generate_series(3, 4) as n
+         where (id = '${PAID}') = (n = 3);`);
+    const data = await getBilling(all);
+    expect(data.summary).toEqual(blind.summary);
+    expect(data.trial).toEqual({
+      invoices: 2,
+      by_status: { paid: 1, review: 1 },
+      pretended_cents: 18_000
+    });
+    expect(data.attention.map(row => row.id)).toEqual([REVIEW]);
+    expect(data.blind_spots.join(' ')).not.toContain('counted as sales');
+    expect(formatBilling(data)).toContain('Trial without money: 2 invoices, $180.00 pretended');
+  });
+
   it('says where the referral money stands, and that it is unknown without its projections', async () => {
     await db.exec(VIEWS);
     const without = await getBilling(resolvePeriod('all', undefined));

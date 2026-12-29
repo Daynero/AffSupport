@@ -715,6 +715,16 @@ last changes. Ids and numbers only. «Не вистачає місця» with fr
 look at that buyer's `room_bytes` less `promised_bytes`. `pool: false` means no share holds anyone
 there (another plan, or paying is closed).
 
+### A team of spaces on one plan, and the trial without money
+
+The same command gives `crew` (`public.analytics_crew_spaces`) for a space of a team: `home_id` is the
+head's space, `plan_held` and `plan_until` say whether the head's «Team» plan carries the spaces now,
+`share` and `held_from` what this space has of it and since when, `uses` what it takes, `own` its own
+plan, which waits underneath (`days_stand`: its days do not run meanwhile). For the head's space there
+are also `pool`, `free`, `needs` and `spaces`. `trial: true` means the head pays with a press.
+
+`npm run analytics -- billing` counts such invoices in `data.trial` only: `summary` is money.
+
 ### Weekly catalog text replacement
 
 `npm run analytics -- catalog-texts <team-id|run-id> --period 30d --json`
