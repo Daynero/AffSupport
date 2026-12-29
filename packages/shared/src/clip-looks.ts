@@ -371,6 +371,11 @@ export type ClipLooksRequest =
       contentIds: string[];
       /** The button with the price was pressed for these; without it the day's few are looked at. */
       pressed: boolean;
+      /**
+       * A folder of the team's inserts (100): within the team tariff no чарунки are taken. Past its
+       * month the step is paid for like any other, so a price of 0 is answered with PRICE_CHANGED.
+       */
+      inserts?: true;
       jobKey: string;
       expectedPrice: number;
       priceVersion: string;
