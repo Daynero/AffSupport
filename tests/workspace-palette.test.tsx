@@ -5,6 +5,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { teamApi } from '../apps/web/src/api/team';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import * as insertsApi from '../apps/web/src/api/team-inserts';
+import { refreshGivenInserts } from '../apps/web/src/team/inserts/givenStore';
 import { PaletteHost } from '../apps/web/src/team/palette/PaletteHost';
 import { ShortcutSheet } from '../apps/web/src/team/palette/ShortcutSheet';
 import {
@@ -115,6 +118,33 @@ describe('the workspace palette', () => {
     palette();
     await user.type(screen.getByRole('combobox'), 'atlas');
     expect(await screen.findByRole('option', { name: /Atlas/ })).toBeTruthy();
+  });
+
+  it('finds a content manager no account, and does not ask for them (100)', async () => {
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    vi.spyOn(insertsApi, 'readGivenInserts').mockResolvedValue({
+      team: true,
+      manage: true,
+      content: true,
+      resume: false,
+      folders: [],
+      sources: []
+    } as never);
+    try {
+      await refreshGivenInserts(TEAM_ID);
+      const user = userEvent.setup();
+      palette();
+      await user.type(screen.getByRole('combobox'), 'creative');
+      expect(await screen.findByRole('option', { name: /creative\.mp4/ })).toBeTruthy();
+      expect(screen.getByRole('option', { name: /Creative for TR/ })).toBeTruthy();
+      expect(screen.queryByRole('option', { name: /Creative Team/ })).toBeNull();
+      expect(teamApi.listAccounts).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      vi.mocked(insertsApi.readGivenInserts).mockResolvedValue(null);
+      await refreshGivenInserts(TEAM_ID);
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
   });
 
   it('opens the shortcut sheet from the palette footer', async () => {
