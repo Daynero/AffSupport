@@ -797,7 +797,14 @@ describe('a picture carried in the frame', () => {
           await putBefore(stand, 150, 50);
           // While everything travels it is told of where it is going to stand.
           const y = await frame.evaluate(async () => {
-            await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 60)));
+            const onWay = () =>
+              document
+                .getAnimations()
+                .some(
+                  ({ playState, currentTime }) =>
+                    playState === 'running' && Number(currentTime) > 30
+                );
+            while (!onWay()) await new Promise(requestAnimationFrame);
             scrollBy({ top: 7, behavior: 'instant' });
             return scrollY;
           });
