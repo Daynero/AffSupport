@@ -258,7 +258,8 @@ describe('the team of a space', () => {
       gives: 'off',
       clips: 0,
       spaces: 3,
-      bySoty: false
+      bySoty: false,
+      since: '2026-12-30T10:00:00Z'
     };
     const leave = vi.spyOn(api.crewApi, 'leave').mockImplementation(async () => {
       crew = { role: 'none' };

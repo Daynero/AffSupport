@@ -42,7 +42,8 @@ const crew = (): Crew => {
       gives: 'off',
       clips: 0,
       spaces: 2,
-      bySoty: false
+      bySoty: false,
+      since: '2026-12-30T10:00:00Z'
     };
   return {
     role: 'head',
