@@ -732,7 +732,7 @@ begin
           'gives', case when c.gives_inserts then 'on' when c.gives_asked_at is not null then 'asked' else 'off' end,
           'clips', (select count(*) from private.space_insert_given(p_team)),
           'spaces', (select count(*) from private.crew_spaces as o where o.home_id = home),
-          'bySoty', c.added_by is distinct from me)
+          'bySoty', c.added_by is distinct from me, 'since', c.joined_at)
         from private.crew_spaces as c join public.teams as h on h.id = c.home_id
        where c.team_id = p_team);
   end if;

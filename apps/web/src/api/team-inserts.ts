@@ -375,6 +375,8 @@ export type Crew =
       spaces: number;
       /** Soty put the space into the team: its owner is told of it once. */
       bySoty: boolean;
+      /** When the space joined: one that leaves and is put back is told of again. */
+      since: string;
     }
   | { role: 'none' };
 
@@ -412,7 +414,8 @@ export async function readCrew(teamId: string, signal?: AbortSignal): Promise<Cr
       gives: givesOf(data.gives),
       clips: count(data.clips),
       spaces: count(data.spaces),
-      bySoty: data.bySoty === true
+      bySoty: data.bySoty === true,
+      since: text(data.since)
     };
   return { role: 'none' };
 }

@@ -107,6 +107,7 @@ import { internalLink, navigateTo, usePageEntrance } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
 import { useReferralUi } from '../lib/referral-flag';
 import { installedReleaseStatus } from '../release-manifest';
+import { LazyCrewAskList } from '../team/inserts/lazyCrewNotices';
 import { InvitationList, type InvitationListClient } from '../team/lobby/InvitationList';
 import { buildTeamRoute } from '../team/routes';
 import { useOptionalTeam } from '../team/TeamContext';
@@ -252,6 +253,9 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
             />
           </Card>
         )}
+        <Suspense fallback={null}>
+          <LazyCrewAskList />
+        </Suspense>
       </ToastProvider>
       <ProfileSection profile={profile} provider={provider} />
       <AppearanceSection />

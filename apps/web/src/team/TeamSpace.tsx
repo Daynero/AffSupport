@@ -18,6 +18,7 @@ import { readDriveAuthorization, type DriveAuthorizationTarget } from './drive/a
 import { SpaceLobby } from './lobby/SpaceLobby';
 import { RemovedSpaceList, type RemovedSpaceClient } from './lobby/RemovedSpaceList';
 import { InvitationList } from './lobby/InvitationList';
+import { LazyCrewAskList } from './inserts/lazyCrewNotices';
 import { SpaceRemovalDialog, type SpaceRemovalClient } from './lobby/SpaceRemovalDialog';
 import {
   LANDING_TOOL,
@@ -607,6 +608,13 @@ export function TeamSpace({
             showFailure
           />
         </div>
+        {/* So is a team that asks a paused space to join it. */}
+        <Suspense fallback={null}>
+          <LazyCrewAskList
+            teamId={shown[0]?.teamId}
+            onAnswered={() => void Promise.all([refreshTeams(), spaceAccess.recheck()])}
+          />
+        </Suspense>
         {shown.map(blockedSpace)}
         {removedSpaces}
       </div>

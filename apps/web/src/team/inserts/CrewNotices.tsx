@@ -14,7 +14,15 @@ import { crossfadePart } from '../../lib/auto-crossfade';
 import { teamErrorMessageFor } from '../errors';
 import { crewAsks, crewStore, refreshGivenInserts } from './givenStore';
 
-export function CrewAskList({ teamId }: { /** The space being looked at. */ teamId?: string }) {
+export function CrewAskList({
+  teamId,
+  onAnswered
+}: {
+  /** The space being looked at. */
+  teamId?: string;
+  /** A space that joined may be open again: the screen reads its access anew. */
+  onAnswered?(): void;
+}) {
   const { t } = useI18n();
   const { push } = useToasts();
   const titleId = useId();
@@ -43,6 +51,7 @@ export function CrewAskList({ teamId }: { /** The space being looked at. */ team
       });
       crossfadePart(row.closest<HTMLElement>('.page-container'), { brief: true });
       setAnswered(ids => [...ids, ask.id]);
+      onAnswered?.();
       if (space !== null) void Promise.all([crewStore.refresh(space), refreshGivenInserts(space)]);
     } catch (cause) {
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
@@ -120,7 +129,7 @@ function CrewAddedNotice({ teamId }: { teamId: string }) {
   const crew = crewStore.use(teamId).value;
   const [closed, setClosed] = useState<string | null>(null);
   if (crew?.role !== 'joined' || !crew.bySoty) return null;
-  const key = `${ADDED_KEY}${teamId}:${crew.home}`;
+  const key = `${ADDED_KEY}${teamId}:${crew.since}`;
   if (wasTold(key) && closed !== key) return null;
   return (
     <Collapse open={closed !== key}>

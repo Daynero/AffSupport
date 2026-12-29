@@ -66,12 +66,14 @@ describe('the ask to join a team', () => {
 
   it('joins the only space without asking which', async () => {
     asks = [ask([{ id: MINE, name: 'Mine' }])];
-    show(<CrewAskList />);
+    const onAnswered = vi.fn();
+    show(<CrewAskList onAnswered={onAnswered} />);
     expect(await screen.findByText('Roman invites your space to the team')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Your space/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Join' }));
     await waitFor(() => expect(screen.queryByText('Head space')).toBeNull());
     expect(told).toEqual([['crew_join', { p_ask: 'ask-1', p_team: MINE }]]);
+    expect(onAnswered).toHaveBeenCalledOnce();
   });
 
   it('lets the owner choose among several, starting with the one looked at', async () => {
@@ -110,10 +112,11 @@ describe('the ask to join a team', () => {
 });
 
 describe('the word that Soty added a space', () => {
-  const joined = (bySoty: boolean) => ({
+  const joined = (bySoty: boolean, home = 'Head space', since = '2026-12-30T10:00:00Z') => ({
     role: 'joined',
     head: 'Roman',
-    home: 'Head space',
+    home,
+    since,
     gives: 'off',
     clips: 0,
     spaces: 2,
@@ -130,6 +133,13 @@ describe('the word that Soty added a space', () => {
     show(<CrewNotices teamId={MINE} onSoty />);
     await crewStore.refresh(MINE);
     expect(screen.queryByText(words)).toBeNull();
+    // Nor when the head's space is renamed; a space put in anew is told of again.
+    crew = joined(true, 'Renamed space');
+    await crewStore.refresh(MINE);
+    expect(screen.queryByText(words)).toBeNull();
+    crew = joined(true, 'Renamed space', '2027-01-05T10:00:00Z');
+    await crewStore.refresh(MINE);
+    expect(await screen.findByText(words)).toBeTruthy();
   });
 
   it('is not said to who joined by their own word, and asks nothing of a Drive space', async () => {

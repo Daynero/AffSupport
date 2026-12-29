@@ -126,7 +126,9 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'space-folder-sign-out.test.tsx':
     'a pause before asserting that no question was asked, or that the page did not leave — absence cannot be polled for',
   'landing-editor-carry-web.test.tsx':
-    'a pause before asserting that no frame was opened under a hand, a menu or a picker — absence cannot be polled for'
+    'a pause before asserting that no frame was opened under a hand, a menu or a picker — absence cannot be polled for',
+  'team-inserts-studio.test.tsx':
+    'a pause past the delay a changed recipe is read after, before asserting that the same version of a folder was not read again — absence cannot be polled for'
 };
 
 /**
