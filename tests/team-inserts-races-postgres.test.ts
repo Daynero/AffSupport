@@ -257,10 +257,11 @@ describeRequiring(localPostgres, 'two presses on the inserts of a team at once',
 
   it('two people start the run: one is at work, and the other is told whose it is', async () => {
     const run = (user: string, job: string) =>
-      as<{ job: string; live: boolean }>(user, "public.hold_space_inserts($1, $2, 'run', 0, 10)", [
-        home,
-        job
-      ]);
+      as<{ job: string; live: boolean }>(
+        user,
+        "public.hold_space_inserts($1, $2, 'start', 0, 10)",
+        [home, job]
+      );
     const met = await meet(run(DESIGNER, 'run-number-1'), run(HEAD, 'run-number-2'));
     expect(met).toMatchObject({
       one: { by: null, job: 'run-number-1', live: true },

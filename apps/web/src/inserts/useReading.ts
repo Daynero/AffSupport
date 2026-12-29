@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ThemePool } from '@video-compressor/shared';
+import type { FolderSights, ThemePool } from '@video-compressor/shared';
 import { spaceMaterialOf, spaceMaterialUrl } from '../api/space-storage';
 import { overLink } from '../api/over-link';
 import { teamApi } from '../api/team';
@@ -246,6 +246,8 @@ interface PoolFound {
 
 interface ClipsFound extends PoolFound {
   folders: { id: string; name: string }[];
+  /** What is known of the team's folders: their themes come with their clips. */
+  given: ReadonlyMap<string, FolderSights>;
 }
 
 const contentOf = (teamId: string, id: string) => spaceMaterialOf(teamId, id)?.contentId ?? null;
@@ -434,7 +436,7 @@ export function useReading(options: ReadingOptions): ReadingHandle {
   const folders = useMemo(() => readFolders(setup), [setup]);
   latest.current.folders = folders;
   const clipsKey = folders.length
-    ? JSON.stringify(folders.map(folder => [folder.id, folder.name, folder.clips]))
+    ? JSON.stringify(folders.map(({ id, name, clips, from }) => [id, name, clips, from?.version]))
     : null;
   const clips = useRead<ClipsFound, { folders: typeof folders }>({
     key: clipsKey,
@@ -503,12 +505,21 @@ export function useReading(options: ReadingOptions): ReadingHandle {
   // A result is a video's only while it is this video's: another video is not shown its words.
   const voiceNow = voice.value && picked && voice.value.voice.id === picked.id ? voice.value : null;
   const analysis = voiceNow?.voice.analysis ?? null;
-  const sights = useSights({ teamId, folders: clips.value?.folders ?? NO_FOLDERS, flow });
-  const { known } = sights;
-  const themed = useMemo(
-    () => themedClips(clips.value ?? { clips: [], folders: NO_FOLDERS }, known),
-    [clips.value, known]
+  // The team's folders were looked at by the team: only one's own are asked about here.
+  const ownFolders = useMemo(
+    () => clips.value?.folders.filter(({ id }) => !clips.value?.given.has(id)) ?? NO_FOLDERS,
+    [clips.value]
   );
+  const sights = useSights({ teamId, folders: ownFolders, flow });
+  const { known } = sights;
+  const themed = useMemo(() => {
+    const { value } = clips;
+    if (!value) return themedClips({ clips: [], folders: NO_FOLDERS }, null);
+    return themedClips(
+      value,
+      value.given.size ? new Map([...value.given, ...(known ?? [])]) : known
+    );
+  }, [clips.value, known]);
   const plain = useMemo(
     () => ({ clips: clips.value?.clips ?? [], folders: clips.value?.folders ?? NO_FOLDERS }),
     [clips.value]

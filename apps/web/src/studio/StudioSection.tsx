@@ -22,7 +22,7 @@ import { useCreateTaskForThing } from '../team/tasks/useCreateTaskForThing';
 import { useStudioWork } from './activity';
 import { studioDevice } from './device';
 import { studioAttempt } from './diagnostics';
-import { createSpaceMedia } from './media/library';
+import { createTeamMedia } from './media/teamLibrary';
 import type { SpaceMedia } from './montage/types';
 import { freeProjectName, projectStore, readyShelf } from './project/store';
 import { SyncedProjects } from './project/sync';
@@ -187,7 +187,7 @@ function Studio({
   // One library of the space's files for every project, made when the studio is first drawn.
   const [media, setMedia] = useState<SpaceMedia | null>(null);
   useEffect(() => {
-    const made = createSpaceMedia(teamId);
+    const made = createTeamMedia(teamId);
     setMedia(made);
     return () => made.dispose();
   }, [teamId]);

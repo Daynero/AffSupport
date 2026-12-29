@@ -134,6 +134,7 @@ const sameFacts = (a: ClipFacts, b: ClipFacts) =>
   a.height === b.height &&
   a.spriteSpanMs === b.spriteSpanMs &&
   a.gone === b.gone &&
+  a.space === b.space &&
   JSON.stringify(a.hints ?? null) === JSON.stringify(b.hints ?? null);
 
 /** What the library holds besides the contract: the scope hook of `registerPrivateCache`. */
@@ -587,7 +588,8 @@ export function createSpaceMedia(
       width: row.width ?? (same ? before.width : null),
       height: row.height ?? (same ? before.height : null),
       ...(row.spriteSpanMs != null ? { spriteSpanMs: row.spriteSpanMs } : {}),
-      ...(hints ? { hints } : {})
+      ...(hints ? { hints } : {}),
+      ...(before?.space ? { space: before.space } : {})
     };
   };
 

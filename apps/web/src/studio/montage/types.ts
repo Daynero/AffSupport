@@ -155,6 +155,8 @@ export interface ClipFacts {
   hints?: InsertClipHints;
   /** The space no longer has it: its block says so, and the rest of the montage goes on. */
   gone?: true;
+  /** The space of the team it lies in, when that is not the montage's own. */
+  space?: string;
 }
 
 /** The themes of a clip's folder: which one it is in, and the way into another. */

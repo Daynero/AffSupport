@@ -30,7 +30,13 @@ export const LANDING_TOOL = 'landing';
 const OLD_LANDING_SECTION = 'landing-editor';
 
 /** The settings dialog's tabs, named in the address as they are in the dialog. */
-export const TEAM_SETTINGS_TABS = ['general', 'tags', 'restitch', 'product-catalog'] as const;
+export const TEAM_SETTINGS_TABS = [
+  'general',
+  'tags',
+  'restitch',
+  'product-catalog',
+  'inserts'
+] as const;
 export type TeamSettingsTab = (typeof TEAM_SETTINGS_TABS)[number];
 export type TeamSection = (typeof TEAM_SECTIONS)[number];
 

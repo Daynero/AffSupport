@@ -35,6 +35,17 @@ export interface InsertsGroup {
   description: string;
   /** Left out by the person. */
   off: boolean;
+  /** Read from what the team gives, not by searching the folder. */
+  from?: GivenFrom;
+}
+
+/** Whose folders these are, and which of their refreshes: another one is read again. */
+export interface GivenFrom {
+  /** The space they lie in. */
+  teamId: string;
+  /** Its name, said when it is another space of the team. */
+  space: string | null;
+  version: number;
 }
 
 /** A picked folder; `groups` is null while the folders under it are searched. */
@@ -43,10 +54,7 @@ export interface InsertsRoot extends Picked {
   /** The search stopped at a limit; what it found is still used. */
   capped: boolean;
   /** Given by the team: read as it is, with nothing to pay, describe or take away. */
-  team?: {
-    /** Said when it lies in another space of the team. */
-    space: string | null;
-  };
+  team?: GivenFrom;
 }
 
 /** Every group of the picked folders once: one reached from two picks stays with the first. */
@@ -144,6 +152,10 @@ export interface InsertsSetup {
   /** Listen to the voiceover again though its transcript in the space could stand in. */
   fresh: boolean;
   folders: InsertsRoot[];
+  /** Whose folders the montage takes; absent until it is known that there is a choice. */
+  source?: InsertSource;
+  /** The team's folders as they were last seen, with those the person left out. */
+  given?: InsertsRoot[];
   timing: InsertTimingSettings;
   zoom: InsertZoom;
   /**

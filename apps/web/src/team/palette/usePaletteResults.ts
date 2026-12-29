@@ -99,6 +99,8 @@ export interface PaletteSources {
   members?: boolean;
   /** The person has the Studio in this space. */
   montages?: boolean;
+  /** The launches and the accounts are the person's to see. */
+  launches?: boolean;
 }
 
 interface Things {
@@ -216,11 +218,11 @@ function launchName(launch: {
 /** Reads the lists the palette searches in memory, each through the space's shared cache. */
 function useThings(
   teamId: string,
-  wants: { members: boolean; montages: boolean },
+  wants: { members: boolean; montages: boolean; launches: boolean },
   folderIndex: { current: ReadonlyMap<string, FolderPathNode> }
 ): Things {
   const [things, setThings] = useState<Things>(() => remembered.get(memoryKey(teamId)) ?? NOTHING);
-  const { members, montages } = wants;
+  const { members, montages, launches } = wants;
   useEffect(() => {
     let active = true;
     const key = memoryKey(teamId);
@@ -265,33 +267,43 @@ function useThings(
         )
       )
       .catch(() => undefined);
-    // Its own read in the shared cache: the accounts' list also asks for their 2FA seeds each
-    // time, and a palette needs only the names (a second opening asks nothing).
-    void spaceRead(teamId, 'palette_accounts', null, ['accounts'], () =>
-      teamApi.listAccounts(teamId)
-    )
-      .then(accounts =>
-        put(
-          'accounts',
-          accounts.map(account => ({ id: account.id, name: account.name }))
-        )
+    if (launches) {
+      // Its own read in the shared cache: the accounts' list also asks for their 2FA seeds each
+      // time, and a palette needs only the names (a second opening asks nothing).
+      void spaceRead(teamId, 'palette_accounts', null, ['accounts'], () =>
+        teamApi.listAccounts(teamId)
       )
-      .catch(() => undefined);
-    void spaceRead(teamId, 'palette_launches', null, ['launches'], () =>
-      launchApi.list(teamId, {}, LAUNCHES_KNOWN)
-    )
-      .then(page =>
-        put(
-          'launches',
-          page.items.map(launch => ({
-            id: launch.id,
-            name: launchName(launch),
-            words: [launch.offer, launch.creativeAlias, launch.creativeLabel ?? '', launch.social],
-            date: launch.launchDate
-          }))
+        .then(accounts =>
+          put(
+            'accounts',
+            accounts.map(account => ({ id: account.id, name: account.name }))
+          )
         )
+        .catch(() => undefined);
+      void spaceRead(teamId, 'palette_launches', null, ['launches'], () =>
+        launchApi.list(teamId, {}, LAUNCHES_KNOWN)
       )
-      .catch(() => undefined);
+        .then(page =>
+          put(
+            'launches',
+            page.items.map(launch => ({
+              id: launch.id,
+              name: launchName(launch),
+              words: [
+                launch.offer,
+                launch.creativeAlias,
+                launch.creativeLabel ?? '',
+                launch.social
+              ],
+              date: launch.launchDate
+            }))
+          )
+        )
+        .catch(() => undefined);
+    } else {
+      put('accounts', []);
+      put('launches', []);
+    }
     if (members)
       void teamApi
         .listMembers(teamId)
@@ -321,7 +333,7 @@ function useThings(
     return () => {
       active = false;
     };
-  }, [teamId, members, montages, folderIndex]);
+  }, [teamId, members, montages, launches, folderIndex]);
   return things;
 }
 
@@ -348,7 +360,11 @@ export function usePaletteResults(
   const { teamId } = sources;
   const things = useThings(
     teamId,
-    { members: Boolean(sources.members), montages: Boolean(sources.montages) },
+    {
+      members: Boolean(sources.members),
+      montages: Boolean(sources.montages),
+      launches: sources.launches !== false
+    },
     foldersRef
   );
   if (foldersRef.current.size === 0 && things.folders.length > 0)

@@ -47,6 +47,7 @@ import {
   groupName,
   groupsOf,
   readJournal,
+  type GivenFrom,
   type InsertsSetup
 } from './job';
 
@@ -116,14 +117,15 @@ export function blankDoc(captions: MontageDoc['captions'] = DEFAULT_INSERT_CAPTI
 /** The folders a job reads: the groups that are on, each under the name the plan knows it by. */
 export function readFolders(
   setup: Pick<InsertsSetup, 'folders'>
-): { id: string; name: string; clips: number; path: string[] }[] {
+): { id: string; name: string; clips: number; path: string[]; from?: GivenFrom }[] {
   const groups = activeGroups(setup.folders);
   const names = distinctFolderNames(groups.map(group => groupName(group.path)));
   return groups.map((group, index) => ({
     id: group.id,
     name: names[index],
     clips: group.clips,
-    path: group.path
+    path: group.path,
+    ...(group.from ? { from: group.from } : {})
   }));
 }
 
