@@ -162,6 +162,19 @@ begin
 end;
 $$;
 
+-- Where the person asking is a content manager, or is asked to be one: spaces and invitations by their id.
+-- Their own lists say 'editor', in the words the older sites read.
+create function public.my_duties() returns uuid[]
+language sql stable security definer set search_path = '' as $$
+  select array(
+    select m.team_id from public.team_members as m
+     where m.user_id = auth.uid() and m.status = 'active' and m.duty is not null
+    union all
+    select i.id from public.team_invitations as i
+     where i.state = 'pending' and i.duty is not null
+       and i.target_email = private.team_confirmed_email(auth.uid()));
+$$;
+
 -- 3. What it does not reach -----------------------------------------------------------------------
 
 create function private.guard_content_manager() returns trigger
@@ -242,7 +255,7 @@ begin
     execute 'revoke all on function private.' || f || ' from public, anon, authenticated, service_role';
   end loop;
   foreach f in array array['create_content_invitation(uuid,text,bytea)',
-    'set_member_duty(uuid,uuid,text)', 'space_duties(uuid)'] loop
+    'set_member_duty(uuid,uuid,text)', 'space_duties(uuid)', 'my_duties()'] loop
     execute 'revoke all on function public.' || f || ' from public, anon, authenticated, service_role';
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;

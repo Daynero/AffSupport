@@ -452,10 +452,10 @@ export const crewApi = {
 
 export interface SpaceDuties {
   mine: 'content' | null;
-  members: ReadonlySet<string>;
-  invitations: ReadonlySet<string>;
+  members: readonly string[];
+  invitations: readonly string[];
 }
-const NO_DUTIES: SpaceDuties = { mine: null, members: new Set(), invitations: new Set() };
+const NO_DUTIES: SpaceDuties = { mine: null, members: [], invitations: [] };
 
 /** Who is a content manager here. Nobody, where the server has no such duty or does not say. */
 export async function readDuties(teamId: string, signal?: AbortSignal): Promise<SpaceDuties> {
@@ -466,8 +466,8 @@ export async function readDuties(teamId: string, signal?: AbortSignal): Promise<
   if (!data) return NO_DUTIES;
   return {
     mine: data.mine === 'content' ? 'content' : null,
-    members: new Set(texts(data.members)),
-    invitations: new Set(texts(data.invitations))
+    members: texts(data.members),
+    invitations: texts(data.invitations)
   };
 }
 export const setDuty = async (teamId: string, member: string, duty: 'content' | null) =>

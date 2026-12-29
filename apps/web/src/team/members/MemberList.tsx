@@ -19,13 +19,9 @@ import type {
   TeamMemberSummary,
   TeamPermissionOverrides
 } from '../../api/team';
-import {
-  ROLE_PERMISSIONS,
-  TEAM_PERMISSION_FLAGS,
-  type TeamBaseRole
-} from '@video-compressor/shared';
+import { TEAM_PERMISSION_FLAGS, type TeamBaseRole } from '@video-compressor/shared';
 import { Modal } from '../../components/Modal';
-import { useI18n, type TranslationKey } from '../../i18n';
+import { useI18n } from '../../i18n';
 import { memberCountKey } from '../accounts/plural';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -39,6 +35,8 @@ import { SettingsSection } from '../workspace/SettingsSection';
 import { memberAttempt } from './diagnostics';
 import { seatItem, type SeatControls } from './seats';
 import { roleWithinReach } from './authority';
+import { permissionsOf, refreshDuties, ROLE_LABEL } from './roles';
+import { setDuty, type SpaceDuties } from '../../api/team-inserts';
 
 export interface MemberManagementClient {
   listMembers: (teamId: string, options?: { signal?: AbortSignal }) => Promise<TeamMemberSummary[]>;
@@ -66,13 +64,6 @@ export interface MemberListFooterActions {
   transferOwnership: () => void;
 }
 
-const ROLE_KEY = {
-  owner: 'teamRoleOwner',
-  admin: 'teamRoleAdmin',
-  editor: 'teamRoleEditor',
-  viewer: 'teamRoleViewer'
-} as const satisfies Record<TeamMemberSummary['role'], TranslationKey>;
-
 function memberName(member: TeamMemberSummary, fallback: string) {
   return member.displayName ?? member.email ?? fallback;
 }
@@ -85,6 +76,7 @@ export function MemberList({
   onChanged,
   onLoaded,
   seats = null,
+  duties = null,
   footer
 }: {
   teamId?: string;
@@ -96,6 +88,8 @@ export function MemberList({
   onLoaded?: (members: TeamMemberSummary[]) => void;
   /** Buyers' and helpers' seats (099); null where the plan has one kind. */
   seats?: SeatControls | null;
+  /** Who is a content manager (100); null where there are none. */
+  duties?: SpaceDuties | null;
   /**
    * The line under the list — how to leave (024, FR-049). It is handed the way to
    * start a transfer, because an owner's way out *is* a transfer: the action sits
@@ -166,6 +160,8 @@ export function MemberList({
   const count = client && teamId ? members.length : activeCount;
   const canManage = activeTeam?.permissions.manage_members === true;
   const isOwner = activeTeam?.role === 'owner';
+  const roleOf = ({ role, userId }: TeamMemberSummary) =>
+    role === 'editor' && duties?.members.includes(userId) ? 'content' : role;
   /** Who could take the space over: everyone in it but its owner. */
   const transferCandidates = members.filter(member => member.role !== 'owner');
   return (
@@ -207,12 +203,12 @@ export function MemberList({
         <ul className="team-member-list" aria-label={t('teamMembers')}>
           {members.map(member => {
             const name = memberName(member, t('teamFormerMember'));
+            const role = roleOf(member);
             const changed =
-              member.role === 'owner'
+              role === 'owner'
                 ? 0
                 : TEAM_PERMISSION_FLAGS.filter(
-                    flag =>
-                      member.effectivePermissions[flag] !== ROLE_PERMISSIONS[member.baseRole][flag]
+                    flag => member.effectivePermissions[flag] !== permissionsOf(role)[flag]
                   ).length;
             const self = member.userId === auth?.user?.id;
             /* Nobody changes their own rights, or those of someone of a higher role: the server
@@ -238,7 +234,7 @@ export function MemberList({
                     color={member.role === 'owner' ? 'success' : 'neutral'}
                     className={`team-role-badge is-${member.role}`}
                   >
-                    {t(ROLE_KEY[member.role])}
+                    {t(ROLE_LABEL[role])}
                   </Badge>
                   {seats?.seats.members[member.userId] === 'helper' && (
                     <Badge size="sm" variant="soft" color="primary">
@@ -338,16 +334,20 @@ export function MemberList({
       {editing && client && teamId && (
         <MemberPermissionsDialog
           member={editing}
+          content={roleOf(editing) === 'content'}
           onClose={() => setEditing(null)}
-          onSave={async input => {
+          onSave={async ({ duty, ...input }) => {
             const attempt = memberAttempt('member_permissions_save', flowId);
             try {
+              // First: it brings rights of its own, and those chosen here are written over them.
+              if (duty !== undefined) await setDuty(teamId, editing.userId, duty);
               const updated = await client.updateMembership({
                 teamId,
                 userId: editing.userId,
                 ...input
               });
               attempt.accepted();
+              if (duties) await refreshDuties(teamId);
               setMembers(current =>
                 current.map(member => (member.userId === updated.userId ? updated : member))
               );

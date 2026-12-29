@@ -93,7 +93,7 @@ import { useI18n, type TranslationKey } from './i18n';
 import { QuickCodeStrip } from './two-factor/QuickCodeStrip';
 import { analytics } from './analytics/service';
 import { agentKnown } from './api/pairing-token';
-import { teamApi, type TeamContextSnapshot } from './api/team';
+import { teamApi } from './api/team';
 import type { SpaceAccess, SpaceAccessTeam } from '@video-compressor/shared';
 import { formatTariffDay, formatTariffShortDay } from './team/tariffs/format';
 import { Alert, Badge, Button, Card, Skeleton } from './components/ui/index';
@@ -115,6 +115,7 @@ import {
   type WebToolGroup
 } from './lib/tool-registry';
 import { spaceReadiness } from './team/lobby/SpaceCard';
+import { useRoleLabel } from './team/members/role-label';
 import { buildTeamRoute, teamResolverRoute } from './team/routes';
 import { readRememberedSpaceId, useTeam } from './team/TeamContext';
 
@@ -197,13 +198,6 @@ function plainClick(event: MouseEvent<HTMLAnchorElement>): boolean {
     event.shiftKey ||
     event.altKey
   );
-}
-
-function roleKey(role: TeamContextSnapshot['role']): TranslationKey {
-  if (role === 'owner') return 'teamRoleOwner';
-  if (role === 'admin') return 'teamRoleAdmin';
-  if (role === 'editor') return 'teamRoleEditor';
-  return 'teamRoleViewer';
 }
 
 /**
@@ -325,6 +319,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
   const { t, language } = useI18n();
   const { connection, connectedOnce, reconnect, toolAvailable, toolAvailability } = useAgent();
   const { teams, loading: teamsLoading } = useTeam();
+  const roleLabel = useRoleLabel(teams.some(space => space.role === 'editor'));
   const entering = usePageEntrance();
   const spacesTitleId = useId();
   const [help, setHelp] = useState(false);
@@ -587,7 +582,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
                 artwork={SPACE_SCENE}
                 title={space.name}
                 badge={tariffBadge(space.id)}
-                caption={t(roleKey(space.role))}
+                caption={roleLabel(space.role, space.id)}
                 note={
                   readiness === 'setup_incomplete'
                     ? t('teamSpaceCardContinueSetup')

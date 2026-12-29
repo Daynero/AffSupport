@@ -5,6 +5,7 @@ import { Card } from '../../components/Card';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
+import { useRoleLabel } from '../members/role-label';
 
 export type SpaceReadiness = 'ready' | 'setup_incomplete' | 'preparing';
 
@@ -37,13 +38,6 @@ export function spaceReadiness(space: TeamContextSnapshot): SpaceReadiness {
   return 'preparing';
 }
 
-function roleLabel(role: TeamContextSnapshot['role'], t: ReturnType<typeof useI18n>['t']) {
-  if (role === 'owner') return t('teamRoleOwner');
-  if (role === 'admin') return t('teamRoleAdmin');
-  if (role === 'editor') return t('teamRoleEditor');
-  return t('teamRoleViewer');
-}
-
 /** A state of the connection the owner has to act on, said on the card rather than hidden. */
 function ownerAttention(space: TeamContextSnapshot): 'reconnect' | 'root' | 'pending' | null {
   if (space.role !== 'owner') return null;
@@ -71,6 +65,7 @@ export function SpaceCard({
   onRemove?: (space: TeamContextSnapshot) => void;
 }) {
   const { t } = useI18n();
+  const roleLabel = useRoleLabel(space.role === 'editor');
   const readiness = spaceReadiness(space);
   const attention = ownerAttention(space);
   const actionable = readiness !== 'preparing';
@@ -149,7 +144,7 @@ export function SpaceCard({
         <div className="team-space-card-copy">
           <h3>{space.name}</h3>
           <p className="team-space-card-role">
-            {roleLabel(space.role, t)} ·{' '}
+            {roleLabel(space.role, space.id)} ·{' '}
             {t(space.storageBackend === 'r2' ? 'teamSpaceStorageSoty' : 'teamSpaceStorageDrive')}
           </p>
           {hint && <p className="team-space-card-hint">{hint}</p>}

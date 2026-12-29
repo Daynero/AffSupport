@@ -151,6 +151,14 @@ const plain = async <T = unknown>(sql: string, args: unknown[] = []) => {
   }
 };
 
+/** On Soty's storage under this folder, or on Google Drive. */
+const stored = (team: string, under: string | null) =>
+  plain(
+    `update public.teams set storage_backend = case when $2::uuid is null then 'drive' else 'r2' end,
+       storage_pilot = false, storage_root_material_id = $2 where id = $1`,
+    [team, under]
+  );
+
 beforeAll(async () => {
   db = await createTeamTestDb();
   for (const [id, name] of [
@@ -185,9 +193,10 @@ beforeAll(async () => {
     );
   await as(HEAD, 'public.set_member_duty($1, $2, $3)', [home, DESIGNER, 'content']);
   root = await folder('Root', null);
+  await stored(home, root);
   await plain(
-    "update public.teams set storage_backend = 'r2', storage_pilot = false, storage_root_material_id = $2 where id = $1",
-    [home, root]
+    "update public.teams set storage_backend = 'r2', storage_pilot = false where id = $1",
+    [buyer]
   );
   await folder('Animals', root);
   await folder('Cats', folders.Animals!);
@@ -210,6 +219,10 @@ describe('picking the folders', () => {
     await expect(
       as(BUYER, 'public.add_space_insert_roots($1, $2)', [buyer, [folders.Animals!]])
     ).rejects.toThrow('WRONG_STATE');
+    // Nor of a space on Google Drive: nobody else reads its files.
+    await stored(home, null);
+    await expect(add(HEAD, [folders.Animals!])).rejects.toThrow('WRONG_STATE');
+    await stored(home, root);
     await add(DESIGNER, [folders.Animals!, folders.Nature!]);
     // One that lies in a picked one is there already.
     await add(DESIGNER, [folders.Cats!]);

@@ -74,7 +74,8 @@ import {
 import { useAuth, type EditableProfilePatch } from '../auth/AuthContext';
 import { analytics } from '../analytics/service';
 import { useAgent } from '../AgentContext';
-import { teamApi, type TeamContextSnapshot } from '../api/team';
+import { teamApi } from '../api/team';
+import { useRoleLabel } from '../team/members/role-label';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { InstallerDownload } from '../components/InstallerDownload';
 import { ToastProvider } from '../components/toast';
@@ -527,13 +528,6 @@ function AppearanceSection() {
 // Spaces
 // ---------------------------------------------------------------------------------------------
 
-const ROLE_KEYS: Record<TeamContextSnapshot['role'], TranslationKey> = {
-  owner: 'teamRoleOwner',
-  admin: 'teamRoleAdmin',
-  editor: 'teamRoleEditor',
-  viewer: 'teamRoleViewer'
-};
-
 /**
  * The spaces a person belongs to, read from the context the shell already
  * loaded — this costs no request. Outside that context (a test, a future
@@ -544,6 +538,7 @@ function SpacesSection({ invitationsEmpty }: { invitationsEmpty: boolean }) {
   const team = useOptionalTeam();
   const teams = team?.teams ?? [];
   const loading = team?.loading ?? false;
+  const roleLabel = useRoleLabel(teams.some(space => space.role === 'editor'));
 
   return (
     <SettingsSection
@@ -572,7 +567,7 @@ function SpacesSection({ invitationsEmpty }: { invitationsEmpty: boolean }) {
                   {space.name}
                 </span>
                 <Chip size="xs" color={space.role === 'owner' ? 'secondary' : 'neutral'}>
-                  {t(ROLE_KEYS[space.role])}
+                  {roleLabel(space.role, space.id)}
                 </Chip>
                 <span className="account-space-actions">
                   {/* The door to this space's settings (092): the same rule and the same label as
