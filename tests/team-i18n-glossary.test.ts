@@ -92,7 +92,19 @@ describe('the object noun', () => {
     'crewHead',
     'crewAsksYou',
     'crewLeave',
-    'insertsOfTeam'
+    'crewAskInvites',
+    'crewAddedBySoty',
+    'historyCrewJoined',
+    'historyCrewLeft',
+    'insertsOfTeam',
+    // The shares of that tariff (101): its head, whoever joined it, and the administrator.
+    'crewShareMine',
+    'crewNeeds',
+    'crewNoRoom',
+    'crewNoSeats',
+    'crewNotAlone',
+    'billingRefusedOnTeam',
+    'adminTariffOnTeam'
   ]);
   const objectNounOffenders = (entries: { key: string; value: string }[], pattern: RegExp) =>
     entries.filter(
