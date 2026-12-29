@@ -13,6 +13,7 @@ import {
   personOf,
   scalePhrase,
   scrub,
+  systemPrompt,
   templateLine,
   userMessage,
   type VadyPacket
@@ -201,5 +202,12 @@ describe('what the model is given', () => {
     expect(scalePhrase(p)).toBe("2 об'єкти у просторі Alpha");
     const json = userMessage(p).slice(userMessage(p).indexOf('{'));
     expect(JSON.parse(json)).toMatchObject({ scale_phrase: "2 об'єкти у просторі Alpha" });
+  });
+  it('since when, in Kyiv: a night there is still the day before in UTC (76e72ff6)', () => {
+    const p = packet({ teams: 1 }, [subject('a', 'Alpha')]);
+    p.finding.first_seen_at = '2026-12-28T23:10:00.402371+00:00';
+    const json = userMessage(p).slice(userMessage(p).indexOf('{'));
+    expect(JSON.parse(json)).toMatchObject({ since_kyiv: '29.12, 01:10' });
+    expect(systemPrompt(null, 'any')).toContain('since_kyiv');
   });
 });

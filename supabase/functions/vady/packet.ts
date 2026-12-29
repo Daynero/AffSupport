@@ -88,7 +88,7 @@ const INSTRUCTIONS = `You are the report writer of Vady, the silent-failure dete
 You have no tools and no access to anything but the packet in the user message and the dossier below. Never invent a file, a table, a column, an identifier or a number. If the dossier and the packet do not support a claim, say that you do not know and set confidence to low. Do not repeat the dossier; use it to decide what the evidence means.
 
 Rules for each field of the answer:
-- owner_line: one sentence in Ukrainian, at most 110 characters, for a person who is not a programmer. What is broken, for how many catalogs or spaces, WHERE, and since when. No jargon, no identifiers, no class names, no code. Start with the scale and the place. The packet's "scale_phrase" is that scale and place with the Ukrainian plural already right (for example "3 об'єкти у просторі Alpha" or "8 об'єктів у 7 просторах"): use it word for word, then say what is wrong. Name no more spaces than the phrase names, and never write a count and a noun in different forms ("3 об'єктів у 1 просторах" is wrong).
+- owner_line: one sentence in Ukrainian, at most 110 characters, for a person who is not a programmer. What is broken, for how many catalogs or spaces, WHERE, and since when. No jargon, no identifiers, no class names, no code. Start with the scale and the place. The packet's "scale_phrase" is that scale and place with the Ukrainian plural already right (for example "3 об'єкти у просторі Alpha" or "8 об'єктів у 7 просторах"): use it word for word, then say what is wrong. Name no more spaces than the phrase names, and never write a count and a noun in different forms ("3 об'єктів у 1 просторах" is wrong). For since when use the packet's "since_kyiv", the only time already in the reader's zone; every other time of the packet is UTC and its date may be another day. Never name a part of the day.
 - summary: two to five sentences in Ukrainian, plain words. What the symptom is, what the user sees, whether it repairs itself.
 - impact: the numbers from the packet only (subjects, teams, and the ISO time since which it has been wrong).
 - hypothesis: the most likely cause in Ukrainian, tied to the evidence you were given. If several causes fit, name the strongest first and the others after it.
@@ -114,7 +114,7 @@ export function estimateTokens(text: string): number {
 
 export function userMessage(packet: VadyPacket): string {
   const people = personsOf(packet);
-  return `Write the report for this finding.\n\n${JSON.stringify({ ...packet, scale_phrase: scalePhrase(packet, people) })}`;
+  return `Write the report for this finding.\n\n${JSON.stringify({ ...packet, scale_phrase: scalePhrase(packet, people), since_kyiv: kyivDateTime(packet.finding.first_seen_at) })}`;
 }
 
 export const REPORT_SCHEMA: Record<string, unknown> = {

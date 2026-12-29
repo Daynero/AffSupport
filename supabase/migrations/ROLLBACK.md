@@ -1,5 +1,12 @@
 # Rollback notes
 
+## 20270421110000 — a public copy nobody needs is not unfinished work
+
+One check of Vady changed, no data. To take it back, run
+`supabase/rollback/20270421110000_vady_a_copy_nobody_needs_is_not_work.sql` with
+`psql -v ON_ERROR_STOP=1`: every failed copy of the last 24 hours is a finding once more. The edge
+function `vady` works with either.
+
 ## 20270421100000 — the trash can keep a day
 
 Laid, it changes no term: `private.space_trash_day_since()` is `infinity` and everything has seven days.
