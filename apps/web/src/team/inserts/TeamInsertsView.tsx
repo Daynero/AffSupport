@@ -44,6 +44,8 @@ export interface TeamInsertsRun {
   total: number;
   /** The clips are looked at, and their themes are being named. */
   sorting: boolean;
+  /** Today's чарунки are spent: it goes on by itself with tomorrow's. */
+  tomorrow: boolean;
 }
 
 export interface TeamInsertsViewProps {
@@ -55,6 +57,9 @@ export interface TeamInsertsViewProps {
   /** Clips nobody has looked at yet, and how many of them today's чарунки are enough for. */
   waiting: number;
   today: number;
+  /** How many days one press takes; 1 when today is enough. */
+  days: number;
+  /** Of today's part. */
   price: number;
   missing: number;
   /** More folders or clips than the studio reads. */
@@ -74,6 +79,8 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
   const { t } = useI18n();
   const titleId = useId();
   const { roots, ready, run, spaces } = props;
+  // A run that waits for tomorrow holds nothing: folders are added and taken away meanwhile.
+  const working = run !== null && !run.tomorrow;
   return (
     <SettingsSection
       icon={Clapperboard}
@@ -103,7 +110,7 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
                 <Root
                   key={root.id}
                   root={root}
-                  locked={run !== null}
+                  locked={working}
                   onRemove={() => props.onRemove(root.id)}
                 />
               ))}
@@ -114,14 +121,16 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
               variant={roots.length ? 'ghost' : 'solid'}
               color={roots.length ? 'neutral' : 'primary'}
               leading={<FolderPlus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              disabled={run !== null}
+              disabled={working}
               onClick={props.onAdd}
             >
               {t(roots.length ? 'insertsAddFolder' : 'teamInsertsChoose')}
             </Button>
-            {run ? <Run run={run} onStop={props.onStop} /> : <Refresh {...props} />}
+            {run && <Run run={run} onStop={props.onStop} />}
+            {/* Whoever still has чарунки today can take the next part of somebody else's run. */}
+            {(!run || (run.tomorrow && run.by !== null)) && <Refresh {...props} />}
           </div>
-          {props.error && !run && (
+          {props.error && !working && (
             <p className="team-inserts-error" role="alert">
               {props.error}
             </p>
@@ -134,7 +143,7 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
 
 function Refresh(props: TeamInsertsViewProps) {
   const { t } = useI18n();
-  const { ready, waiting, today, price, missing, limit, changed } = props;
+  const { ready, waiting, today, days, price, missing, limit, changed } = props;
   if (!changed) return null;
   const part = waiting > 0 && today < waiting;
   return (
@@ -145,7 +154,7 @@ function Refresh(props: TeamInsertsViewProps) {
         <>
           {part && (
             <span className="team-inserts-part">
-              {t('teamInsertsToday', { count: today, total: waiting })}
+              {t('teamInsertsToday', { count: today, total: waiting, days })}
             </span>
           )}
           <PaidButton
@@ -166,7 +175,10 @@ function Run({ run, onStop }: { run: TeamInsertsRun; onStop(): void }) {
   const { t } = useI18n();
   const words = run.sorting
     ? t('insertsNamingThemes')
-    : t('teamInsertsLooking', { done: run.done, total: run.total });
+    : t(run.tomorrow ? 'teamInsertsTomorrow' : 'teamInsertsLooking', {
+        done: run.done,
+        total: run.total
+      });
   return (
     <div className="team-inserts-run">
       <span className="team-inserts-run-copy">
