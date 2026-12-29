@@ -242,6 +242,14 @@ describe('who it is for', () => {
   });
 });
 
+it('does not stop the search for files of finished tasks', async () => {
+  expect(
+    await count(
+      "private.task_cleanup_inventory() as i where not i.fenced and i.table_name like 'billing%'"
+    )
+  ).toBe(0);
+});
+
 describe('what it is not', () => {
   it('is no income, no reward, no cells, no letter', async () => {
     const { user, team } = await head();
@@ -257,8 +265,8 @@ describe('what it is not', () => {
     });
     for (const table of [
       'public.tariff_payments as p join public.space_tariffs as t on t.id = p.tariff_id where t.owner_id = $1',
-      'public.referral_accruals as a where a.referrer_user_id = $1',
-      'public.referral_attributions as a where a.referred_user_id = $1',
+      'public.referral_accruals as a where a.referrer_id = $1',
+      'public.referral_attributions as a where a.referred_id = $1',
       'private.ai_credit_boosts as b where b.user_id = $1',
       'private.ai_credit_bonuses as b where b.user_id = $1',
       'public.space_tariff_notices as n join public.space_tariffs as t on t.id = n.tariff_id where t.owner_id = $1'
@@ -348,10 +356,10 @@ describe('its end', () => {
 
   it('starts anew after the switch was off and on again', async () => {
     const { user, team } = await head();
-    await own(team, user, 'buyer', 10);
+    await own(team, user, 'solo', 10);
     await pay(user, { team });
     await turn(false);
-    expect(await tariff(team)).toMatchObject({ plan_code: 'buyer', days: 10, source: 'manual' });
+    expect(await tariff(team)).toMatchObject({ plan_code: 'solo', days: 10, source: 'manual' });
     expect(await asPerson(user, 'public.billing_open()')).toEqual({ enabled: false });
     await turn(true);
     await pay(user, { team, buyers: 3 });
@@ -365,7 +373,13 @@ describe('its end', () => {
       'select id from public.space_tariffs where team_id = $1',
       [team]
     );
-    await asPerson(staff, 'public.admin_extend_space_tariff($1, 1, false)', [plan!.id]);
+    await asPerson(
+      staff,
+      `public.admin_mutate_space_tariff($1, gen_random_uuid(),
+         (select updated_at from public.space_tariffs where id = $1), 'extend',
+         jsonb_build_object('months', 1, 'paid', false))`,
+      [plan!.id]
+    );
     const days = () =>
       db.root<{ covers_from: string; covers_until: string }>(
         `select covers_from - private.kyiv_today() as covers_from, covers_until - private.kyiv_today() as covers_until
@@ -444,7 +458,12 @@ describe('the way back', () => {
     );
     expect(await tariff(team)).toMatchObject({ plan_code: 'solo', days: 9, source: 'manual' });
     const left = changes(before, await snapshotDatabase(db));
-    expect(left.filter(line => !/billing_invoices.*trial/.test(line))).toEqual([]);
+    // The rows are this file's own; the mark of the trial is kept on purpose.
+    expect(
+      left.filter(
+        line => !/^\+ (tariffs|members|events|payments): |billing_invoices.*trial/.test(line)
+      )
+    ).toEqual([]);
     await applyMigrationsAfter(db, BEFORE, NEXT);
   });
 });

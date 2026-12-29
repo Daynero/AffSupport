@@ -1,5 +1,16 @@
 # Rollback notes
 
+## 20270423100000 — the Team plan tried out without money
+
+To stop it, leave the database: `select public.admin_set_billing_trial(false)` as a Soty administrator
+ends every trial, and each space has the plan of before with the days it had left. Nobody else saw it.
+
+To take it out: `supabase/rollback/20270423100000_team_tariff_trial.sql` with
+`psql -v ON_ERROR_STOP=1`. It ends the trials first, by the same function, and then takes its own lines
+out of the payment functions; it stops, changing nothing, if one of them is gone. The column
+`private.billing_invoices.trial` stays: without the mark those invoices would read as sales. The
+migration can be applied again after it.
+
 ## 20270422105000 — a content manager is not told of accounts and launches
 
 Only reads changed. `supabase/rollback/20270422105000_content_manager_reads.sql` with

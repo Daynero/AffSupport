@@ -344,7 +344,7 @@ $$;
 -- ---------------------------------------------------------------------------------------------
 -- The payment code asks who it is
 
-create or replace function pg_temp.edit(p_function regprocedure, p_old text, p_new text, p_times integer default 1)
+create or replace function pg_temp.trial_edit(p_function regprocedure, p_old text, p_new text, p_times integer default 1)
 returns void language plpgsql as $$
 declare
   body text := pg_get_functiondef(p_function);
@@ -363,45 +363,53 @@ declare
   quote_fn constant regprocedure := 'public.billing_quote(uuid,text,text,integer,integer,integer,text,integer)';
   terms_fn constant regprocedure := 'private.billing_terms(uuid,uuid,text,text,integer,integer,integer,text,integer)';
 begin
+  -- It keeps no file in use. Without this line the search for files of finished tasks stops for the whole
+  -- database (private.task_cleanup_coverage_verified).
+  perform pg_temp.trial_edit('private.task_cleanup_exempt_tables()',
+    '    (''private'', ''ai_credit_boosts'', ''id,user_id,reason'', ''money and allowances''),
+',
+    '    (''private'', ''ai_credit_boosts'', ''id,user_id,reason'', ''money and allowances''),
+    (''private'', ''billing_trials'', ''user_id,added_by,tariff_id,was_plan,was_source'', ''money and allowances''),
+');
   -- The screens. Nobody off the trial is answered anything new.
-  perform pg_temp.edit('public.billing_open()',
+  perform pg_temp.trial_edit('public.billing_open()',
     'case when private.billing_is_open()', 'case when private.billing_open_to(auth.uid())');
-  perform pg_temp.edit('public.billing_open()',
+  perform pg_temp.trial_edit('public.billing_open()',
     'from public.referral_settings as s where s.id), false))',
     'from public.referral_settings as s where s.id), false) and not private.billing_on_trial(auth.uid()))
       || case when private.billing_on_trial(auth.uid()) then jsonb_build_object(''trial'', true) else ''{}''::jsonb end');
-  perform pg_temp.edit('public.billing_overview()',
+  perform pg_temp.trial_edit('public.billing_overview()',
     'if not private.billing_is_open() then', 'if not private.billing_open_to(uid) then');
-  perform pg_temp.edit('public.billing_overview()',
+  perform pg_temp.trial_edit('public.billing_overview()',
     'from private.billing_providers as p where p.enabled),',
     'from private.billing_providers as p
       where case when private.billing_on_trial(uid) then p.sandbox else p.enabled end),');
-  perform pg_temp.edit('public.billing_overview()',
+  perform pg_temp.trial_edit('public.billing_overview()',
     '''bonusCents'', greatest(0, private.billing_bonus_balance(uid)),',
     '''bonusCents'', case when private.billing_on_trial(uid) then 0
       else greatest(0, private.billing_bonus_balance(uid)) end,');
-  perform pg_temp.edit('public.billing_overview()',
+  perform pg_temp.trial_edit('public.billing_overview()',
     'order by x.created_at desc limit 24) as i), ''[]''::jsonb));',
     'order by x.created_at desc limit 24) as i), ''[]''::jsonb))
     || case when private.billing_on_trial(uid) then jsonb_build_object(''trial'', true) else ''{}''::jsonb end;');
-  perform pg_temp.edit(quote_fn,
+  perform pg_temp.trial_edit(quote_fn,
     'if not private.billing_is_open() then', 'if not private.billing_open_to(uid) then');
-  perform pg_temp.edit(quote_fn, '''bonusCents'', private.billing_bonus_free(uid),',
+  perform pg_temp.trial_edit(quote_fn, '''bonusCents'', private.billing_bonus_free(uid),',
     '''bonusCents'', case when private.billing_on_trial(uid) then 0 else private.billing_bonus_free(uid) end,');
-  perform pg_temp.edit('private.billing_invoice_json(private.billing_invoices)',
+  perform pg_temp.trial_edit('private.billing_invoice_json(private.billing_invoices)',
     '''refundedAt'', to_jsonb(p_invoice.refunded_at)
   );',
     '''refundedAt'', to_jsonb(p_invoice.refunded_at)
   ) || case when p_invoice.trial then jsonb_build_object(''trial'', true) else ''{}''::jsonb end;');
-  perform pg_temp.edit('public.admin_list_billing_invoices(boolean)',
+  perform pg_temp.trial_edit('public.admin_list_billing_invoices(boolean)',
     'or x.attention is not null', 'or (x.attention is not null and not x.trial)');
 
   -- The terms: a trial is one plan, and cells are real ones that cost real money.
-  perform pg_temp.edit(terms_fn, '  yearly boolean;
+  perform pg_temp.trial_edit(terms_fn, '  yearly boolean;
 begin', '  yearly boolean;
   on_trial boolean := private.billing_on_trial(p_user);
 begin');
-  perform pg_temp.edit(terms_fn, '  tariff_id := tariff.id;
+  perform pg_temp.trial_edit(terms_fn, '  tariff_id := tariff.id;
 ', '  tariff_id := tariff.id;
   if on_trial and exists (
     select 1 from private.billing_trials as kept join public.space_tariffs as held on held.id = kept.tariff_id
@@ -411,32 +419,32 @@ begin');
     return;
   end if;
 ');
-  perform pg_temp.edit(terms_fn, 'if p_kind = ''cells'' then', 'if p_kind = ''cells'' and not on_trial then');
-  perform pg_temp.edit(terms_fn, 'where i.tariff_id = tariff.id and i.kind = ''plan'' and i.status = ''paid''',
+  perform pg_temp.trial_edit(terms_fn, 'if p_kind = ''cells'' then', 'if p_kind = ''cells'' and not on_trial then');
+  perform pg_temp.trial_edit(terms_fn, 'where i.tariff_id = tariff.id and i.kind = ''plan'' and i.status = ''paid''',
     'where i.tariff_id = tariff.id and i.kind = ''plan'' and i.status = ''paid'' and i.trial = on_trial');
 
   -- What is left of the plan before: money for money, the trial for the trial.
-  perform pg_temp.edit('private.billing_unused(uuid)', '  src record;
+  perform pg_temp.trial_edit('private.billing_unused(uuid)', '  src record;
 begin', '  src record;
   on_trial boolean;
 begin');
-  perform pg_temp.edit('private.billing_unused(uuid)', 'from public.space_tariffs as t where t.id = p_tariff;',
+  perform pg_temp.trial_edit('private.billing_unused(uuid)', 'from public.space_tariffs as t where t.id = p_tariff;',
     'from public.space_tariffs as t where t.id = p_tariff;
   on_trial := private.billing_on_trial(tariff.owner_id);');
-  perform pg_temp.edit('private.billing_unused(uuid)', 'and i.period_to > today', 'and i.period_to > today and i.trial = on_trial');
-  perform pg_temp.edit('private.billing_unused(uuid)', 'where p.tariff_id = p_tariff and p.billing_payment_id is null',
+  perform pg_temp.trial_edit('private.billing_unused(uuid)', 'and i.period_to > today', 'and i.period_to > today and i.trial = on_trial');
+  perform pg_temp.trial_edit('private.billing_unused(uuid)', 'where p.tariff_id = p_tariff and p.billing_payment_id is null',
     'where not on_trial and p.tariff_id = p_tariff and p.billing_payment_id is null');
 
   -- The invoice.
-  perform pg_temp.edit(create_fn, '  refused jsonb;
+  perform pg_temp.trial_edit(create_fn, '  refused jsonb;
 begin', '  refused jsonb;
   on_trial boolean;
 begin');
-  perform pg_temp.edit(create_fn,
+  perform pg_temp.trial_edit(create_fn,
     'if not settings.enabled or not exists (select 1 from private.billing_providers as p where p.enabled) then',
     'if not private.billing_open_to(p_user) then');
   -- Asked again under the person''s lock: the trial may have ended meanwhile.
-  perform pg_temp.edit(create_fn,
+  perform pg_temp.trial_edit(create_fn,
     'select * into provider from private.billing_providers as p where p.kind = p_method and p.enabled;',
     'on_trial := private.billing_on_trial(p_user);
   if on_trial then
@@ -444,94 +452,94 @@ begin');
   end if;
   select * into provider from private.billing_providers as p
   where p.kind = p_method and case when on_trial then p.sandbox else p.enabled and settings.enabled end;');
-  perform pg_temp.edit(create_fn, '>= settings.invoices_per_day then',
-    '>= case when on_trial then settings.trial_invoices_per_day else settings.invoices_per_day end then');
-  perform pg_temp.edit(create_fn, 'case when p_kind is distinct from ''plan''',
+  perform pg_temp.trial_edit(create_fn, '>= settings.invoices_per_day then',
+    '>= (case when on_trial then settings.trial_invoices_per_day else settings.invoices_per_day end) then');
+  perform pg_temp.trial_edit(create_fn, 'case when p_kind is distinct from ''plan''',
     'case when on_trial or p_kind is distinct from ''plan''');
-  perform pg_temp.edit(create_fn, 'provider, expires_at, referral_code
+  perform pg_temp.trial_edit(create_fn, 'provider, expires_at, referral_code
   ) values (', 'provider, expires_at, referral_code, trial
   ) values (');
-  perform pg_temp.edit(create_fn, 'now() + make_interval(mins => settings.invoice_minutes), referral
+  perform pg_temp.trial_edit(create_fn, 'now() + make_interval(mins => settings.invoice_minutes), referral
 ',
     'now() + make_interval(mins => settings.invoice_minutes), referral, on_trial
 ');
 
   -- The event. The stand-in speaks only of a trial while its own switch is off.
-  perform pg_temp.edit(event_fn, '(provider.sandbox and not provider.enabled)',
+  perform pg_temp.trial_edit(event_fn, '(provider.sandbox and not provider.enabled)',
     '(provider.sandbox and not provider.enabled
        and not private.trial_invoice_open(p_invoice, p_provider))');
 
   -- The grant and the refund.
-  perform pg_temp.edit('private.billing_settle(uuid)', 'where i.id = p_invoice for update;',
+  perform pg_temp.trial_edit('private.billing_settle(uuid)', 'where i.id = p_invoice for update;',
     'where i.id = p_invoice for update;
   if inv.trial and not private.billing_on_trial(inv.user_id) then
     return ''trial_over'';
   end if;');
-  perform pg_temp.edit('private.billing_settle(uuid)', 'perform private.referral_lay_parts(inv.user_id);',
+  perform pg_temp.trial_edit('private.billing_settle(uuid)', 'perform private.referral_lay_parts(inv.user_id);',
     'if not inv.trial then perform private.referral_lay_parts(inv.user_id); end if;', 3);
-  perform pg_temp.edit('private.billing_settle(uuid)', 'perform private.referral_bind_paid(inv.id);',
+  perform pg_temp.trial_edit('private.billing_settle(uuid)', 'perform private.referral_bind_paid(inv.id);',
     'if not inv.trial then perform private.referral_bind_paid(inv.id); end if;');
-  perform pg_temp.edit('private.billing_settle(uuid)', 'if inv.user_id is not null and private.plan_paid_since(inv.user_id) is null then',
+  perform pg_temp.trial_edit('private.billing_settle(uuid)', 'if inv.user_id is not null and private.plan_paid_since(inv.user_id) is null then',
     'if not inv.trial and inv.user_id is not null and private.plan_paid_since(inv.user_id) is null then');
   -- No payment is written down for it: income, a friend''s share and the welcome all grow from those rows.
-  perform pg_temp.edit('private.billing_settle(uuid)', 'exit when part <= 0;', 'exit when part <= 0 or inv.trial;');
-  perform pg_temp.edit('private.billing_fulfil(uuid)', '  perform set_config(''soty.billing'', ''off'', true);
+  perform pg_temp.trial_edit('private.billing_settle(uuid)', 'exit when part <= 0;', 'exit when part <= 0 or inv.trial;');
+  perform pg_temp.trial_edit('private.billing_fulfil(uuid)', '  perform set_config(''soty.billing'', ''off'', true);
 ',
     '  perform set_config(''soty.billing'', ''off'', true);
   if inv.trial then
     perform private.trial_keep(inv.user_id, tariff.id, previous);
   end if;
 ');
-  perform pg_temp.edit('private.billing_fulfil(uuid)', '|| jsonb_build_object(''invoiceId'', inv.id));',
+  perform pg_temp.trial_edit('private.billing_fulfil(uuid)', '|| jsonb_build_object(''invoiceId'', inv.id));',
     '|| jsonb_build_object(''invoiceId'', inv.id)
             || case when inv.trial then jsonb_build_object(''trial'', true) else ''{}''::jsonb end);');
-  perform pg_temp.edit('private.billing_fulfil(uuid)', 'if change.starts <> ''later'' then',
+  perform pg_temp.trial_edit('private.billing_fulfil(uuid)', 'if change.starts <> ''later'' then',
     'if change.starts <> ''later'' and not inv.trial then');
-  perform pg_temp.edit('private.billing_take_back(uuid)', '|| jsonb_build_object(''invoiceId'', inv.id));',
+  perform pg_temp.trial_edit('private.billing_take_back(uuid)', '|| jsonb_build_object(''invoiceId'', inv.id));',
     '|| jsonb_build_object(''invoiceId'', inv.id)
             || case when inv.trial then jsonb_build_object(''trial'', true) else ''{}''::jsonb end);');
-  perform pg_temp.edit('private.billing_switch_tariff(uuid)',
+  perform pg_temp.trial_edit('private.billing_switch_tariff(uuid)',
     'private.space_tariff_snapshot(previous), private.space_tariff_snapshot(tariff));',
     'private.space_tariff_snapshot(previous), private.space_tariff_snapshot(tariff)
             || case when exists (select 1 from private.billing_trials as kept where kept.tariff_id = tariff.id)
                  then jsonb_build_object(''trial'', true) else ''{}''::jsonb end);');
-  perform pg_temp.edit('private.billing_switch_tariff(uuid)',
+  perform pg_temp.trial_edit('private.billing_switch_tariff(uuid)',
     'perform private.queue_space_tariff_letter(tariff.id, ''renewed'');',
     'if not exists (select 1 from private.billing_trials as kept where kept.tariff_id = tariff.id) then
     perform private.queue_space_tariff_letter(tariff.id, ''renewed'');
   end if;');
-  perform pg_temp.edit('private.queue_tariff_notices(timestamptz)', 'where candidate.team_id is not null
+  perform pg_temp.trial_edit('private.queue_tariff_notices(timestamptz)', 'where candidate.team_id is not null
 ',
     'where candidate.team_id is not null
       and not exists (select 1 from private.billing_trials as kept where kept.tariff_id = candidate.id)
 ');
 
   -- The pool of a team is there for whoever may pay for it.
-  perform pg_temp.edit('private.pool_plan(uuid)', 'select tariff.id, plan.code,', 'select tariff.id, plan.code, team.owner_id,');
-  perform pg_temp.edit('private.pool_plan(uuid)', 'and private.billing_is_open()', 'and private.billing_open_to(live.owner_id)');
-  perform pg_temp.edit('private.team_pool_diagnosis(uuid)', 'private.billing_is_open()',
+  perform pg_temp.trial_edit('private.pool_plan(uuid)', 'select tariff.id, plan.code,', 'select tariff.id, plan.code, team.owner_id,');
+  perform pg_temp.trial_edit('private.pool_plan(uuid)', 'and private.billing_is_open()', 'and private.billing_open_to(live.owner_id)');
+  perform pg_temp.trial_edit('private.team_pool_diagnosis(uuid)', 'private.billing_is_open()',
     'private.billing_open_to((select tm.owner_id from public.teams as tm where tm.id = p_team))');
 
   -- An administrator's plan bought on the trial has its own seats and its own last day.
-  perform pg_temp.edit('private.team_seat_limit(uuid)', 'where team.id = p_team
+  perform pg_temp.trial_edit('private.team_seat_limit(uuid)', 'where team.id = p_team
 ', 'where team.id = p_team and not private.trial_space(p_team)
 ');
-  perform pg_temp.edit('private.team_buyer_limit(uuid)', 'where team.id = p_team)', 'where team.id = p_team and not private.trial_space(p_team))');
-  perform pg_temp.edit('private.space_tariff_state(uuid,timestamptz)', 'where owner_admin.user_id = owner) then',
+  perform pg_temp.trial_edit('private.team_buyer_limit(uuid)', 'where team.id = p_team)', 'where team.id = p_team and not private.trial_space(p_team))');
+  perform pg_temp.trial_edit('private.space_tariff_state(uuid,timestamptz)', 'where owner_admin.user_id = owner) then',
     'where owner_admin.user_id = owner)
      and not private.trial_space(p_team) then');
 
   -- What was paid for which days: the trial between them is not a deal, and the days after it moved.
-  perform pg_temp.edit('private.tariff_payment_days(uuid,date,boolean)', 'e.undone_at is null and not (e.after ? ''promo'')',
+  perform pg_temp.trial_edit('private.tariff_payment_days(uuid,date,boolean)', 'e.undone_at is null and not (e.after ? ''promo'')',
     'e.undone_at is null and not (e.after ? ''promo'') and not (e.after ?| array[''trial'', ''stoodDays''])');
-  perform pg_temp.edit('private.tariff_payment_left(uuid)', '           e.kind, e.after ? ''promo'' as promo,',
+  perform pg_temp.trial_edit('private.tariff_payment_left(uuid)', '           e.kind, e.after ? ''promo'' as promo,',
     '           e.kind, (e.after ->> ''stoodDays'')::integer as stood_days, (e.after ->> ''stoodFrom'')::date as stood_from,
            e.after ? ''promo'' as promo,');
-  perform pg_temp.edit('private.tariff_payment_left(uuid)', 'e.undone_at is null and e.after ? ''endsOn''',
+  perform pg_temp.trial_edit('private.tariff_payment_left(uuid)', 'e.undone_at is null and e.after ? ''endsOn''',
     'e.undone_at is null and e.after ? ''endsOn'' and not (e.after ? ''trial'')');
-  perform pg_temp.edit('private.tariff_payment_left(uuid)', 'row_number() over (order by p.created_at, p.id), null, null,',
+  perform pg_temp.trial_edit('private.tariff_payment_left(uuid)', 'row_number() over (order by p.created_at, p.id), null, null,',
     'row_number() over (order by p.created_at, p.id), null, null, null, null,');
-  perform pg_temp.edit('private.tariff_payment_left(uuid)', '    -- Approving a Google account leaves its event without `before`: the event ahead of it knows the day.
+  perform pg_temp.trial_edit('private.tariff_payment_left(uuid)', '    -- Approving a Google account leaves its event without `before`: the event ahead of it knows the day.
     first_day :=', '    if step.stood_days is not null then
       -- The plan stood still: the paid days that were ahead of it are ahead of it again.
       select array_agg(case when d >= step.stood_from then d + step.stood_days else d end order by i)
