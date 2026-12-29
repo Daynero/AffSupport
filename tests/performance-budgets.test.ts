@@ -729,6 +729,14 @@ const FEATURE_FILES_PANE_SHARED_ALLOWANCE = 6_770 + 384;
 // ratchet of shared code by 723 B on Windows, the heavier build, and by 713 B on Linux. Allowed by the
 // orchestrator (t10k) the same day, 1 252 B at most: here the measure and 384 for a build's own spread.
 const FEATURE_STORAGE_VISIBLE_SHARED_ALLOWANCE = 723 + 384;
+// 100 and 101, 2026-12-29: the inserts of a team with the content manager, and the «Team» plan over
+// several spaces with its shares and its trial. One allowance, since the two are one branch. No new
+// dependency. MEASURED in CI, gzip, d6c74460a against a6a6cd35c (runs 52614246559, 52615406665): total
+// 2 254 333 -> 2 282 189 = +27 856 B, of it +19 053 B fetched when opened and +8 803 B on the first
+// screen, under its own ceiling: the signs on the given folders, the members' duty, the notices. The
+// run of the inserts was taken out of it. Over the ratchet of shared code by 27 312 B, of the total by
+// 27 275 B. Here the measure and 384 for a build's own spread.
+const FEATURE_100_101_SHARED_ALLOWANCE = 27_312 + 384;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -995,6 +1003,7 @@ describeRequiring(
         FEATURE_STUDIO_BLUR_TOTAL_ALLOWANCE +
         FEATURE_REINSERT_CAPTIONS_TOTAL_ALLOWANCE +
         RELEASE_187_TOTAL_ALLOWANCE +
+        FEATURE_100_101_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1187,6 +1196,7 @@ describeRequiring(
             FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
             FEATURE_STUDIO_BLUR_053_ALLOWANCE +
             FEATURE_REINSERT_CAPTIONS_SHARED_ALLOWANCE +
+            FEATURE_100_101_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1286,6 +1296,7 @@ describeRequiring(
             FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
             FEATURE_STUDIO_BLUR_045_GROWTH_ALLOWANCE +
             FEATURE_REINSERT_CAPTIONS_SHARED_ALLOWANCE +
+            FEATURE_100_101_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1351,6 +1362,7 @@ describeRequiring(
         FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
         FEATURE_STUDIO_BLUR_SHARED_ALLOWANCE +
         FEATURE_REINSERT_CAPTIONS_SHARED_ALLOWANCE +
+        FEATURE_100_101_SHARED_ALLOWANCE +
         RELEASE_187_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
