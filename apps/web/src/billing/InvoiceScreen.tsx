@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert, Clock, RotateCcw } from 'lucide-react';
 import type { BillingInvoice } from '@video-compressor/shared';
 import type { BillingClient } from '../api/billing';
+import type { BillingTrialClient } from '../api/billing-trial';
 import { Alert, Button, Link, Spinner } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { supportEmail } from '../lib/support';
@@ -9,6 +10,7 @@ import { formatTariffDay } from '../team/tariffs/format';
 import { addedText, counted, invoiceText, money, planTitle } from './format';
 import { openPaddle, ownTransaction } from './paddle';
 import type { BillingOrder, BillingRoute } from './route';
+import { TrialBadge, TrialPayment } from './Trial';
 
 /** The person has been sent to the provider's page for this invoice (this tab). */
 const SENT_KEY = 'soty.billing.sent.v1';
@@ -70,6 +72,7 @@ export function InvoiceScreen({
   id,
   transaction = null,
   client,
+  trial,
   onGo,
   onSettled,
   onSpace
@@ -78,6 +81,8 @@ export function InvoiceScreen({
   /** The provider's window to open over this page, from its address. */
   transaction?: string | null;
   client: BillingClient;
+  /** The hand of the provider on an invoice of the trial. */
+  trial: BillingTrialClient;
   onGo: (route: BillingRoute, replace?: boolean) => void;
   /** The invoice reached its end while it was watched. */
   onSettled: (invoice: BillingInvoice) => void;
@@ -90,6 +95,8 @@ export function InvoiceScreen({
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const told = useRef<string | null>(null);
+  // An answer asked for before a press on the trial says what is no longer so.
+  const turn = useRef(0);
   const tell = useRef(onSettled);
   useEffect(() => {
     tell.current = onSettled;
@@ -100,8 +107,10 @@ export function InvoiceScreen({
     setFailed(false);
     setNow(Date.now());
     if (next.status !== 'open') setChecking(false);
-    if (settled(next) && told.current !== next.id) {
-      told.current = next.id;
+    // Paid and then returned are two ends, and both change the plan.
+    const end = `${next.id}:${next.status}`;
+    if (settled(next) && told.current !== end) {
+      told.current = end;
       tell.current(next);
     }
   }, []);
@@ -116,11 +125,14 @@ export function InvoiceScreen({
       if (asking || !active) return;
       asking = true;
       let done = false;
+      const mine = turn.current;
       try {
         const next = await client.invoice(id);
         if (!active) return;
-        take(next);
-        done = settled(next);
+        if (mine === turn.current) {
+          take(next);
+          done = settled(next);
+        }
       } catch {
         if (active) setFailed(true);
       } finally {
@@ -169,6 +181,19 @@ export function InvoiceScreen({
     );
 
   const usd = (cents: number) => money(language, cents);
+  const played = (pay: string | null) => (
+    <TrialPayment
+      invoice={invoice}
+      pay={pay}
+      trial={trial}
+      onPlayed={async () => {
+        turn.current += 1;
+        const mine = turn.current;
+        const next = await client.invoice(invoice.id);
+        if (mine === turn.current) take(next);
+      }}
+    />
+  );
   const write = (
     <Link
       variant="standalone"
@@ -198,12 +223,14 @@ export function InvoiceScreen({
     }
   };
 
+  const badge = invoice.trial && <TrialBadge />;
   switch (invoice.status) {
     case 'open': {
       if (checking)
         return (
           <State
             key="wait"
+            badge={badge}
             mark={<Spinner size="md" label={t('billingChecking')} />}
             title={t('billingChecking')}
           />
@@ -212,6 +239,7 @@ export function InvoiceScreen({
       return (
         <State
           key="open"
+          badge={badge}
           mark={<Clock size={ICON} aria-hidden="true" />}
           title={t('billingWaits')}
           text={
@@ -221,7 +249,9 @@ export function InvoiceScreen({
           }
         >
           <p className="billing-sum">{usd(invoice.dueCents)}</p>
-          {invoice.checkoutUrl ? (
+          {invoice.trial ? (
+            played(t('billingPay', { sum: usd(invoice.dueCents) }))
+          ) : invoice.checkoutUrl ? (
             <Button color="primary" size="lg" block onClick={() => leaveToPay(invoice)}>
               {t('billingPay', { sum: usd(invoice.dueCents) })}
             </Button>
@@ -245,16 +275,20 @@ export function InvoiceScreen({
       return (
         <State
           key="processing"
+          badge={badge}
           mark={<Spinner size="md" label={t('billingProcessing')} />}
           title={t('billingProcessing')}
-          text={t('billingProcessingText')}
-        />
+          text={invoice.trial ? undefined : t('billingProcessingText')}
+        >
+          {invoice.trial && played(t('billingPay', { sum: usd(invoice.dueCents) }))}
+        </State>
       );
     case 'review': {
       const rest = invoice.dueCents - invoice.receivedCents;
       return invoice.underpaid && rest > 0 ? (
         <State
           key="under"
+          badge={badge}
           tone="warning"
           mark={<CircleAlert size={ICON} aria-hidden="true" />}
           title={t('billingUnder')}
@@ -263,16 +297,19 @@ export function InvoiceScreen({
             sum: usd(invoice.dueCents)
           })}
         >
-          {invoice.checkoutUrl && (
-            <Button color="primary" size="lg" block onClick={() => leaveToPay(invoice)}>
-              {t('billingPayRest', { sum: usd(rest) })}
-            </Button>
-          )}
-          {write}
+          {invoice.trial
+            ? played(t('billingPayRest', { sum: usd(rest) }))
+            : invoice.checkoutUrl && (
+                <Button color="primary" size="lg" block onClick={() => leaveToPay(invoice)}>
+                  {t('billingPayRest', { sum: usd(rest) })}
+                </Button>
+              )}
+          {!invoice.trial && write}
         </State>
       ) : (
         <State
           key="review"
+          badge={badge}
           tone="warning"
           mark={<Clock size={ICON} aria-hidden="true" />}
           title={t('billingReview')}
@@ -286,6 +323,7 @@ export function InvoiceScreen({
       return (
         <State
           key="paid"
+          badge={badge}
           tone="success"
           mark={<Check size={ICON} aria-hidden="true" />}
           title={paidTitle()}
@@ -294,12 +332,14 @@ export function InvoiceScreen({
           <Button color="primary" size="lg" onClick={() => onSpace(invoice.teamId)}>
             {t(invoice.teamId ? 'billingToSpace' : 'billingCreateSpace')}
           </Button>
+          {invoice.trial && played(null)}
         </State>
       );
     case 'refunded':
       return (
         <State
           key="refunded"
+          badge={badge}
           mark={<RotateCcw size={ICON} aria-hidden="true" />}
           title={t('billingRefunded')}
           text={invoiceText(language, invoice)}
@@ -317,6 +357,7 @@ export function InvoiceScreen({
       return (
         <State
           key="failed"
+          badge={badge}
           tone="error"
           mark={<CircleAlert size={ICON} aria-hidden="true" />}
           title={t('billingFailed')}
@@ -332,6 +373,7 @@ export function InvoiceScreen({
       return (
         <State
           key="closed"
+          badge={badge}
           mark={<Clock size={ICON} aria-hidden="true" />}
           title={t(invoice.status === 'expired' ? 'billingExpired' : 'billingCanceled')}
         >
@@ -357,12 +399,14 @@ export function InvoiceScreen({
 }
 
 function State({
+  badge,
   mark,
   tone = 'plain',
   title,
   text,
   children
 }: {
+  badge?: React.ReactNode;
   mark: React.ReactNode;
   tone?: 'plain' | 'success' | 'warning' | 'error';
   title?: string;
@@ -372,6 +416,7 @@ function State({
   return (
     <section className="billing-state" aria-live="polite">
       <span className={`billing-mark is-${tone}`}>{mark}</span>
+      {badge}
       {title && <h1 className="billing-title">{title}</h1>}
       {text && <p className="billing-quiet">{text}</p>}
       {children}

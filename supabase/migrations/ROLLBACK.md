@@ -8531,3 +8531,23 @@ team_clips_month = 0;`. To take the team's folders out of the studio and leave t
 on function public.space_inserts(uuid) from authenticated;`. To take it all out, run
 `supabase/rollback/20270422120000_team_inserts.sql`, before that of 20270422110000: the picked folders
 are lost, what the clips show stays.
+
+## 20270423100000 — the «Team» plan tried out without money
+
+Adds `private.billing_trials`, the columns `private.billing_settings.trial_enabled` and
+`billing_invoices.trial`, and the functions behind the trial. Nothing opens until an administrator puts
+a person on it. To stop it without taking it out, switch «Trial run of plans» off in the administration
+(`admin_set_billing_trial(false)`): everybody on it gets back the plan they had. To take it out, run
+`supabase/rollback/20270423100000_team_tariff_trial.sql`, after that of 20270423110000. The mark
+`billing_invoices.trial` stays: without it those invoices would read as sales.
+
+## 20270423110000 — the spaces of a team live on the head's plan
+
+Adds the shares of a team's plan and the cron job `soty-crew-shares`; no row that exists is rewritten.
+To take it out, run `supabase/rollback/20270423110000_team_shares.sql`, before that of 20270423100000:
+every joined space is on its own plan again, with the days it stood given back.
+
+## 20270423120000 — the codes of the trial and of the shares
+
+Adds six rows to `public.team_error_codes`. Nothing to undo: a code nobody raises does no harm, and
+receipts already written may name it.

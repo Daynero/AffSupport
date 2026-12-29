@@ -200,6 +200,8 @@ export interface AdminTariffRow {
   ownerName: string | null;
   teamId: string | null;
   teamName: string | null;
+  /** The team whose plan the space stands on (101); absent on a server without teams. */
+  onTeam?: string;
   planCode: string;
   planNameUk: string;
   baseSeats: number;
@@ -619,6 +621,7 @@ export function parseAdminTariffRow(value: unknown): AdminTariffRow | null {
     ownerName: text(row.ownerName),
     teamId: text(row.teamId),
     teamName: text(row.teamName),
+    ...(requiredText(row.onTeam) ? { onTeam: requiredText(row.onTeam)! } : {}),
     planCode,
     planNameUk: text(row.planNameUk) ?? planCode,
     baseSeats,

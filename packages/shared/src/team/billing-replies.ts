@@ -32,6 +32,8 @@ export const BILLING_REFUSALS = [
   'CHOOSE_SPACE',
   'SPACE_LIMIT',
   'SPACE_NOT_YOURS',
+  // The space stands on the plan of its team (101): its own days wait.
+  'SPACE_ON_TEAM',
   'PLAN_UNAVAILABLE',
   'SEATS_INVALID',
   'SEATS_IN_USE',

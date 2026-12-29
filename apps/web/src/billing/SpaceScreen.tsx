@@ -9,6 +9,7 @@ import {
   type BillingSubscription
 } from '@video-compressor/shared';
 import type { BillingClient } from '../api/billing';
+import type { BillingTrialClient } from '../api/billing-trial';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Alert, Badge, Button, Card, Skeleton, type UiColor } from '../components/ui/index';
 import { useI18n, type TranslationKey } from '../i18n';
@@ -24,6 +25,7 @@ import {
 } from './format';
 import { Row } from './OrderScreen';
 import type { BillingOrder, BillingRoute } from './route';
+import { TrialBadge, TrialRewind } from './Trial';
 
 type Open = Extract<BillingOverview, { enabled: true }>;
 type Go = (route: BillingRoute) => void;
@@ -58,6 +60,14 @@ export const renewal = (plan: BillingSubscription): BillingOrder => ({
   period: 'month'
 });
 
+/** This plan was «paid» for on the trial (101): it is the one the trial has, and it sells no cells. */
+const onTrial = (overview: Open, plan: BillingSubscription | null) =>
+  overview.trial === true && plan?.source === 'billing';
+const trialTaken = (overview: Open) =>
+  [overview.waiting, ...overview.spaces.map(space => space.subscription)].some(plan =>
+    onTrial(overview, plan)
+  );
+
 /** «Мої простори»: every space has a plan of its own. */
 export function SpacesScreen({
   overview,
@@ -78,7 +88,8 @@ export function SpacesScreen({
             {t('billingCreateSpace')}
           </Button>
         ) : (
-          overview.spaces.length < overview.maxSpaces && (
+          overview.spaces.length < overview.maxSpaces &&
+          !trialTaken(overview) && (
             <Button color="primary" onClick={() => onGo({ screen: 'plans', space: null })}>
               {t('billingAddSpace')}
             </Button>
@@ -93,7 +104,8 @@ export function SpacesScreen({
               strong
               name={
                 <>
-                  <strong>{space.name}</strong>
+                  <strong>{space.name}</strong>{' '}
+                  {onTrial(overview, space.subscription) && <TrialBadge />}
                   <span className="billing-quiet billing-under">
                     {space.subscription
                       ? t('billingPlanUntil', {
@@ -129,6 +141,8 @@ export function SpaceScreen({
   space,
   plan,
   client,
+  trial,
+  onOverview,
   onGo,
   onNewSpace
 }: {
@@ -137,6 +151,9 @@ export function SpaceScreen({
   space: BillingSpace | null;
   plan: BillingSubscription;
   client: BillingClient;
+  trial: BillingTrialClient;
+  /** The page as the server has it after the days were moved. */
+  onOverview: (overview: BillingOverview) => void;
   onGo: Go;
   /** Where a space is made: a plan bought ahead of it is taken there. */
   onNewSpace: () => void;
@@ -144,6 +161,7 @@ export function SpaceScreen({
   const { t, language } = useI18n();
   const id = space?.id ?? null;
   const known = billingPlan(overview.catalog, plan.planCode);
+  const tried = onTrial(overview, plan);
   const ending = plan.daysLeft <= ENDING_DAYS && !plan.next;
   const cells = (known?.cells ?? 0) * plan.buyers + overview.catalog.helper.cells * plan.helpers;
   const extend = known && !plan.next && (
@@ -177,7 +195,8 @@ export function SpaceScreen({
           </Button>
         ) : (
           overview.spaces.length === 1 &&
-          overview.maxSpaces > 1 && (
+          overview.maxSpaces > 1 &&
+          !tried && (
             <Button
               variant="ghost"
               color="neutral"
@@ -200,7 +219,9 @@ export function SpaceScreen({
       <Card as="section">
         <div className="billing-head">
           <div>
-            <h2 className="billing-subtitle">{termsText(language, plan)}</h2>
+            <h2 className="billing-subtitle">
+              {termsText(language, plan)} {tried && <TrialBadge />}
+            </h2>
             <p className="billing-quiet">
               {t('billingUntil', { date: formatTariffDay(plan.endsOn, language) })}
               {plan.active && plan.daysLeft > 0
@@ -232,8 +253,13 @@ export function SpaceScreen({
             </Row>
           )}
           <Row name={t('billingCellsDaily')}>{cells}</Row>
-          {overview.bonusCents > 0 && (
+          {overview.bonusCents > 0 && !tried && (
             <Row name={t('billingBonus')}>{money(language, overview.bonusCents)}</Row>
+          )}
+          {tried && (
+            <Row name={t('billingTrialRewind')}>
+              <TrialRewind trial={trial} onOverview={onOverview} />
+            </Row>
           )}
         </dl>
       </Card>
@@ -247,24 +273,30 @@ export function SpaceScreen({
             storage={space?.storage ?? true}
             onGo={onGo}
           />
-          <Card as="section">
-            <h2 className="billing-subtitle">{t('billingAddCells')}</h2>
-            <dl className="billing-rows">
-              {overview.catalog.cellPacks.map(([amount, cents]) => (
-                <Row key={amount} name={counted(language, 'cell', amount)} strong>
-                  <Button
-                    variant="outline"
-                    color="neutral"
-                    onClick={() =>
-                      onGo({ screen: 'order', space: id, order: { kind: 'cells', cells: amount } })
-                    }
-                  >
-                    {money(language, cents)}
-                  </Button>
-                </Row>
-              ))}
-            </dl>
-          </Card>
+          {!tried && (
+            <Card as="section">
+              <h2 className="billing-subtitle">{t('billingAddCells')}</h2>
+              <dl className="billing-rows">
+                {overview.catalog.cellPacks.map(([amount, cents]) => (
+                  <Row key={amount} name={counted(language, 'cell', amount)} strong>
+                    <Button
+                      variant="outline"
+                      color="neutral"
+                      onClick={() =>
+                        onGo({
+                          screen: 'order',
+                          space: id,
+                          order: { kind: 'cells', cells: amount }
+                        })
+                      }
+                    >
+                      {money(language, cents)}
+                    </Button>
+                  </Row>
+                ))}
+              </dl>
+            </Card>
+          )}
         </div>
       )}
       <Payments invoices={overview.invoices.filter(invoice => invoice.teamId === id)} onGo={onGo} />

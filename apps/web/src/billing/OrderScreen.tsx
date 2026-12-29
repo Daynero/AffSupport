@@ -345,7 +345,7 @@ export function OrderScreen({
               </div>
             </dl>
           )}
-          {order.kind === 'plan' && !paid && (
+          {order.kind === 'plan' && !paid && !overview.trial && (
             <OrderCode
               key={code}
               ref={codeField}

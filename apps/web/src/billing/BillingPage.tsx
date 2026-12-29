@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BillingInvoice, BillingOverview } from '@video-compressor/shared';
 import { analytics } from '../analytics/service';
 import { billingApi, type BillingClient } from '../api/billing';
+import { billingTrialApi, type BillingTrialClient } from '../api/billing-trial';
 import { ToastProvider } from '../components/toast';
 import { Alert, Button, Skeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
@@ -35,10 +36,12 @@ function spaceFor(overview: Extract<BillingOverview, { enabled: true }>): string
  */
 export default function BillingPage({
   route,
-  client = billingApi
+  client = billingApi,
+  trial = billingTrialApi
 }: {
   route: string;
   client?: BillingClient;
+  trial?: BillingTrialClient;
 }) {
   const { t } = useI18n();
   const place = parseBillingRoute(route);
@@ -98,6 +101,15 @@ export default function BillingPage({
     },
     [load, refreshTeams]
   );
+  // The days of the trial were moved: the answer is newer than any that is still on its way.
+  const moved = useCallback(
+    (reply: BillingOverview) => {
+      turn.current += 1;
+      setOverview(reply);
+      void refreshTeams?.();
+    },
+    [refreshTeams]
+  );
   // The space goes into the address, so another tab's purchase does not change whose order this is.
   const picked = place.screen === 'order' && place.space === undefined ? place : null;
   const home =
@@ -133,6 +145,7 @@ export default function BillingPage({
           id={place.invoice}
           transaction={place.transaction}
           client={client}
+          trial={trial}
           onGo={go}
           onSettled={settled}
           onSpace={space => navigateTo(space ? `/team/${space}` : NEW_SPACE)}
@@ -215,6 +228,8 @@ export default function BillingPage({
             space={space}
             plan={plan}
             client={client}
+            trial={trial}
+            onOverview={moved}
             onGo={go}
             onNewSpace={newSpace}
           />
@@ -229,6 +244,8 @@ export default function BillingPage({
               space={null}
               plan={overview.waiting}
               client={client}
+              trial={trial}
+              onOverview={moved}
               onGo={go}
               onNewSpace={newSpace}
             />

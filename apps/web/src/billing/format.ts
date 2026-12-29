@@ -84,6 +84,7 @@ const REFUSALS: Partial<Record<BillingRefusal, TranslationKey>> = {
   CHOOSE_SPACE: 'billingRefusedSpace',
   SPACE_LIMIT: 'billingRefusedSpaceLimit',
   SPACE_NOT_YOURS: 'billingRefusedSpace',
+  SPACE_ON_TEAM: 'billingRefusedOnTeam',
   SEATS_IN_USE: 'billingRefusedSeatsInUse',
   CHANGE_SCHEDULED: 'billingRefusedScheduled',
   TERM_TOO_LONG: 'billingRefusedTerm',

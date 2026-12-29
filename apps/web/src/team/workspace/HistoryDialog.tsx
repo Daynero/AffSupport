@@ -22,6 +22,7 @@ import {
 import { ICON_STROKE } from '../../components/icons';
 import { useAuth } from '../../auth/AuthContext';
 import { useToasts } from '../../components/toast';
+import { counted } from '../../billing/format';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { navigateTo } from '../../lib/navigation';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
@@ -88,7 +89,9 @@ export const ACTION_LABEL: Readonly<Record<string, TranslationKey>> = {
   'team.renamed': 'teamAuditTeamRenamed',
   'team.deleted': 'teamAuditTeamDeleted',
   'team.restored': 'teamAuditTeamRestored',
-  'team.draft_deleted': 'teamAuditTeamDraftDeleted'
+  'team.draft_deleted': 'teamAuditTeamDraftDeleted',
+  'crew.joined': 'historyCrewJoined',
+  'crew.left': 'historyCrewLeft'
 };
 
 /**
@@ -150,6 +153,7 @@ function fold(events: readonly TeamAuditEventSummary[]): Line[] {
       last.event.action === event.action &&
       last.event.actorLabel === event.actorLabel &&
       last.event.subjectLabel === event.subjectLabel &&
+      last.event.target.note === event.target.note &&
       last.event.result === event.result &&
       Date.parse(last.event.occurredAt) - Date.parse(event.occurredAt) < FOLD_MS
     ) {
@@ -270,6 +274,16 @@ export function HistoryDialog({
     if (event.action === 'agent.run_added' || event.action === 'agent.run_removed') {
       return t(WORK_LABEL[event.action]!, { agent: target.agent ?? '' });
     }
+    if (event.action === 'crew.share' && target.to) {
+      const [gb, buyers, helpers] = target.to.split(' · ').map(Number);
+      return t('historyCrewShare', {
+        share: [
+          t('billingGb', { n: gb ?? 0 }),
+          counted(language, 'buyer', buyers ?? 0),
+          counted(language, 'helper', helpers ?? 0)
+        ].join(' · ')
+      });
+    }
     if (
       (event.action === 'material.upload' || event.action === 'material.uploaded') &&
       isCatalog(event.subjectLabel)
@@ -283,7 +297,7 @@ export function HistoryDialog({
   /** The object, as a way to it when there is one. */
   const subject = (event: TeamAuditEventSummary) => {
     const target = event.target;
-    const label = event.action.startsWith('agent.run')
+    const label = /^(?:agent\.run|crew\.)/u.test(event.action)
       ? target.note
       : event.action === 'task.file_attached'
         ? event.subjectLabel
