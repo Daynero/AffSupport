@@ -26,7 +26,7 @@ import { parseSpaceShareRows } from '../../../packages/shared/dist/team/space-sh
 import { isShareRefused } from '../../../packages/shared/dist/team/space-share-clean.js';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import type { SpaceStorageJournalEntry } from '../_shared/space-storage-journal.ts';
-import { requireSpaceRequest, type Rpc } from './handler.ts';
+import { requireSpaceRequest, spaceReaderEpoch, type Rpc } from './handler.ts';
 
 export interface SpaceReadGrantConfig {
   environment: SpaceGrantEnvironment;
@@ -102,10 +102,9 @@ export async function issueReadGrant(
       })
       .catch(() => undefined);
   try {
-    const context = await requireSpaceRequest(deps.rpc, {
+    const accessEpoch = await spaceReaderEpoch(deps.rpc, {
       teamId: command.teamId,
-      actorId: deps.actorId,
-      permission: 'view'
+      actorId: deps.actorId
     });
     if (!deps.config) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
     const issuedAt = Math.floor(deps.nowSeconds?.() ?? Date.now() / 1000);
@@ -116,7 +115,7 @@ export async function issueReadGrant(
         keyVersion: deps.config.keyVersion,
         teamId: command.teamId,
         userId: deps.actorId,
-        accessEpoch: context.accessEpoch,
+        accessEpoch,
         issuedAt,
         expiresAt
       },

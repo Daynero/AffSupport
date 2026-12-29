@@ -8,6 +8,7 @@ import {
   agentSource,
   copyProcessOutputParts,
   finalizeProcessOutput,
+  issueAgentDownloadGrant,
   parseProcessStartCommand,
   signProcessOutputParts,
   startProcessOutput,
@@ -54,6 +55,8 @@ function fakeWorld(
     category?: string;
     /** Names held by runs still being made: reserved, and not files of the folder yet. */
     heldNameKeys?: string[];
+    /** The space is somebody else's: it gives the actor's team this one clip, or nothing. */
+    neighbour?: 'gives' | 'nothing';
   } = {}
 ) {
   const state = {
@@ -112,7 +115,7 @@ function fakeWorld(
           actorPilot: true,
           workspaceAllowed: true,
           archived: false,
-          allowed: true,
+          allowed: !options.neighbour,
           accessEpoch: '7',
           contentRevision: '0',
           rootMaterialId: ROOT
@@ -178,7 +181,15 @@ function fakeWorld(
             tool_contract_version: 3
           }
         ];
+      case 'service_space_insert_reader':
+        return options.neighbour === 'gives' ? '7' : null;
+      case 'service_space_insert_file':
+        return options.neighbour === 'gives' && args.p_material === SOURCE
+          ? snapshot(SOURCE, SOURCE_CONTENT, 400, 'Clip.mp4')
+          : null;
       case 'service_read_space_materials':
+        if (options.neighbour)
+          throw new TeamFunctionError('PERMISSION_DENIED', { retryable: false });
         if ((args.p_ids as string[]).includes(OUTPUT) && state.upload)
           return [
             snapshot(
@@ -508,6 +519,33 @@ describe('space-storage /agent/source (057 T033)', () => {
         await deps(other.rpc, null, null)
       )
     ).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+  });
+});
+
+describe('a clip that another space gives the team (100)', () => {
+  const take = async (world: ReturnType<typeof fakeWorld>) =>
+    issueAgentDownloadGrant({ teamId: TEAM, materialId: SOURCE }, await deps(world.rpc, null));
+  const open = async (world: ReturnType<typeof fakeWorld>) =>
+    agentSource(
+      { operationId: OPERATION, ticket: TICKET, purpose: 'process_input' },
+      await deps(world.rpc, null, null)
+    );
+
+  it('goes to the local app of a person of the team', async () => {
+    const world = fakeWorld({ neighbour: 'gives' });
+    await expect(take(world)).resolves.toMatchObject({
+      fileName: 'Clip.mp4',
+      grant: { purpose: 'download_range' }
+    });
+    expect(world.state.grants).toHaveLength(1);
+    await expect(open(world)).resolves.toMatchObject({ contentId: SOURCE_CONTENT, bytes: 400 });
+  });
+
+  it('stays closed when the space does not give it', async () => {
+    const world = fakeWorld({ neighbour: 'nothing' });
+    await expect(take(world)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    await expect(open(world)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(world.state.grants).toHaveLength(0);
   });
 });
 

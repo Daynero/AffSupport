@@ -64,6 +64,56 @@ describe('team invitation delivery', () => {
     ).resolves.toEqual({ state: 'failed', errorCode: 'DELIVERY_UNAVAILABLE' });
   });
 
+  it('invites a content manager, and gives the duty to a person who is added at once', async () => {
+    const TEAM = '20000000-0000-4000-8000-000000000001';
+    const USER = '30000000-0000-4000-8000-000000000001';
+    const calls: [string, Record<string, unknown>][] = [];
+    const dependencies = {
+      actorId: '10000000-0000-4000-8000-000000000001',
+      directAddMode: 'testing',
+      rpc: async (name: string, parameters: Record<string, unknown>) => {
+        calls.push([name, parameters]);
+        if (name === 'create_content_invitation')
+          return {
+            ok: true as const,
+            value: [
+              {
+                id: '40000000-0000-4000-8000-000000000001',
+                team_name: 'Buyers',
+                inviter_name: 'Owner',
+                target_email: 'content@example.test',
+                initial_role: 'editor'
+              }
+            ]
+          };
+        return { ok: true as const, value: [{ user_id: USER }] };
+      },
+      deliver: async () => ({ state: 'sent' as const, errorCode: null }),
+      createToken: () => 'opaque-token-of-32-characters-00',
+      siteUrl: 'https://soty.pp.ua'
+    };
+    const person = {
+      teamId: TEAM,
+      email: 'content@example.test',
+      initialRole: 'editor' as const,
+      duty: 'content' as const
+    };
+    await executeInvitationCommand(
+      { action: 'create', idempotencyKey: 'invite-attempt-03', ...person },
+      dependencies
+    );
+    expect(calls[0]).toEqual([
+      'create_content_invitation',
+      { p_team: TEAM, p_email: 'content@example.test', p_token_hash: expect.any(String) }
+    ]);
+    calls.length = 0;
+    await executeInvitationCommand({ action: 'direct-add', ...person }, dependencies);
+    expect(calls.at(-1)).toEqual([
+      'set_member_duty',
+      { p_team: TEAM, p_member: USER, p_duty: 'content' }
+    ]);
+  });
+
   it('invites a helper of the buyer who is named', async () => {
     const calls: [string, Record<string, unknown>][] = [];
     await executeInvitationCommand(

@@ -320,12 +320,28 @@ describe('the version the team takes', () => {
 describe('another space of the team', () => {
   const facts = (user: string, ids: string[]) =>
     db.asUser(user, 'select * from public.space_insert_facts($1, $2)', [home, ids]);
-  const reader = (user: string, ids: string[] | null) =>
-    v<number | null>('select public.service_space_insert_reader($1, $2, $3) as v', [
-      user,
-      home,
-      ids
-    ]);
+  const reader = (user: string) =>
+    v<string | null>('select public.service_space_insert_reader($1, $2) as v', [user, home]);
+  const file = (user: string, id: string) =>
+    v<{ name: string; contentId: string } | null>(
+      'select public.service_space_insert_file($1, $2, $3) as v',
+      [user, home, id]
+    );
+  let tickets = 0;
+  /** What a ticket of the local app opens, asked for by this person. */
+  const ticket = async (user: string, id: string, purpose = 'download_range') => {
+    const hash = sha(0xabc000 + (tickets += 1));
+    await v(
+      `select public.issue_team_transfer_grant(decode($1, 'hex'), null, $2, $3, $5, $4, null, null, 1024,
+         now() + interval '5 minutes', 5) as v`,
+      [hash, home, user, id, purpose]
+    );
+    const rows = await db.root<{ material_id: string }>(
+      "select material_id from public.consume_team_transfer_grant(decode($1, 'hex'), $2)",
+      [hash, purpose]
+    );
+    return rows[0]?.material_id ?? null;
+  };
   const later = (days: number) =>
     db.root(`update private.crew_past set until = until - make_interval(days => $1)`, [days]);
 
@@ -333,7 +349,9 @@ describe('another space of the team', () => {
     expect((await inserts(BUYER, buyer)).team).toBe(false);
     expect(await names()).toEqual([]);
     await expect(facts(BUYER, [clips['owl.mp4']!.id])).rejects.toThrow('PERMISSION_DENIED');
-    expect(await reader(BUYER, null)).toBeNull();
+    expect(await reader(BUYER)).toBeNull();
+    expect(await file(BUYER, clips['owl.mp4']!.id)).toBeNull();
+    expect(await ticket(BUYER, clips['owl.mp4']!.id)).toBeNull();
   });
 
   it('takes them once it has joined, with no way to anything else of the space', async () => {
@@ -349,9 +367,17 @@ describe('another space of the team', () => {
     );
     expect(listed[0]!.clips.map(one => one.name)).toEqual(['dog.mp4', 'kitten.mp4', 'owl.mp4']);
     expect(await facts(BUYER, [clips['owl.mp4']!.id, clips['hill.mp4']!.id])).toHaveLength(1);
-    expect(await reader(BUYER, [clips['owl.mp4']!.id])).not.toBeNull();
-    expect(await reader(BUYER, [clips['owl.mp4']!.id, clips['hill.mp4']!.id])).toBeNull();
-    expect(await reader(STRANGER, null)).toBeNull();
+    expect(await reader(BUYER)).toMatch(/^\d+$/u);
+    expect(await reader(STRANGER)).toBeNull();
+    const [owl, hill] = [clips['owl.mp4']!, clips['hill.mp4']!];
+    expect(await file(BUYER, owl.id)).toMatchObject({ name: 'owl.mp4', contentId: owl.content });
+    expect(await file(BUYER, hill.id)).toBeNull();
+    expect(await file(STRANGER, owl.id)).toBeNull();
+    // The local app downloads the clip, and does nothing else with it.
+    expect(await ticket(BUYER, owl.id)).toBe(owl.id);
+    expect(await ticket(BUYER, hill.id)).toBeNull();
+    expect(await ticket(BUYER, owl.id, 'preview_range')).toBeNull();
+    expect(await ticket(STRANGER, owl.id)).toBeNull();
     expect(
       await db
         .asUser(BUYER, 'select public.space_inserts_review($1, 1)', [home])
@@ -524,7 +550,7 @@ it('is taken out by its rollback and goes back in', async () => {
   const left = await db.root<{ name: string }>(
     `select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname in ('public', 'private')
-        and p.prosrc ~ '(space_insert_(roots|sets|clips|tree|state|given|run)|crew_looks|insert_sources|inserts_manage)'`
+        and p.prosrc ~ '(space_insert_(roots|sets|clips|tree|state|given|run)|crew_looks|insert_sources|inserts_manage|reads_insert)'`
   );
   expect(left).toEqual([]);
   await db.db.exec(`begin; ${file('migrations')} commit;`);
