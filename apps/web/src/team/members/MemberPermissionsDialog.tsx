@@ -1,8 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Info } from 'lucide-react';
 import {
-  ROLE_PERMISSIONS,
-  TEAM_BASE_ROLES,
   TEAM_PERMISSION_FLAGS,
   type TeamBaseRole,
   type TeamPermissionFlag,
@@ -25,6 +23,7 @@ import { teamErrorMessageFor } from '../errors';
 import { spaceOnR2 } from '../storage/spaceSignals';
 import { useOptionalTeam } from '../TeamContext';
 import { holdsPermission, roleWithinReach, withinReach } from './authority';
+import { baseRoleOf, permissionsOf, ROLE_LABEL, SPACE_ROLES, type SpaceRole } from './roles';
 
 export const PERMISSION_COPY: Record<TeamPermissionFlag, TranslationKey> = {
   view: 'teamPermissionView',
@@ -48,13 +47,10 @@ const PERMISSION_HINT: Record<TeamPermissionFlag, TranslationKey> = {
   manage_metadata: 'teamMemberMetadataHint'
 };
 
-function sparseOverrides(
-  baseRole: TeamBaseRole,
-  permissions: TeamPermissions
-): TeamPermissionOverrides {
+function sparseOverrides(role: SpaceRole, permissions: TeamPermissions): TeamPermissionOverrides {
   return Object.fromEntries(
     TEAM_PERMISSION_FLAGS.flatMap(flag =>
-      permissions[flag] === ROLE_PERMISSIONS[baseRole][flag]
+      permissions[flag] === permissionsOf(baseRoleOf(role))[flag]
         ? []
         : ([[flag, permissions[flag]]] as const)
     )
@@ -63,22 +59,37 @@ function sparseOverrides(
 
 export function MemberPermissionsDialog({
   member,
+  content = false,
   onClose,
   onSave
 }: {
   member: TeamMemberSummary;
+  /** This editor is a content manager (100). */
+  content?: boolean;
   onClose: () => void;
   onSave: (input: {
     baseRole: TeamBaseRole;
     permissionOverrides: TeamPermissionOverrides;
+    /** Given or taken away; absent while it stays as it is, or goes with the role. */
+    duty?: 'content' | null;
   }) => Promise<void>;
 }) {
   const { t } = useI18n();
   const team = useOptionalTeam();
   // The sentence about direct Google Drive access is true only for a Drive space.
   const onR2 = spaceOnR2(team?.activeTeamId, team?.activeTeam);
-  const [baseRole, setBaseRole] = useState(member.baseRole);
-  const [overrides, setOverrides] = useState<TeamPermissionOverrides>(member.permissionOverrides);
+  const held: SpaceRole = content ? 'content' : member.baseRole;
+  const [role, setRole] = useState(held);
+  // Kept against what the role brings: deleting is a content manager's own, and goes with the role.
+  const [overrides, setOverrides] = useState<TeamPermissionOverrides>(() =>
+    content
+      ? Object.fromEntries(
+          TEAM_PERMISSION_FLAGS.filter(
+            flag => member.effectivePermissions[flag] !== permissionsOf(held)[flag]
+          ).map(flag => [flag, member.effectivePermissions[flag]])
+        )
+      : member.permissionOverrides
+  );
   // A permission the person saving does not hold cannot be given: it stays off, whatever the
   // role would bring, so choosing a role never builds a set the server refuses. From somebody
   // who holds one the person saving lacks, rights can only be taken away.
@@ -86,23 +97,31 @@ export function MemberPermissionsDialog({
   const onlyLowers = !withinReach(actor, member.baseRole, member.effectivePermissions);
   const givable = (flag: TeamPermissionFlag) =>
     onlyLowers ? member.effectivePermissions[flag] : holdsPermission(actor, flag);
-  const roles = TEAM_BASE_ROLES.filter(role =>
-    onlyLowers
-      ? roleWithinReach({ role: member.baseRole, permissions: member.effectivePermissions }, role)
-      : roleWithinReach(actor, role)
+  const roles = SPACE_ROLES.filter(
+    one =>
+      // Only a space on Soty's storage has inserts to keep.
+      (one !== 'content' || content || onR2) &&
+      roleWithinReach(
+        onlyLowers ? { role: member.baseRole, permissions: member.effectivePermissions } : actor,
+        baseRoleOf(one)
+      )
   );
-  const wanted = { ...ROLE_PERMISSIONS[baseRole], ...overrides };
+  const usual = permissionsOf(role);
+  const wanted = { ...usual, ...overrides };
+  /** People are never in the hands of a content manager. */
+  const closed = (flag: TeamPermissionFlag) =>
+    !givable(flag) || (role === 'content' && flag === 'manage_members');
   const permissions = Object.fromEntries(
-    TEAM_PERMISSION_FLAGS.map(flag => [flag, wanted[flag] && givable(flag)])
+    TEAM_PERMISSION_FLAGS.map(flag => [flag, wanted[flag] && !closed(flag)])
   ) as TeamPermissions;
   const resettable = TEAM_PERMISSION_FLAGS.some(
-    flag => givable(flag) && permissions[flag] !== ROLE_PERMISSIONS[baseRole][flag]
+    flag => !closed(flag) && permissions[flag] !== usual[flag]
   );
   const customCount = TEAM_PERMISSION_FLAGS.filter(
-    flag => permissions[flag] !== ROLE_PERMISSIONS[baseRole][flag]
+    flag => permissions[flag] !== usual[flag]
   ).length;
   const dirty =
-    baseRole !== member.baseRole ||
+    role !== held ||
     TEAM_PERMISSION_FLAGS.some(flag => permissions[flag] !== member.effectivePermissions[flag]);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -121,7 +140,12 @@ export function MemberPermissionsDialog({
     setBusy(true);
     setError(null);
     try {
-      await onSave({ baseRole, permissionOverrides: sparseOverrides(baseRole, permissions) });
+      await onSave({
+        baseRole: baseRoleOf(role),
+        permissionOverrides: sparseOverrides(role, permissions),
+        ...(role === 'content' && !content ? { duty: 'content' as const } : {}),
+        ...(content && role === 'editor' ? { duty: null } : {})
+      });
       onClose();
     } catch (cause) {
       setError(teamErrorMessageFor(cause, t));
@@ -152,18 +176,9 @@ export function MemberPermissionsDialog({
               <Select
                 aria-labelledby="member-role-label"
                 disabled={busy}
-                value={baseRole}
-                onChange={role => setBaseRole(role as TeamBaseRole)}
-                options={roles.map(role => ({
-                  value: role,
-                  label: t(
-                    role === 'admin'
-                      ? 'teamRoleAdmin'
-                      : role === 'editor'
-                        ? 'teamRoleEditor'
-                        : 'teamRoleViewer'
-                  )
-                }))}
+                value={role}
+                onChange={next => setRole(next as SpaceRole)}
+                options={roles.map(one => ({ value: one, label: t(ROLE_LABEL[one]) }))}
               />
             </FormField>
             <div className="team-member-permissions-summary">
@@ -195,13 +210,13 @@ export function MemberPermissionsDialog({
                   {flags.map(flag => (
                     <div className="team-member-permission-row" key={flag}>
                       <Checkbox
-                        disabled={busy || !givable(flag)}
+                        disabled={busy || closed(flag)}
                         label={t(PERMISSION_COPY[flag])}
                         checked={permissions[flag]}
                         onChange={checked =>
                           setOverrides(current => {
                             const next = { ...current };
-                            if (checked === ROLE_PERMISSIONS[baseRole][flag]) delete next[flag];
+                            if (checked === usual[flag]) delete next[flag];
                             else next[flag] = checked;
                             return next;
                           })

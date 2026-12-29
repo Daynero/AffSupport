@@ -6,6 +6,7 @@ import { useTeam } from '../TeamContext';
 import { InvitationPanel, type InvitationPanelClient } from '../members/InvitationPanel';
 import { MemberList, type MemberManagementClient } from '../members/MemberList';
 import { LeaveSpacePanel, type LeaveSpaceClient } from '../members/LeaveSpacePanel';
+import { useDuties } from '../members/roles';
 import { useSeats } from '../members/seats';
 import { PermissionState } from '../../components/ui/index';
 
@@ -43,6 +44,7 @@ export function MembersSection({
   const isOwner = activeTeam?.role === 'owner';
   const manage = can('manage_members');
   const seats = useSeats(teamId, revision, manage);
+  const duties = useDuties(teamId, revision);
   /* A right lost while the page is open leaves the invitation form where it stands, with what was
      typed into it. */
   const [managedTeam, setManagedTeam] = useState<string | null>(null);
@@ -81,6 +83,7 @@ export function MembersSection({
               client={client}
               revision={revision}
               seats={seats}
+              duties={duties}
               onLoaded={setMembers}
               onChanged={() => {
                 changed();
@@ -111,6 +114,7 @@ export function MembersSection({
             revision={revision}
             seats={seats}
             members={members}
+            duties={duties}
             onChanged={changed}
           />
         </div>

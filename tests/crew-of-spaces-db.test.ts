@@ -48,6 +48,16 @@ const ask = async (email = 'buyer@example.test') =>
 const join = async (user = BUYER, team = buyer, email = 'buyer@example.test') =>
   call(user, 'public.crew_join($1, $2)', [await ask(email), team]);
 
+/** Where the files of a space are: only a space on Soty's storage is in a team. */
+const kept = async (team: string, backend: 'r2' | 'drive') => {
+  await db.root('set session_replication_role = replica');
+  await db.root(
+    'update public.teams set storage_backend = $2, storage_pilot = false where id = $1',
+    [team, backend]
+  );
+  await db.root('set session_replication_role = origin');
+};
+
 beforeAll(async () => {
   db = await createTeamTestDb();
   for (const [id, name] of [...Object.entries(EMAILS), [STRANGER, 'stranger']] as const)
@@ -58,6 +68,7 @@ beforeAll(async () => {
       name
     ]);
     await db.root('delete from public.admin_users where user_id = $1', [owner]);
+    await kept(made!.id, 'r2');
     return made!.id;
   };
   home = await open(HEAD, 'Home');
@@ -90,6 +101,25 @@ describe('joining', () => {
 
   it('says nothing about whether there is such a person', async () => {
     expect(await ask('nobody@example.test')).toMatch(/^[0-9a-f-]{36}$/u);
+  });
+
+  it('is not for a space whose files are on Google Drive', async () => {
+    const asked = await ask();
+    const offered = async () =>
+      (
+        await db.asUser<{ v: { spaces: { id: string }[] }[] }>(
+          BUYER,
+          'select public.my_crew_asks() as v'
+        )
+      )[0]!.v[0]!.spaces.map(space => space.id);
+    expect(await offered()).toEqual([buyer]);
+    await kept(buyer, 'drive');
+    expect(await offered()).toEqual([]);
+    await expect(call(BUYER, 'public.crew_join($1, $2)', [asked, buyer])).rejects.toThrow(
+      'NOT_FOUND'
+    );
+    expect(await one('select private.crew_verdict($1, $2) as v', [home, buyer])).toBe('drive');
+    await kept(buyer, 'r2');
   });
 
   it('is agreed to by the person asked, with a space of their own', async () => {

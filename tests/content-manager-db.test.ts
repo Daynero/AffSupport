@@ -212,12 +212,18 @@ describe('the duty', () => {
     await db.root('set session_replication_role = origin');
     const [row] = await db.root('select * from public.team_invitations where team_id = $1', [team]);
     expect(olderSiteTakesInvitation(row!)).toBe(true);
+    // The person is told what they are asked to be, and what they are; nobody else is.
+    const told = async (user: string) =>
+      (await db.asUser<{ v: string[] }>(user, 'select public.my_duties() as v'))[0]!.v;
+    expect(await told(INVITED)).toEqual([row!.id]);
+    expect(await told(OWNER)).toEqual([]);
     await db.asUser(INVITED, 'select * from public.accept_invitation($1)', [row!.id]);
     expect(await member(INVITED)).toMatchObject({
       base_role: 'editor',
       duty: 'content',
       permission_overrides: { delete: true }
     });
+    expect(await told(INVITED)).toEqual([team]);
   });
 
   it('goes with the role, changed by a site that knows nothing of it', async () => {

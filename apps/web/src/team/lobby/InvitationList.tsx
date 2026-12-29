@@ -6,6 +6,7 @@ import { useOptionalAuth } from '../../auth/AuthContext';
 import { Alert, Button, ErrorState, LoadingState, Reveal } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { crossfadePart } from '../../lib/auto-crossfade';
+import { useRoleLabel } from '../members/role-label';
 import {
   invitationFate,
   useInvitationAnswer,
@@ -18,12 +19,6 @@ export interface InvitationListClient extends InvitationAnswerClient {
 }
 
 const defaultClient: InvitationListClient = teamApi;
-
-function roleLabelKey(role: TeamInvitationSummary['initialRole']) {
-  if (role === 'admin') return 'teamRoleAdmin' as const;
-  if (role === 'editor') return 'teamRoleEditor' as const;
-  return 'teamRoleViewer' as const;
-}
 
 /** `failed`: the question got no answer, which says nothing about the invitation. */
 type LinkState = Omit<LinkedInvitation, 'state'> & { state: LinkedInvitation['state'] | 'failed' };
@@ -62,6 +57,7 @@ export function InvitationList({
   const auth = useOptionalAuth();
   const { busy, answer, enter } = useInvitationAnswer(client);
   const [invitations, setInvitations] = useState<TeamInvitationSummary[]>([]);
+  const roleLabel = useRoleLabel(invitations.some(item => item.initialRole === 'editor'));
   const [linked, setLinked] = useState<LinkState | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -237,7 +233,7 @@ export function InvitationList({
                 <span>
                   {t('teamInvitationFromAs', {
                     inviter: invitation.inviterName ?? t('teamInvitationUnknownInviter'),
-                    role: t(roleLabelKey(invitation.initialRole))
+                    role: roleLabel(invitation.initialRole, invitation.id)
                   })}
                 </span>
               </div>

@@ -172,7 +172,8 @@ declare
 begin
   perform private.crew_lock(p_home, p_team);
   if p_home = p_team
-     or (select count(*) from public.teams as t where t.id in (p_home, p_team) and t.status = 'active') <> 2 then
+     or (select count(*) from public.teams as t
+          where t.id in (p_home, p_team) and t.status = 'active' and private.space_is_r2(t.id)) <> 2 then
     raise exception 'NOT_FOUND' using errcode = 'P0002';
   end if;
   -- Already in: the same press twice.
@@ -405,12 +406,14 @@ begin
 end;
 $$;
 
--- `already`, `other_crew`, `no_tariff`, or the tariff's own refusal; `add` when it can be.
+-- `already`, `other_crew`, `drive` (a space that is not on Soty's storage is in no team), `no_tariff`, or
+-- the tariff's own refusal; `add` when it can be.
 create function private.crew_verdict(p_home uuid, p_team uuid) returns text
 language sql stable security definer set search_path = '' as $$
   select case
     when p_team = p_home or private.space_home(p_team) = p_home then 'already'
     when private.space_home(p_team) is not null then 'other_crew'
+    when not private.space_is_r2(p_team) then 'drive'
     when not exists (select 1 from public.space_tariffs as t
                       where t.team_id = p_team and (t.revoked_at is null or t.revoked_at > private.tariff_now())
                         and private.tariff_now() < private.kyiv_day_end(t.ends_on + 3)) then 'no_tariff'

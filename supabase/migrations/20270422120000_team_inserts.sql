@@ -114,7 +114,8 @@ begin
   if auth.uid() is null or not private.inserts_manage(p_team, auth.uid()) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
-  if not private.space_on_team(p_team) then
+  -- The files of a Drive space are not read by anybody else.
+  if not (private.space_on_team(p_team) and private.space_is_r2(p_team)) then
     raise exception 'WRONG_STATE' using errcode = 'PT409';
   end if;
 end;
@@ -132,7 +133,7 @@ language sql stable security definer rows 10 set search_path = '' as $$
      where c.home_id = private.space_home(p_team) and c.team_id <> p_team and c.gives_inserts
        and private.space_on_team(c.team_id)
   ) as s
-  where private.space_on_team(p_team)
+  where private.space_on_team(p_team) and private.space_is_r2(s.team_id)
   order by s.place, s.name, s.team_id;
 $$;
 
@@ -748,7 +749,7 @@ language sql stable security definer set search_path = '' as $$
                                  '[]'::jsonb)
                    from public.teams as t
                   where t.owner_id = auth.uid() and t.status = 'active' and t.id <> a.home_id
-                    and private.space_home(t.id) is null)
+                    and private.space_home(t.id) is null and private.space_is_r2(t.id))
     ) order by a.created_at desc, a.id), '[]'::jsonb)
     from private.crew_asks as a
     join public.teams as h on h.id = a.home_id and h.status = 'active'
