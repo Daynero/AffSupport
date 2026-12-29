@@ -60,12 +60,20 @@ async function inFrame(
   run: (stand: Stand) => Promise<void>,
   body = html,
   media = ['m1'],
-  places: object[] = spots
+  places: object[] = spots,
+  /** A picture above that has not come yet. */
+  late: Promise<void> = Promise.resolve()
 ): Promise<void> {
   const chrome = await chromium.launch();
   try {
     const page = await chrome.newPage();
-    await page.route('**/*', route =>
+    await page.route('**/late.svg', async route => {
+      await late;
+      await route
+        .fulfill({ contentType: 'image/svg+xml', body: svg.replaceAll('100"', '900"') })
+        .catch(() => {});
+    });
+    await page.route(/^(?!.*late\.svg)/u, route =>
       route.request().url().includes('.svg')
         ? route.fulfill({ contentType: 'image/svg+xml', body: svg })
         : route.fulfill({
@@ -76,7 +84,8 @@ async function inFrame(
                 <iframe sandbox="allow-scripts" style="border:0" width="600" height="600" src="/frame?soty-channel=${channel}"></iframe>`
           })
     );
-    await page.goto('http://preview.test/');
+    // A picture that never comes would keep it from having loaded.
+    await page.goto('http://preview.test/', { waitUntil: 'domcontentloaded' });
     const said: Stand['said'] = async type =>
       (await page.evaluate(() => (window as unknown as { said: unknown[] }).said))
         .map(one => readFrameMessage(one, channel))
@@ -648,6 +657,167 @@ describe('a picture carried in the frame', () => {
         };
         await waitFor(found, { describe: 'the piece told of to be where it was said to be' });
       }),
+    60_000
+  );
+
+  /** Words, a picture that comes late, and more words; `m1` where it was or where it was put. */
+  const lateBody = (put = 0) => {
+    const own = '<img data-soty-media="m1" src="/a.svg">';
+    const words = [30, 40, 50, 60].map(
+      at =>
+        (put === at ? `<media-put data-soty-put="m1">${own}</media-put>` : '') +
+        `<p data-soty-at="${at}">Words ${at}</p>`
+    );
+    return `<!doctype html><html><head><script>${LANDING_BRIDGE_SOURCE}</script>
+      <style>body{margin:0}img,media-put{display:block}p{height:100px;margin:0}</style></head><body>
+      <p data-soty-at="10">First</p><div><img data-soty-media="m2" src="/late.svg"></div>
+      ${words.join('')}<div style="height:900px"></div>
+      ${put ? '' : `<div data-soty-at="70">${own}</div>`}<div style="height:3000px"></div></body></html>`;
+  };
+  const lateSpots = [10, 30, 40, 50, 60].map(at => ({ at, sides: ['before', 'after'] }));
+  type Told = { y: number; asked: boolean; near?: { at: number; top: number } };
+  const never = new Promise<void>(() => {});
+  /** Put before these words by a hand, scrolled there first. */
+  const putBefore = async ({ frame, tell, said }: Stand, y: number, at: number) => {
+    await goTo(frame, y);
+    await tell({ type: 'drag', id: 'm1', phase: 'move', x: 300, y: 590 });
+    const by = (await topOf(frame, at)) + 10;
+    await tell({ type: 'drag', id: 'm1', phase: 'move', x: 300, y: by });
+    await waitFor(
+      async () => ((await said('spot')).at(-1) as unknown as Spot | undefined)?.to?.at === at,
+      { describe: 'the line' }
+    );
+    await tell({ type: 'drag', id: 'm1', phase: 'drop', x: 300, y: by });
+    await waitFor(async () => (await said('move')).length > 0, { describe: 'the drop' });
+    expect((await said('move'))[0]).toMatchObject({ to: { at, side: 'before' } });
+    await tell({
+      type: 'render',
+      blocks: {},
+      media: {},
+      css: '',
+      language: 'en',
+      places: { m1: { at, side: 'before' } }
+    });
+    await waitFor(() => frame.evaluate(() => Boolean(document.querySelector('[data-soty-put]'))), {
+      describe: 'the picture there'
+    });
+  };
+  const atRest = (frame: Frame) =>
+    waitFor(
+      () =>
+        frame.evaluate(() =>
+          document.getAnimations().every(one => !one.pending && one.playState === 'finished')
+        ),
+      { describe: 'the end of its way' }
+    );
+  const putTop = (frame: Frame) =>
+    frame.evaluate(() => document.querySelector('[data-soty-put]')!.getBoundingClientRect().top);
+  /** Where the picture is seen in a page opened anew that is told this place. */
+  const anew = async (place: Told, at: number, late?: Promise<void>) => {
+    let top = NaN;
+    await inFrame(
+      async ({ frame, tell, said }) => {
+        await tell({ type: 'scroll', y: place.y, ...(place.near && { near: place.near }) });
+        await waitFor(
+          async () => ((await said('scrolled')) as unknown as Told[]).some(({ asked }) => asked),
+          { describe: 'the answer' }
+        );
+        top = await putTop(frame);
+      },
+      lateBody(at),
+      ['m1', 'm2'],
+      lateSpots,
+      late
+    );
+    return top;
+  };
+
+  itRequiring(
+    browser,
+    'is found by the next page also when a picture above loads right after it was let go',
+    async () => {
+      let place: Told | undefined;
+      let seen = NaN;
+      let come = () => {};
+      const late = new Promise<void>(resolve => (come = resolve));
+      await inFrame(
+        async stand => {
+          const { frame, said } = stand;
+          await putBefore(stand, 150, 50);
+          await atRest(frame);
+          const before = await frame.evaluate(() => scrollY);
+          come();
+          const told = async () =>
+            ((await said('scrolled')) as unknown as Told[]).find(({ y }) => y > before + 500);
+          await waitFor(async () => Boolean(await told()), { describe: 'the picture above' });
+          // The first that is said of it: a page opened anew may ask for its place at any moment.
+          place = await told();
+          seen = await putTop(frame);
+        },
+        lateBody(),
+        ['m1', 'm2'],
+        lateSpots,
+        late
+      );
+      expect(Math.abs((await anew(place!, 50, never)) - seen)).toBeLessThan(1);
+    },
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'is found by the next page where it was let go, though a picture next to it had no height yet',
+    async () => {
+      let place: Told | undefined;
+      let seen = NaN;
+      await inFrame(
+        async stand => {
+          await putBefore(stand, 40, 30);
+          await atRest(stand.frame);
+          place = ((await stand.said('scrolled')) as unknown as Told[]).at(-1);
+          seen = await putTop(stand.frame);
+        },
+        lateBody(),
+        ['m1', 'm2'],
+        lateSpots,
+        never
+      );
+      expect(Math.abs((await anew(place!, 30)) - seen)).toBeLessThan(1);
+    },
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'leaves no step of a scroll without a piece to find it by, on its way and in a high block too',
+    () =>
+      inFrame(
+        async stand => {
+          const { frame, said } = stand;
+          await putBefore(stand, 150, 50);
+          // While everything travels it is told of where it is going to stand.
+          const y = await frame.evaluate(async () => {
+            await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 60)));
+            scrollBy({ top: 7, behavior: 'instant' });
+            return scrollY;
+          });
+          const told = async () => (await said('scrolled')) as unknown as Told[];
+          await waitFor(async () => (await told()).some(one => one.y === y), {
+            describe: 'the scroll'
+          });
+          await atRest(frame);
+          const { near } = (await told()).find(one => one.y === y)!;
+          expect(Math.abs((await topOf(frame, near!.at)) - near!.top)).toBeLessThan(1);
+          await goTo(frame, 2500);
+          await waitFor(async () => (await told()).some(one => one.y === 2500), {
+            describe: 'the far end'
+          });
+          expect((await told()).filter(one => !one.near)).toEqual([]);
+        },
+        lateBody(),
+        ['m1', 'm2'],
+        lateSpots
+      ),
     60_000
   );
 });

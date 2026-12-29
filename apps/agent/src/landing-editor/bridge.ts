@@ -704,10 +704,22 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     while (up && !isPinned(up)) up = up.parentElement;
     return Boolean(up);
   };
+  /** Till then the pieces are on their way, and are not seen where they stand. */
+  let travels = 0;
+  let going = [];
+  const shiftOf = node => new DOMMatrixReadOnly(getComputedStyle(node).transform).m42;
+  /** Where it stands on the screen, also while it is still on its way there. */
+  const topOf = node => {
+    const { top } = node.getBoundingClientRect();
+    const one = performance.now() < travels && going.find(({ node: up }) => up.contains(node));
+    return one ? top - shiftOf(one.node) + one.rest : top;
+  };
+  const nearBy = node => node && { at: Number(node.getAttribute('data-soty-at')), top: topOf(node) };
+  let stood = null;
   /** The piece nearest to the top of what is seen that is no picture and goes with the page. */
   const standing = () => {
     let found = null;
-    let least = innerHeight;
+    let least = Infinity;
     for (const node of document.querySelectorAll('[data-soty-at]')) {
       const box = node.getBoundingClientRect();
       const away = Math.abs(box.top);
@@ -715,29 +727,51 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       if (node.closest('[data-soty-put],[data-soty-media]') || node.querySelector('[data-soty-media]')) continue;
       if (isInPinned(node)) continue;
       least = away;
-      found = { at: Number(node.getAttribute('data-soty-at')), top: box.top };
+      found = node;
     }
-    return found;
+    stood = { node: found, y: scrollY };
+    return nearBy(found);
   };
   /** That piece is put back where it was seen, whatever has changed above it. */
   const hold = near => {
     const node = near && find('data-soty-at', near.at);
-    if (node?.getClientRects().length)
-      scrollBy({ top: node.getBoundingClientRect().top - near.top, behavior: 'instant' });
+    if (node?.getClientRects().length) scrollBy({ top: topOf(node) - near.top, behavior: 'instant' });
+  };
+  /**
+   * The words next to the picture that was let go, while it is seen. By words further up it would
+   * be elsewhere: a picture between them may have had no height yet. Those above it come first,
+   * since it may itself have none in the next page.
+   */
+  let dropped = null;
+  const byDropped = () => {
+    const put = dropped && putOf(dropped);
+    const box = put?.getBoundingClientRect();
+    if (!box || box.bottom <= 0 || box.top >= innerHeight) return null;
+    for (const step of ['previousSibling', 'nextSibling']) {
+      let one = nextTo(put, step);
+      while (one?.nodeType === 1 && !one.getClientRects().length) one = nextTo(one, step);
+      if (one?.nodeType === 1 && one.matches('[data-soty-at]:not([data-soty-media])') &&
+          !one.querySelector('[data-soty-media]')) return nearBy(one);
+    }
+    return null;
+  };
+  /** Told with every step of a scroll, so all the pieces are looked through once a window. */
+  const known = () => {
+    const { node, y } = stood ?? {};
+    const same = node?.hasAttribute('data-soty-at') && node.getClientRects().length && Math.abs(scrollY - y) < innerHeight;
+    return byDropped() || (same ? nearBy(node) : standing());
   };
   let lastY = -1;
   let restTimer = 0;
   let lastNear = '';
   /** Also when nothing was scrolled: what loads or moves above changes what the number means. */
   const tellNear = () => {
-    const near = standing();
+    const near = byDropped() || standing();
     const text = JSON.stringify(near);
     if (!near || text === lastNear) return;
     lastNear = text;
     send({ type: 'scrolled', y: Math.max(0, scrollY), asked: false, near });
   };
-  /** Till then the pieces are on their way, and are not seen where they stand. */
-  let travels = 0;
   const tellRest = () => {
     restTimer ||= setTimeout(() => {
       restTimer = 0;
@@ -749,8 +783,10 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     const y = Math.max(0, scrollY);
     if (!asked && y === lastY) return;
     lastY = y;
-    send({ type: 'scrolled', y, asked });
-    lastNear = '';
+    // Never the number alone: a page opened anew right now would go by it, and be elsewhere.
+    const near = asked ? null : known();
+    send({ type: 'scrolled', y, asked, ...(near && { near }) });
+    lastNear = near ? JSON.stringify(near) : '';
   };
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   /**
@@ -1137,12 +1173,12 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     const gone = [];
     for (const [node, was] of before) {
       if (gone.length > 80) break;
-      if (!node.isConnected || gone.some(one => one.contains(node))) continue;
+      if (!node.isConnected || gone.some(one => one.node.contains(node))) continue;
       const box = node.getBoundingClientRect();
       const [x, y] = [was.left - box.left, was.top - box.top];
       if (Math.abs(x) < 1 && Math.abs(y) < 1) continue;
-      gone.push(node);
       const { transform } = getComputedStyle(node);
+      gone.push({ node, rest: new DOMMatrixReadOnly(transform).m42 });
       const rest = transform === 'none' ? '' : ' ' + transform;
       const run = node.animate(
         [{ transform: 'translate(' + x + 'px,' + y + 'px)' + rest }, { transform: transform }],
@@ -1151,6 +1187,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       // These say nothing to the page when they end, and the buttons would stay where they were.
       run.finished.then(queue, queue);
     }
+    going = gone;
   };
   /** Its own marks stay in the words it is taken from: they are read and written by them. */
   const leave = unit => {
@@ -1465,6 +1502,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
         const y = Math.min(landed.y - (landed.beside ? height / 2 : 0), seen);
         scrollBy({ top: top - y, behavior: 'instant' });
       } else hold(near);
+      dropped = put && !isInPinned(put) ? landed.id : null;
       landed = null;
       lastY = Math.max(0, scrollY);
       tellNear();
