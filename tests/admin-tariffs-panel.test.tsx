@@ -201,7 +201,7 @@ describe('the tariffs ledger', () => {
     // No space yet: the plan's size, not a count of nobody.
     expect(rowOf('waiting@test.invalid').textContent).toContain('tomorrow');
     expect(rowOf('waiting@test.invalid').textContent).not.toContain(' of ');
-    expect(rowOf('paused@test.invalid').textContent).toContain('Old rule');
+    expect(rowOf('paused@test.invalid').textContent).toContain('Access through a Soty admin');
 
     const search = screen.getByRole('searchbox', { name: 'Email or space name' });
     await user.type(search, 'beta');

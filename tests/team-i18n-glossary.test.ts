@@ -82,6 +82,7 @@ describe('the object noun', () => {
     // Several spaces on one Team tariff, and the inserts they share, are a team (100). Nobody
     // outside that tariff is shown any of these.
     'teamRoleContentDescription',
+    'teamSettingsTabTeam',
     'teamInsertsTitle',
     'teamInsertsGive',
     'crewTitle',

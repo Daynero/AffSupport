@@ -210,7 +210,7 @@ export function SpaceSettings({
     { id: 'product-catalog' as const, label: t('teamSettingsTabProductCatalog') },
     {
       id: 'inserts' as const,
-      label: t('teamInsertsTitle'),
+      label: t('teamSettingsTabTeam'),
       badge: insertsChanged ? (
         <span className="team-settings-tab-dot" role="img" aria-label={t('teamInsertsChanged')} />
       ) : undefined
@@ -394,7 +394,7 @@ export function SpaceSettings({
         )}
 
         {tab === 'inserts' && keepsInserts && (
-          <Suspense fallback={<Skeleton shape="row" count={3} label={t('teamInsertsTitle')} />}>
+          <Suspense fallback={<Skeleton shape="row" count={3} label={t('teamSettingsTabTeam')} />}>
             <TeamInsertsTab
               key={teamId}
               teamId={teamId}

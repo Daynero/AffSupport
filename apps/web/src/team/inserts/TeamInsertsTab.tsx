@@ -1,5 +1,5 @@
 /**
- * «Вставки команди» in the settings of a space (100): the folders it gives to the Studio of its team,
+ * «Команда» in the settings of a space (100): the folders it gives to the Studio of its team,
  * and the team of spaces it is in. What the clips show is looked at by `insertsRun`, which goes on
  * when this window is closed.
  */

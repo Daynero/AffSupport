@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The shares where they stand: under the spaces of the team, in «Вставки команди» of the settings. */
+/** The shares where they stand: under the spaces of the team, in «Команда» of the settings. */
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';

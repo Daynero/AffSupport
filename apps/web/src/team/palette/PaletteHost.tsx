@@ -114,7 +114,7 @@ const SETTINGS_TAB_LABEL: Record<TeamSettingsTab, TranslationKey> = {
   tags: 'teamSettingsTabTags',
   restitch: 'teamSettingsTabRestitch',
   'product-catalog': 'teamSettingsTabProductCatalog',
-  inserts: 'teamInsertsTitle'
+  inserts: 'teamSettingsTabTeam'
 };
 
 /** The words `team_palette_chosen` reports for each kind of row. */
@@ -276,7 +276,11 @@ export function PaletteHost({
         kind: 'surface',
         name: t(SETTINGS_TAB_LABEL[tab]),
         hint: t('teamSpaceSettings'),
-        keywords: [t('teamSpaceSettings')],
+        // What stands in the tab is what people look for by name.
+        keywords:
+          tab === 'inserts'
+            ? [t('teamSpaceSettings'), t('teamInsertsTitle'), t('crewTitle')]
+            : [t('teamSpaceSettings')],
         icon: Settings,
         run: () => go(surfaceHref({ settings: true, settingsTab: tab }))
       });
