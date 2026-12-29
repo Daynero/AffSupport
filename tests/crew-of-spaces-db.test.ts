@@ -279,17 +279,19 @@ it('keeps its tables and its rules away from every account', async () => {
 it('is taken out by its rollback and goes back in', async () => {
   const crew = '20270422110000_crew_of_spaces';
   const inserts = '20270422120000_team_inserts';
+  const trial = '20270423100000_team_tariff_trial';
+  const shares = '20270423110000_team_shares';
   const file = (path: string, name: string) => readFileSync(`supabase/${path}/${name}.sql`, 'utf8');
   const covered = () => one('select private.task_cleanup_coverage_verified() as v');
   expect(await covered()).toBe(true);
   // What stands on it goes first.
-  for (const name of [inserts, crew]) await db.db.exec(file('rollback', name));
+  for (const name of [shares, trial, inserts, crew]) await db.db.exec(file('rollback', name));
   expect(await covered()).toBe(true);
   expect(
     await one(`select count(*)::int as v from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname in ('public', 'private') and p.proname ~ '(crew|space_on_team|space_home)'`)
   ).toBe(0);
-  for (const name of [crew, inserts])
+  for (const name of [crew, inserts, trial, shares])
     await db.db.exec(`begin; ${file('migrations', name)} commit;`);
   expect(await covered()).toBe(true);
 });

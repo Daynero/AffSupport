@@ -539,6 +539,7 @@ describe('money that was on its way when the space joined', () => {
 
 it('keeps its rows away from everybody and does not stop the search for files of finished tasks', async () => {
   expect(await value('private.task_cleanup_coverage_verified()')).toBe(true);
+  expect(await count('private.task_cleanup_inventory() as i where not i.fenced')).toBe(0);
   // `asUser` keeps the role of the tests, so the rights themselves are asked.
   for (const role of ['anon', 'authenticated', 'service_role']) {
     expect(
