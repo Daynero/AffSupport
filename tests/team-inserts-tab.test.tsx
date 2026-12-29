@@ -1,0 +1,275 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiCreditsStatus } from '@video-compressor/shared';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import * as api from '../apps/web/src/api/team-inserts';
+import type { Crew, GivenInserts, InsertsReview } from '../apps/web/src/api/team-inserts';
+import { ToastProvider } from '../apps/web/src/components/toast';
+import * as access from '../apps/web/src/credits/access';
+import * as credits from '../apps/web/src/credits/store';
+import type { FolderPickerClient } from '../apps/web/src/team/catalog/FolderPicker';
+import {
+  crewStore,
+  insertsReview,
+  refreshGivenInserts
+} from '../apps/web/src/team/inserts/givenStore';
+import * as runs from '../apps/web/src/team/inserts/insertsRun';
+import { TeamInsertsTab } from '../apps/web/src/team/inserts/TeamInsertsTab';
+import { useInsertsKeeper } from '../apps/web/src/team/inserts/useInsertsKeeper';
+
+const none = { count: 0, names: [] };
+const folder = (id: string, name: string, over = {}): InsertsReview['roots'][number] => ({
+  id,
+  name,
+  description: '',
+  state: 'live',
+  leaving: false,
+  folders: 1,
+  clips: 40,
+  changes: { added: none, renamed: none, moved: none, removed: none },
+  ...over
+});
+const NOTHING: InsertsReview = {
+  roots: [],
+  folders: 0,
+  clips: 0,
+  waiting: 0,
+  preparing: 0,
+  left: 0,
+  changed: false,
+  ready: null,
+  spaces: 0,
+  run: null
+};
+const contents = (n: number) => Array.from({ length: n }, (_, i) => `c${i}`);
+
+/** Every test has a space of its own: what was read of one stays with the page. */
+let spaces = 0;
+let space = '';
+let review: InsertsReview;
+let crew: Crew;
+let given: GivenInserts;
+const start = vi.fn(async () => undefined);
+const status = (over: Partial<AiCreditsStatus>) =>
+  vi.spyOn(credits, 'useCredits').mockReturnValue({
+    status: {
+      grant: 100,
+      available: 100,
+      daily: 100,
+      bonus: 0,
+      day: '2026-12-29',
+      resetsAt: '2026-12-29T22:00:00.000Z',
+      paidOpen: true,
+      recent: [],
+      ...over
+    },
+    error: false
+  });
+
+beforeEach(() => {
+  space = `22000000-0000-4000-8000-${String(++spaces).padStart(12, '0')}`;
+  localStorage.setItem('language', 'en');
+  rememberSpaceBackend(space, 'r2');
+  review = NOTHING;
+  crew = { role: 'none' };
+  given = {
+    team: true,
+    manage: true,
+    content: false,
+    resume: false,
+    folders: [],
+    sources: []
+  } as unknown as GivenInserts;
+  start.mockClear();
+  vi.spyOn(api, 'readInsertsReview').mockImplementation(async () => review);
+  vi.spyOn(api, 'readCrew').mockImplementation(async () => crew);
+  vi.spyOn(api, 'readGivenInserts').mockImplementation(async () => given);
+  vi.spyOn(runs, 'startInserts').mockImplementation(start);
+  vi.spyOn(access, 'useAiWithheld').mockReturnValue(false);
+  access.primeCellsVisible(true);
+  status({});
+});
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+const client = { listFolderTree: vi.fn(async () => []) } as unknown as FolderPickerClient;
+const show = () =>
+  render(
+    <ToastProvider>
+      <TeamInsertsTab teamId={space} client={client} />
+    </ToastProvider>
+  );
+
+describe('the team inserts of a space', () => {
+  it('has only the way to choose folders while there are none', async () => {
+    show();
+    expect(await screen.findByRole('button', { name: 'Choose folders' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Analyse/u })).toBeNull();
+  });
+
+  it('looks for nothing while the month still has these clips', async () => {
+    review = { ...NOTHING, roots: [folder('a', 'Nature')], waiting: 40, left: 100, changed: true };
+    show();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Analyse' }));
+    // Not a price was counted, and not a cell is allowed to be spent by the press.
+    expect(start).toHaveBeenCalledWith(space, review, {});
+  });
+
+  it('says what the press costs, and spends no more than it said', async () => {
+    vi.spyOn(api, 'readInsertsWork').mockResolvedValue([{ id: 'a', contents: contents(40) }]);
+    review = { ...NOTHING, roots: [folder('a', 'Nature')], waiting: 40, changed: true };
+    show();
+    const batches = runs.insertBatches([{ id: 'a', contents: contents(40) }], 0);
+    const price = runs.priceOf(batches);
+    expect(price).toBeGreaterThan(0);
+    const button = await screen.findByRole('button', {
+      name: new RegExp(`Analyse.*${price}`, 'u')
+    });
+    await userEvent.setup().click(button);
+    expect(start).toHaveBeenCalledWith(space, review, {
+      cells: price,
+      of: new Set(contents(40))
+    });
+  });
+
+  it('gives what was only renamed though no cell is left', async () => {
+    status({ available: 0, daily: 0 });
+    vi.spyOn(api, 'readInsertsWork').mockResolvedValue([{ id: 'a', contents: contents(40) }]);
+    review = {
+      ...NOTHING,
+      roots: [
+        folder('a', 'Nature', {
+          changes: {
+            added: { count: 40, names: ['Peak.mp4'] },
+            renamed: { count: 1, names: ['Lake.mp4'] },
+            moved: none,
+            removed: none
+          }
+        })
+      ],
+      waiting: 40,
+      changed: true,
+      ready: { clips: 12, at: '2026-12-28T10:00:00.000Z', version: 3 }
+    };
+    show();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Update' }));
+    expect(start).toHaveBeenCalledWith(space, review, {});
+  });
+
+  it('shows whose run it is, and stops only its own', async () => {
+    const run = {
+      by: 'Olena',
+      job: 'j',
+      done: 12,
+      total: 40,
+      sorting: false,
+      later: false,
+      live: true
+    };
+    review = { ...NOTHING, roots: [folder('a', 'Nature')], waiting: 28, changed: true, run };
+    show();
+    expect(await screen.findByText(/Olena · Analysing: 12 of 40/u)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Stop|Analyse/u })).toBeNull();
+  });
+
+  it('takes a folder out with the next press, and lets it stay', async () => {
+    const set = vi.spyOn(api, 'setInsertRoot').mockResolvedValue(undefined as never);
+    review = {
+      ...NOTHING,
+      roots: [folder('a', 'Nature', { leaving: true })],
+      changed: true,
+      ready: { clips: 40, at: '2026-12-28T10:00:00.000Z', version: 3 }
+    };
+    show();
+    expect(await screen.findByText('Will be removed')).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Keep Nature' }));
+    expect(set).toHaveBeenCalledWith(space, 'a', { leaving: false });
+  });
+
+  it('says so when the server refused, and is there again after it', async () => {
+    vi.spyOn(api, 'readInsertsReview').mockRejectedValueOnce(new Error('offline'));
+    show();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Repeat' }));
+    expect(await screen.findByRole('button', { name: 'Choose folders' })).toBeTruthy();
+  });
+
+  it('is nothing on a server that knows none', async () => {
+    vi.spyOn(api, 'readInsertsReview').mockResolvedValue(null);
+    vi.spyOn(api, 'readCrew').mockResolvedValue(null);
+    show();
+    await waitFor(() => expect(insertsReviewIs(space)).toBe(null));
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+/** What the page holds of the space now. */
+function insertsReviewIs(teamId: string) {
+  return renderHook(() => insertsReview.use(teamId)).result.current.value;
+}
+
+describe('a run that waits for the next day', () => {
+  const wake = async () => {
+    const view = renderHook(() => useInsertsKeeper(space));
+    await waitFor(() => expect(api.readGivenInserts).toHaveBeenCalled());
+    await refreshGivenInserts(space);
+    return view;
+  };
+
+  it('goes on once a day, with what is left of the day’s own cells', async () => {
+    given = { ...given, resume: true };
+    review = { ...NOTHING, waiting: 20 };
+    status({ daily: 30, bonus: 500, available: 530 });
+    const first = await wake();
+    await waitFor(() => expect(start).toHaveBeenCalledWith(space, review, { cells: 30 }));
+    first.unmount();
+    await wake();
+    expect(start).toHaveBeenCalledTimes(1);
+
+    status({ day: '2026-12-30', daily: 100 });
+    await wake();
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  });
+
+  it('is nobody else’s to go on with', async () => {
+    await wake();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('is not asked about in a space on Google Drive', async () => {
+    rememberSpaceBackend(space, 'drive');
+    renderHook(() => useInsertsKeeper(space));
+    await Promise.resolve();
+    expect(api.readGivenInserts).not.toHaveBeenCalled();
+  });
+});
+
+describe('the team of a space', () => {
+  it('lets a space leave, and reads the team anew', async () => {
+    crew = {
+      role: 'joined',
+      head: 'Roman',
+      home: 'Goor',
+      gives: 'off',
+      clips: 0,
+      spaces: 3,
+      bySoty: false
+    };
+    const leave = vi.spyOn(api.crewApi, 'leave').mockImplementation(async () => {
+      crew = { role: 'none' };
+    });
+    show();
+    expect(await screen.findByText('Roman · Goor')).toBeTruthy();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Leave the team' }));
+    await user.click((await screen.findAllByRole('button', { name: /Leave/u })).at(-1)!);
+    await waitFor(() => expect(leave).toHaveBeenCalledWith(space));
+    await waitFor(() => expect(screen.queryByText('Roman · Goor')).toBeNull());
+    expect(renderHook(() => crewStore.use(space)).result.current.value).toEqual({ role: 'none' });
+  });
+});
