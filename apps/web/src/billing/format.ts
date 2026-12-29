@@ -1,12 +1,9 @@
 import type { BillingInvoice, BillingRefusal, BillingTerms } from '@video-compressor/shared';
 import { translate, type Language, type TranslationKey } from '../i18n';
-import { pluralRules } from '../lib/plural-rules';
 import { tariffPlanSpec } from '../lib/tariff-plans';
+import { counted, LOCALE, numberText } from './counted';
 
-const LOCALE = { uk: 'uk-UA', en: 'en-US' } as const;
-
-export const numberText = (language: Language, value: number) =>
-  new Intl.NumberFormat(LOCALE[language], { maximumFractionDigits: 2 }).format(value);
+export { counted, numberText };
 
 /** «$69,50», «$70»: cents only where there are any. */
 export function money(language: Language, cents: number): string {
@@ -22,21 +19,6 @@ export const storageText = (language: Language, gb: number) =>
   gb < 1000
     ? translate(language, 'billingGb', { n: numberText(language, gb) })
     : translate(language, 'billingTb', { n: numberText(language, Math.round(gb / 10) / 100) });
-
-const COUNTED = {
-  buyer: ['billingBuyersOne', 'billingBuyersFew', 'billingBuyersMany'],
-  helper: ['billingHelpersOne', 'billingHelpersFew', 'billingHelpersMany'],
-  day: ['billingDaysOne', 'billingDaysFew', 'billingDaysMany'],
-  month: ['billingMonthsOne', 'billingMonthsFew', 'billingMonthsMany'],
-  cell: ['billingCellsOne', 'billingCellsFew', 'billingCellsMany'],
-  minute: ['billingMinutesOne', 'billingMinutesFew', 'billingMinutesMany']
-} as const satisfies Record<string, readonly [TranslationKey, TranslationKey, TranslationKey]>;
-
-export function counted(language: Language, what: keyof typeof COUNTED, n: number): string {
-  const category = pluralRules(language).select(n);
-  const key = COUNTED[what][category === 'one' ? 0 : category === 'few' ? 1 : 2];
-  return translate(language, key, { n: numberText(language, n) });
-}
 
 export function planTitle(language: Language, code: string | null): string {
   const spec = tariffPlanSpec(code);
