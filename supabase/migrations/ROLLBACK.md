@@ -1,5 +1,18 @@
 # Rollback notes
 
+## 20270423110000 — the shares of a team
+
+To let the days of the joined spaces go by, and not stand, leave the database:
+`update private.billing_settings set crew_days_stand = false`. It counts from the next time a space
+leaves the team or its plan is changed; the days given back before stay given.
+
+To take it out: `supabase/rollback/20270423110000_team_shares.sql` with `psql -v ON_ERROR_STOP=1`,
+**before** 20270423100000, 20270422120000 and 20270422110000, in this order. Every joined space goes back
+to its own plan first, with the days it stood; one that had no plan, or whose plan was over, is closed
+again. The spaces stay in the team, only without a share of it. The file stops, changing nothing, if a
+line of its own is gone from one of the functions. The migration can be applied again after it, and
+the shares then begin anew.
+
 ## 20270423100000 — the Team plan tried out without money
 
 To stop it, leave the database: `select public.admin_set_billing_trial(false)` as a Soty administrator
