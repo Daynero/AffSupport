@@ -476,6 +476,11 @@ begin
       continue;
     end if;
     select * into r from private.restitch_pool_rule(p_team, p_person, v_slot);
+    -- Nothing of the levels can be in use: the files need no counting.
+    if not (r.mine_set or r.space_set or r.crew is not null
+            or exists (select 1 from private.restitch_pool_offs as o where o.user_id = r.viewer)) then
+      continue;
+    end if;
     select coalesce(jsonb_agg(distinct jsonb_build_array(f.pool, f.level)), '[]'::jsonb),
            coalesce(jsonb_agg(distinct f.checksum) filter (where f.is_off), '[]'::jsonb),
            coalesce(bool_or(f.level = 'crew'), false)
@@ -525,10 +530,11 @@ language sql stable security definer set search_path = '' as $$
       p_catalog, coalesce(private.catalog_r2_round_actor(p_catalog), team.owner_id)) as person
   ) as made
   cross join lateral (
-    select private.catalog_restitch_settings(catalog.team_id, made.person, p_catalog) as settings
+    -- offset 0: each is worked out once, not once for every place that reads it.
+    select private.catalog_restitch_settings(catalog.team_id, made.person, p_catalog) as settings offset 0
   ) as asked
   cross join lateral (
-    select asked.settings, private.restitch_pools_basis(catalog.team_id, made.person, asked.settings) as pools
+    select asked.settings, private.restitch_pools_basis(catalog.team_id, made.person, asked.settings) as pools offset 0
   ) as chosen
   where catalog.material_id = p_catalog;
 $$;
