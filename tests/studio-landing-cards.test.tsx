@@ -99,3 +99,22 @@ describe('the pictures of the landing cards', () => {
     expect(mocks.card).not.toHaveBeenCalled();
   });
 });
+
+describe('the beginning of a landing', () => {
+  it('is the earliest moment this browser knows, whatever was saved or opened later', async () => {
+    const opened = Date.parse('2026-12-24T00:00:00.000Z');
+    mocks.recent.mockResolvedValue([entry('a', opened - 5_000), entry('b', opened + 5_000)]);
+    const first = home();
+    await waitFor(() =>
+      expect(first.result.current.map(one => one.since)).toEqual([opened - 5_000, opened])
+    );
+    first.unmount();
+    mocks.recent.mockResolvedValue([entry('a', opened + 90_000)]);
+    const again = home();
+    await waitFor(() => expect(again.result.current).toHaveLength(1));
+    expect(again.result.current[0]).toMatchObject({
+      since: opened - 5_000,
+      savedAt: opened + 90_000
+    });
+  });
+});

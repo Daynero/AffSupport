@@ -8,7 +8,7 @@ import { ToastProvider } from '../apps/web/src/components/toast';
 import { groupKey, inOrder, monthTitle, timeGroup } from '../apps/web/src/studio/home-order';
 import type { MediaLibrary } from '../apps/web/src/studio/montage/types';
 import type { StudioProjectSummary } from '../apps/web/src/studio/project/types';
-import { StudioHome } from '../apps/web/src/studio/StudioHome';
+import { StudioHome, type PanelPress } from '../apps/web/src/studio/StudioHome';
 import type { StudioTool } from '../apps/web/src/studio/tools';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 
@@ -99,6 +99,8 @@ const project = (
   revision: 0
 });
 const tile = vi.fn((_key: string) => null);
+/** What the Studio's panel does with a press on it. */
+const panelPress: PanelPress = { current: null };
 const media = {
   facts: () => null,
   url: () => null,
@@ -147,7 +149,7 @@ function home(
       onDuplicate={nothing}
       onRemove={nothing}
       acts={{ copy: async () => '', remove: async () => {} } as never}
-      panelPress={{ current: null }}
+      panelPress={panelPress}
       onRetry={nothing}
     />
   );
@@ -282,6 +284,46 @@ describe('the view of the Studio’s home', () => {
     await show(/Everything/);
     // What was hidden was not taken.
     expect(selected()).not.toContain('other');
+  });
+
+  it('takes with a rectangle what is seen under it, in the order it is seen', async () => {
+    const now = Date.now();
+    home([
+      project('c', now - 1),
+      project('a', now - 2),
+      project('b', now - 3, { kind: 'reinsert' }),
+      project('d', now - 4)
+    ]);
+    await show(/Auto inserts/);
+    await order('Recent', 'Name');
+    const seen = [...document.querySelectorAll<HTMLElement>('.studio-project')];
+    seen.forEach((card, index) => {
+      card.getBoundingClientRect = () => new DOMRect(100 * index, 100, 90, 90);
+    });
+    const at = (clientX: number, clientY: number) => ({
+      button: 0,
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX,
+      clientY
+    });
+    const panel = document.body;
+    const press = (event: Event) => {
+      const { clientX, clientY } = event as MouseEvent;
+      panelPress.current!({
+        ...at(clientX, clientY),
+        target: panel,
+        currentTarget: panel
+      } as never);
+    };
+    panel.addEventListener('pointerdown', press, { once: true });
+    fireEvent.pointerDown(panel, at(5, 250));
+    fireEvent.pointerMove(window, at(150, 120));
+    fireEvent.pointerUp(window, at(150, 120));
+    expect(selected()).toEqual(['a', 'c']);
+    // The one of another kind, between them by time and by name, was not taken.
+    await show(/Everything/);
+    expect(selected()).not.toContain('b');
   });
 
   it('asks for a picture only when its card comes near', () => {
