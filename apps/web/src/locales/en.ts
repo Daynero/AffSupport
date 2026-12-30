@@ -2198,7 +2198,7 @@ export const en = {
   agentAccessKeyTitle: 'Connect your agent',
   agentAccessClient: 'Agent',
   agentAccessOther: 'Other',
-  agentAccessTerminal: 'Command for the terminal',
+  agentAccessTerminal: 'In the terminal',
   agentAccessHeader: 'Address and header',
   agentAccessCopy: 'Copy',
   agentAccessOnce: 'The key is shown only now.',

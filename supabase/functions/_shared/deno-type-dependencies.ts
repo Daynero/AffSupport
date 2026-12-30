@@ -61,3 +61,7 @@ import '../../../packages/shared/dist/landing-editor/ask.d.ts';
 // 097: the landing editor asks whether the caller has a bought space.
 import '../../../packages/shared/dist/team/tariffs.d.ts';
 import '../../../packages/shared/dist/team/recovery.d.ts';
+// The mcp function: a Launch from an agent's words.
+import '../../../packages/shared/dist/team/launches.d.ts';
+import '../../../packages/shared/dist/team/launches/creative-patch.d.ts';
+import '../../../packages/shared/dist/team/launches/persistence.d.ts';

@@ -668,6 +668,47 @@ describe('the key at the door', () => {
     expect(await count('public.team_launches')).toBe(before);
   });
 
+  it.each(['the answer of the copy', 'the end of the call'])(
+    'copies a file once when %s was lost on the way',
+    async lost => {
+      const id = await s.file('Once.mp4');
+      const copies = () => count('public.team_materials', `name = 'Once.mp4' and id <> '${id}'`);
+      const told = () =>
+        count(
+          'public.team_audit_events',
+          `action = 'agent.change_files' and target->>'via' = 'agent'`
+        );
+      const [copiesBefore, toldBefore] = [await copies(), await told()];
+      const wish = { action: 'copy', files: [id], to_folder: 'root', request_id: `copy, ${lost}` };
+      const rpc = s.service.rpc;
+      let dropped = 0;
+      s.service.rpc = async (name, args) => {
+        const end = name === 'service_agent_access_finish';
+        const copy = args.p_function === 'service_mutate_space_materials';
+        if (lost === 'the end of the call' ? !end : !copy) return rpc(name, args);
+        dropped += 1;
+        // The copy is made and only its answer is lost; the end never reaches the database.
+        if (copy) await rpc(name, args);
+        return { data: null, error: { message: 'upstream request timeout' } };
+      };
+      await s.ask(key, 'change_files', wish).finally(() => {
+        s.service.rpc = rpc;
+      });
+      expect(dropped).toBe(1);
+      expect(await copies()).toBe(copiesBefore + 1);
+
+      const again = await ok('change_files', wish);
+      expect(again).toMatchObject({ done: true, repeated: expect.any(String) });
+      expect(again.files).toEqual([expect.not.stringMatching(id)]);
+      expect(await copies()).toBe(copiesBefore + 1);
+      // The space's history has it, and once.
+      expect(await told()).toBe(toldBefore + 1);
+      expect(await refused('change_files', { ...wish, files: [s.video] })).toMatchObject({
+        error: 'REQUEST_ID_REUSED'
+      });
+    }
+  );
+
   it('slows an agent down', async () => {
     await s.t.root(
       `insert into private.agent_access_calls (access_id, user_id, tool, level, state)

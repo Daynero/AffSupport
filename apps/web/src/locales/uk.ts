@@ -2187,7 +2187,7 @@ export const uk: Record<keyof typeof en, string> = {
   agentAccessKeyTitle: 'Під’єднайте агента',
   agentAccessClient: 'Агент',
   agentAccessOther: 'Інший',
-  agentAccessTerminal: 'Команда для термінала',
+  agentAccessTerminal: 'У терміналі',
   agentAccessHeader: 'Адреса й заголовок',
   agentAccessCopy: 'Скопіювати',
   agentAccessOnce: 'Ключ видно лише зараз.',

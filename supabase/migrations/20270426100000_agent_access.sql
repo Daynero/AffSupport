@@ -275,19 +275,22 @@ begin
     request_hash := encode(sha256(convert_to(p_request, 'UTF8')), 'hex');
     select * into before from private.agent_access_calls c
      where c.access_id = k.id and c.tool = p_tool and c.request_sha256 = request_hash
-       and c.state in ('running', 'succeeded');
+       and (c.state in ('running', 'succeeded') or c.result_ref is not null)
+     order by c.result_ref is null, c.started_at desc limit 1;
     if before.id is not null then
       if before.args_sha256 is distinct from p_args_sha256 or before.team_id is distinct from p_team then
         return jsonb_build_object('ok', false, 'code', 'REQUEST_ID_REUSED');
       end if;
-      if before.state = 'succeeded' then
+      -- With a ref it is done, even if the answer or the end of the call was lost on the way.
+      if before.state = 'succeeded' or before.result_ref is not null then
         return jsonb_build_object('ok', true, 'replay', coalesce(before.result_ref, '{}'::jsonb));
       end if;
       if before.started_at > clock_timestamp() - interval '3 minutes' then
         return jsonb_build_object('ok', false, 'code', 'REQUEST_IN_PROGRESS', 'retryAfter', 15);
       end if;
-      -- It was cut off half way. The functions under a tool have request keys of their own, made
-      -- from the same request, so running it again finishes it and does not do it twice.
+      -- It was cut off half way, and running it again finishes it. The functions under a tool have
+      -- request keys of their own, made from the same request, or come to the same state twice; a
+      -- copy has neither, so service_agent_access_call writes down what it made.
       update private.agent_access_calls set state = 'failed', code = 'ABANDONED', finished_at = clock_timestamp()
        where id = before.id;
     end if;
@@ -392,6 +395,19 @@ begin
     execute 'select to_jsonb(f) from ' || source into answer using args;
   end if;
 
+  -- Copying twice makes two files, so what was made is written down with the copy itself, and the
+  -- space's history with it: whatever is lost after this, the same request is answered from here.
+  if f.name = 'service_mutate_space_materials' and args->'p_input'->>'action' = 'copy'
+     and answer->>'kind' = 'ok' then
+    update private.agent_access_calls
+       set result_ref = jsonb_build_object('files', (
+             select jsonb_agg(made->'id') from jsonb_array_elements(answer->'materials') as made))
+     where id = c.id returning audited into c.audited;
+    if not c.audited then
+      perform private.record_team_audit(c.team_id, c.user_id, 'agent.' || c.tool, '{}'::jsonb, 'succeeded');
+    end if;
+  end if;
+
   perform set_config('request.jwt.claim.sub', previous_sub, true);
   perform set_config('request.jwt.claims', previous_claims, true);
   perform set_config('soty.agent_access_call', '', true);
@@ -414,7 +430,7 @@ begin
   end if;
   update private.agent_access_calls
      set state = p_state, code = p_code, finished_at = clock_timestamp(),
-         result_ref = case when p_state = 'succeeded' then p_ref end
+         result_ref = case when p_state = 'succeeded' then coalesce(p_ref, result_ref) else result_ref end
    where id = p_call and access_id = k.id and state = 'running'
   returning * into c;
   if c.id is null then return false; end if;
