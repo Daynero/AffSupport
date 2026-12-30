@@ -838,6 +838,26 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
     expect(probed.value.durationSeconds - detected.endSeconds).toBeGreaterThan(2);
   }, 120_000);
 
+  it('finds an end screen whose keyframe falls between two milliseconds', async () => {
+    // Thirty frames a second and a keyframe every 250: three still seconds, a cut that starts a
+    // new group, and the next keyframe is at 11.333333, a third of a second into the held end.
+    const file = path.join(directory, 'keyframe-between-milliseconds.mp4');
+    const size = 's=180x320:r=30';
+    await ffmpeg([
+      ...['-f', 'lavfi', '-i', `color=c=navy:${size}:d=3`],
+      ...['-f', 'lavfi', '-i', `testsrc2=${size}:d=8`],
+      ...['-f', 'lavfi', '-i', `color=c=darkred:${size}:d=6`],
+      ...['-filter_complex', '[0:v][1:v][2:v]concat=n=3:v=1,format=yuv420p[v]', '-map', '[v]'],
+      ...['-c:v', 'libx264', '-g', '250', '-sc_threshold', '0'],
+      ...['-force_key_frames', '0,3,11.333333', file]
+    ]);
+    const profile = unwrap(await probeSource(file));
+    expect(profile.keyframeTimes.some(time => Math.abs(time - 11.333333) < 0.0001)).toBe(true);
+    const detected = await detectStitching(profile);
+    expect(detected.startSeconds).toBeCloseTo(3, 1);
+    expect(detected.endSeconds).toBeCloseTo(6, 1);
+  });
+
   it('takes the end card in front of the screen, not just the screen', async () => {
     const probed = { ok: true as const, value: unwrap(await probeSource(cardThenPhoto)) };
     const detected = await detectStitching(probed.value);
