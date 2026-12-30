@@ -3,6 +3,7 @@ import {
   Copy,
   Film,
   FolderOpen,
+  ListChecks,
   ListTodo,
   MoreHorizontal,
   Pencil,
@@ -18,12 +19,19 @@ import {
   useRef,
   useState,
   type ComponentType,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
   type ReactNode
 } from 'react';
-import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { ICON, ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { SelectionAct } from '../team/SelectionAct';
+import { useCardListSelection } from '../team/useCardListSelection';
+import { useCardMarqueeSelection } from '../team/useCardMarqueeSelection';
 import { useTeam } from '../team/TeamContext';
 import {
   Button,
+  Checkbox,
   ConfirmDialog,
   ContextMenu,
   DropdownMenu,
@@ -36,14 +44,17 @@ import {
   Progress,
   SearchField,
   SegmentedControl,
+  SelectionBar,
   Skeleton,
   type MenuEntry
 } from '../components/ui/index';
 import { formatMoment } from '../format';
-import { useI18n } from '../i18n';
+import { studioRemoveTitleKey, useI18n } from '../i18n';
+import { BeforeChange } from '../lib/before-change';
 import { askToUnlock, isLocked } from '../lib/feature-flags';
 import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
 import { internalLink, navigateTo, plainClick } from '../lib/navigation';
+import { useLongPress } from '../lib/use-long-press';
 import { buildTeamRoute } from '../team/routes';
 import { useStudioPercent } from './activity';
 import type { LandingCard } from './landings';
@@ -53,6 +64,7 @@ import { readyShelf, type ReadyEntry } from './project/store';
 import type { StudioProjectSummary } from './project/types';
 import type { StudioTool } from './tools';
 import { formatTimelineMs } from './time';
+import { useProjectBatch, type ProjectActs } from './useProjectBatch';
 
 /** The space's own viewer of a file. */
 export type VideoViewer = ComponentType<{
@@ -65,6 +77,9 @@ export type VideoViewer = ComponentType<{
 export const SEARCH_FROM = 9;
 export type Shelf = 'projects' | 'ready';
 const NO_LANDINGS: readonly LandingCard[] = [];
+const NOTHING: ReadonlySet<string> = new Set();
+/** A press anywhere on the Studio's panel: a rectangle starts in its margins too. */
+export type PanelPress = RefObject<((event: ReactPointerEvent<HTMLElement>) => void) | null>;
 
 /**
  * The Studio's home: the person's projects as a quiet grid of frames, newest first, the way a
@@ -105,6 +120,11 @@ interface HomeProps {
   /** «Створити завдання» on a project; absent for someone who may not edit (089). */
   onCreateTask?: (project: StudioProjectSummary) => void;
   onRemove: (project: StudioProjectSummary) => void;
+  /** The same acts for the selected ones: each rejects when it did not happen. */
+  acts: ProjectActs;
+  /** One task for all of them; true once it is made. Absent for someone who may not edit. */
+  onCreateTaskFor?: ((projects: readonly StudioProjectSummary[]) => Promise<boolean>) | undefined;
+  panelPress: PanelPress;
   onRetry: () => void;
 }
 
@@ -125,10 +145,13 @@ export function StudioHome({
   onDuplicate,
   onCreateTask,
   onRemove,
+  acts,
+  onCreateTaskFor,
+  panelPress,
   onRetry,
   landings
 }: HomeProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const percents = useStudioPercent(teamId);
   const [removing, setRemoving] = useState<StudioProjectSummary | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -147,9 +170,13 @@ export function StudioHome({
   }, [given, recent]);
   useLayoutEffect(() => {
     moveFromPlaces(grid.current);
-  }, [recent]);
+  });
   // The ones that were there when the home was opened do not arrive.
   const [known] = useState(() => new Set(given.map(one => one.id)));
+  const [first, setFirst] = useState<ReadonlySet<string> | null>(null);
+  if (projects && !first) setFirst(new Set(projects.map(project => project.id)));
+  // What stays travels to its new place when one is deleted or a copy comes.
+  const order = (projects ?? []).map(project => project.id).join();
 
   const everyReady = useMemo(() => readyShelf(projects ?? []), [projects]);
   const readyIds = useMemo(() => everyReady.map(video => video.id), [everyReady]);
@@ -178,6 +205,97 @@ export function StudioHome({
     () => filterBySearchQuery(recent, query, item => [item.name]).items,
     [recent, query]
   );
+  // Selecting many, the way launches are selected. A landing has nothing that is done to it here,
+  // so it is not selected. Only what is on screen counts: a search lets go of what it hides.
+  const root = useRef<HTMLDivElement>(null);
+  const [picked, setPicked] = useState(NOTHING);
+  const [asking, setAsking] = useState<readonly StudioProjectSummary[] | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [makingTask, setMakingTask] = useState(false);
+  const bulkAnchor = useRef<HTMLDivElement>(null);
+  const batch = useProjectBatch(acts);
+  const rows = useMemo(
+    () =>
+      current === 'projects'
+        ? [...shownProjects].sort((one, other) => other.updatedAt - one.updatedAt)
+        : [],
+    [current, shownProjects]
+  );
+  const ids = useMemo(() => rows.map(project => project.id), [rows]);
+  const chosen = rows.filter(project => picked.has(project.id));
+  const selected = new Set(chosen.map(project => project.id));
+  const selecting = chosen.length > 0;
+  const busy = batch.run !== null || makingTask;
+  const ask = () => !busy && chosen.length && setAsking(chosen);
+  const { select } = useCardListSelection({
+    ids,
+    selected,
+    setSelected: setPicked,
+    enabled: current === 'projects',
+    anchor: root,
+    onDelete: ask
+  });
+  const { onPointerDown } = useCardMarqueeSelection(
+    rows,
+    selected,
+    setPicked,
+    'data-project-id',
+    current === 'projects'
+  );
+  useEffect(() => {
+    panelPress.current = onPointerDown;
+    return () => {
+      panelPress.current = null;
+    };
+  }, [panelPress, onPointerDown]);
+
+  /**
+   * What was copied is selected next, as pasted launches are, and what failed stays selected. What
+   * was deleted leaves the selection with the list, so one made meanwhile is kept.
+   */
+  const run = async (kind: 'copy' | 'remove', projects: readonly StudioProjectSummary[]) => {
+    const result = await batch.start(kind, projects);
+    if (result && kind === 'copy')
+      setPicked(new Set(result.failed.length ? result.failed : result.copies));
+  };
+  const makeTask = async () => {
+    if (busy || !onCreateTaskFor) return;
+    setMakingTask(true);
+    const made = await onCreateTaskFor(chosen);
+    setMakingTask(false);
+    if (made) setPicked(NOTHING);
+  };
+  const taskItem: MenuEntry[] = onCreateTaskFor
+    ? [
+        {
+          id: 'create-task',
+          label: t('launchesCreateTask'),
+          icon: <ListTodo {...ICON} />,
+          disabled: busy,
+          onSelect: () => void makeTask()
+        }
+      ]
+    : [];
+  const bulkItems: MenuEntry[] = [
+    {
+      id: 'copy',
+      label: t('studioCopyMany'),
+      icon: <Copy {...ICON} />,
+      disabled: busy,
+      onSelect: () => void run('copy', chosen)
+    },
+    ...taskItem,
+    {
+      id: 'remove',
+      label: t('remove'),
+      icon: <Trash2 {...ICON} />,
+      disabled: busy,
+      onSelect: ask
+    }
+  ];
+  // The bar stays while the work goes on, though what is deleted leaves the selection.
+  const barCount = batch.run?.total ?? chosen.length;
+
   const shownCount =
     current === 'ready' ? shownReady.length : shownProjects.length + shownLandings.length;
   const total = current === 'ready' ? ready.length : (projects?.length ?? 0) + recent.length;
@@ -254,45 +372,114 @@ export function StudioHome({
     tools.find(tool => tool.id === project.tool) ?? tools[0];
 
   return (
-    <div className="studio-home">
-      <div className="team-panel-heading studio-home-heading">
-        <div className="studio-home-lead">
-          <h2>{t('studioTitle')}</h2>
-          {ready.length > 0 && (
-            <SegmentedControl
-              size="sm"
-              label={t('studioTitle')}
-              value={current}
-              options={[
-                // With landings beside them it is not a shelf of montages alone.
-                {
-                  value: 'projects',
-                  label: t(recent.length ? 'studioShelfWork' : 'studioShelfProjects')
-                },
-                { value: 'ready', label: t('studioShelfReady') }
-              ]}
-              onChange={next => {
-                setQuery('');
-                onShelf(next);
-              }}
-            />
-          )}
+    <div className="studio-home" ref={root}>
+      <BeforeChange of={order} run={() => rememberPlaces(grid.current, '.studio-project')} />
+      <div className={`team-board-controls${barCount > 0 ? ' is-selecting' : ''}`}>
+        <div className="team-panel-heading studio-home-heading" inert={barCount > 0}>
+          <div className="studio-home-lead">
+            <h2>{t('studioTitle')}</h2>
+            {ready.length > 0 && (
+              <SegmentedControl
+                size="sm"
+                label={t('studioTitle')}
+                value={current}
+                options={[
+                  // With landings beside them it is not a shelf of montages alone.
+                  {
+                    value: 'projects',
+                    label: t(recent.length ? 'studioShelfWork' : 'studioShelfProjects')
+                  },
+                  { value: 'ready', label: t('studioShelfReady') }
+                ]}
+                onChange={next => {
+                  setQuery('');
+                  setPicked(NOTHING);
+                  onShelf(next);
+                }}
+              />
+            )}
+          </div>
+          {/* A new one needs nothing of the list, so it is there while the list is on its way. */}
+          <div className="studio-home-tools">
+            {/* A search that is on stays, however few cards are left to look through. */}
+            {(total >= SEARCH_FROM || query !== '') && (
+              <SearchField
+                size="sm"
+                className="studio-home-search"
+                value={query}
+                onChange={setQuery}
+                placeholder={t('studioFind')}
+                aria-label={t('studioFind')}
+                clearLabel={t('teamSearchClear')}
+              />
+            )}
+            {newButton}
+          </div>
         </div>
-        {/* A new one needs nothing of the list, so it is there while the list is on its way. */}
-        <div className="studio-home-tools">
-          {total >= SEARCH_FROM && (
-            <SearchField
-              size="sm"
-              className="studio-home-search"
-              value={query}
-              onChange={setQuery}
-              placeholder={t('studioFind')}
-              aria-label={t('studioFind')}
-              clearLabel={t('teamSearchClear')}
-            />
-          )}
-          {newButton}
-        </div>
+        <SelectionBar
+          className="team-board-selection-bar"
+          count={barCount}
+          label={
+            batch.run
+              ? t(batch.run.kind === 'copy' ? 'studioCopying' : 'studioRemoving', {
+                  done: batch.run.done,
+                  total: batch.run.total
+                })
+              : t('teamTaskSelectedCount', { count: chosen.length })
+          }
+          clearLabel={t('teamTaskClearSelection', { count: barCount })}
+          onClear={() => setPicked(NOTHING)}
+          actions={
+            <div ref={bulkAnchor} className="team-task-bulk">
+              <SelectionAct
+                label={t('studioCopyMany')}
+                icon={Copy}
+                color="neutral"
+                disabled={busy}
+                onClick={() => void run('copy', chosen)}
+              />
+              <SelectionAct
+                label={t('remove')}
+                icon={Trash2}
+                color="error"
+                disabled={busy}
+                onClick={ask}
+              />
+              {(taskItem.length > 0 || chosen.length < rows.length) && (
+                <IconButton
+                  size="sm"
+                  label={t('teamTaskBulkActions')}
+                  title=""
+                  aria-haspopup="menu"
+                  aria-expanded={bulkOpen}
+                  disabled={busy}
+                  onClick={() => setBulkOpen(open => !open)}
+                >
+                  <MoreHorizontal {...ICON} />
+                </IconButton>
+              )}
+              <DropdownMenu
+                open={bulkOpen}
+                onClose={() => setBulkOpen(false)}
+                anchor={bulkAnchor}
+                label={t('teamTaskBulkActions')}
+                items={[
+                  ...(chosen.length < rows.length
+                    ? [
+                        {
+                          id: 'select-all',
+                          label: t('studioSelectAll'),
+                          icon: <ListChecks {...ICON} />,
+                          onSelect: () => setPicked(new Set(ids))
+                        }
+                      ]
+                    : []),
+                  ...taskItem
+                ]}
+              />
+            </div>
+          }
+        />
       </div>
       {!projects ? (
         <Skeleton
@@ -317,7 +504,7 @@ export function StudioHome({
           ))}
         </ul>
       ) : (
-        <ul ref={grid} className="studio-projects">
+        <ul ref={grid} className="studio-projects" data-selecting={selecting || undefined}>
           {[
             ...shownProjects.map(project => ({
               at: project.updatedAt,
@@ -334,6 +521,14 @@ export function StudioHome({
                   onDuplicate={() => onDuplicate(project)}
                   onCreateTask={onCreateTask && (() => onCreateTask(project))}
                   onRemove={() => setRemoving(project)}
+                  arrived={!(first?.has(project.id) ?? true)}
+                  selection={{
+                    id: project.id,
+                    selected: selected.has(project.id),
+                    selecting,
+                    onSelect: (checked, shift) => select(project.id, checked, shift)
+                  }}
+                  bulkItems={chosen.length > 1 && selected.has(project.id) ? bulkItems : undefined}
                 />
               )
             })),
@@ -372,8 +567,32 @@ export function StudioHome({
           setRemoving(null);
         }}
       />
+      <ConfirmDialog
+        open={asking !== null}
+        title={
+          asking?.length === 1
+            ? t('studioDeleteTitle', { name: asking[0]?.name ?? '' })
+            : t(studioRemoveTitleKey(language, asking?.length ?? 0), { count: asking?.length ?? 0 })
+        }
+        body={t('studioDeleteBody')}
+        confirmLabel={t('remove')}
+        cancelLabel={t('cancel')}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          if (asking) void run('remove', asking);
+          setAsking(null);
+        }}
+      />
     </div>
   );
+}
+
+interface CardSelection {
+  id: string;
+  selected: boolean;
+  /** Something is selected on the shelf. */
+  selecting: boolean;
+  onSelect: (checked: boolean, shift: boolean) => void;
 }
 
 /** What the two kinds of card have in common: the frame, the name, the date, the menu. */
@@ -385,6 +604,10 @@ function Card({
   meta,
   menuLabel,
   items,
+  bulkItems,
+  bulkLabel,
+  selection,
+  selectLabel,
   kind,
   arrived
 }: {
@@ -400,18 +623,51 @@ function Card({
   meta: ReactNode;
   menuLabel?: string;
   items?: MenuEntry[];
+  /** The right button on one of several selected cards acts on all of them. */
+  bulkItems?: MenuEntry[] | undefined;
+  bulkLabel?: string;
+  /** Absent where nothing is done to several at once. */
+  selection?: CardSelection;
+  selectLabel?: string;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const anchor = useRef<HTMLDivElement>(null);
+  const { byTouch, endsHold, onTouchMenu, ...hold } = useLongPress(
+    () => selection?.onSelect(true, false),
+    Boolean(selection)
+  );
+  // Over the link that is the card: ⌘/Ctrl and Shift select as they do on a launch, and so does a
+  // tap once a long press has begun a selection.
+  const selectInstead = (event: ReactMouseEvent) => {
+    const onName =
+      event.target instanceof Element && event.target.closest('.studio-project-link') !== null;
+    if (!selection || !onName) return;
+    const held = endsHold();
+    const modified = event.metaKey || event.ctrlKey || event.shiftKey;
+    if (!held && !modified && !(byTouch() && selection.selecting)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!held) selection.onSelect(!selection.selected, event.shiftKey);
+  };
   return (
     <li
       className="studio-project"
       data-kind={kind}
       data-arrived={arrived || undefined}
+      data-project-id={selection?.id}
+      data-selected={selection?.selected || undefined}
+      {...hold}
+      onMouseDown={event => {
+        // Shift extends the selection of cards, not of the text between them.
+        if (selection && event.shiftKey && !(event.target instanceof HTMLInputElement))
+          event.preventDefault();
+      }}
+      onClickCapture={selectInstead}
       onContextMenu={event => {
         // The field a name is typed in has the browser's own menu, with «Paste».
         if (!items || event.target instanceof HTMLInputElement) return;
+        if (selection && byTouch()) return onTouchMenu(event);
         event.preventDefault();
         setMenuAt({ x: event.clientX, y: event.clientY });
       }}
@@ -420,6 +676,14 @@ function Card({
         {picture ? <img src={picture} alt="" draggable={false} /> : fallback}
         {length !== null && <span className="montage-tile-length">{formatTimelineMs(length)}</span>}
       </div>
+      {selection && (
+        <Checkbox
+          className="studio-project-select team-task-card-select"
+          checked={selection.selected}
+          aria-label={selectLabel}
+          onChange={(checked, { shiftKey }) => selection.onSelect(checked, shiftKey)}
+        />
+      )}
       <div className="studio-project-caption">
         {main}
         <span className="studio-project-meta">{meta}</span>
@@ -447,8 +711,8 @@ function Card({
           <ContextMenu
             at={menuAt}
             onClose={() => setMenuAt(null)}
-            label={menuLabel}
-            items={items}
+            label={(bulkItems && bulkLabel) || menuLabel}
+            items={bulkItems ?? items}
           />
         </div>
       )}
@@ -550,8 +814,14 @@ function ProjectCard({
   onRename,
   onDuplicate,
   onCreateTask,
-  onRemove
+  onRemove,
+  arrived,
+  selection,
+  bulkItems
 }: {
+  arrived: boolean;
+  selection: CardSelection;
+  bulkItems: MenuEntry[] | undefined;
   project: StudioProjectSummary;
   tool: StudioTool | undefined;
   media: MediaLibrary;
@@ -572,6 +842,11 @@ function ProjectCard({
 
   return (
     <Card
+      arrived={arrived}
+      selection={selection}
+      selectLabel={t('teamTaskSelectCard', { name: project.name })}
+      bulkItems={bulkItems}
+      bulkLabel={t('teamTaskBulkActions')}
       picture={picture}
       fallback={<Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
       length={project.durationMs}

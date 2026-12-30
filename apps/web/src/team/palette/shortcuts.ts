@@ -108,7 +108,7 @@ export const WORKSPACE_SHORTCUTS: readonly Shortcut[] = [
   { id: 'last', keys: 'end', labelKey: 'shortcutLast', scope: 'explorer' },
   { id: 'toggleClick', keys: 'mod+click', labelKey: 'shortcutToggleClick', scope: 'explorer' },
   { id: 'rangeClick', keys: 'shift+click', labelKey: 'shortcutRangeClick', scope: 'explorer' },
-  // team/tasks/useTaskListSelection.ts
+  // team/useCardListSelection.ts
   { id: 'task-select-all', keys: 'mod+a', labelKey: 'shortcutSelectAll', scope: 'task' },
   { id: 'task-clear', keys: 'escape', labelKey: 'shortcutClearSelection', scope: 'task' },
   { id: 'task-delete', keys: 'delete', labelKey: 'shortcutDeleteSelected', scope: 'task' },
@@ -119,6 +119,8 @@ export const WORKSPACE_SHORTCUTS: readonly Shortcut[] = [
   { id: 'launch-clear', keys: 'escape', labelKey: 'shortcutClearSelection', scope: 'launch' },
   { id: 'launch-delete', keys: 'delete', labelKey: 'shortcutDeleteSelected', scope: 'launch' },
   { id: 'generate', keys: 'mod+enter', labelKey: 'shortcutGenerateLaunch', scope: 'launch' },
+  // team/useCardListSelection.ts on the Studio's home
+  { id: 'studio-select-all', keys: 'mod+a', labelKey: 'shortcutSelectAll', scope: 'studio' },
   // studio/timeline/keys.ts — the montage editor's timeline
   { id: 'studio-play', keys: 'space', labelKey: 'shortcutStudioPlay', scope: 'studio' },
   { id: 'studio-step', keys: 'leftright', labelKey: 'shortcutStudioStep', scope: 'studio' },

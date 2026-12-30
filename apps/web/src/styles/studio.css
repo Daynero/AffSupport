@@ -10,6 +10,8 @@
 }
 
 .studio-home-heading {
+  /* It shares a grid cell with the selection bar, and is never wider than the panel. */
+  min-width: 0;
   align-items: center;
   justify-content: space-between;
 }
@@ -69,6 +71,41 @@
 
 .studio-project:focus-within {
   border-color: var(--color-accent);
+}
+
+/* One of the selected: the ring lies on the card's own edge, so nothing moves. */
+.studio-project[data-selected] {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
+/* The tick waits for the pointer, or for a selection that has begun. */
+.studio-project-select {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 1;
+  opacity: 0;
+  transition: opacity var(--dur-control) var(--ease-standard);
+}
+
+.studio-project:hover .studio-project-select,
+.studio-project:focus-within .studio-project-select,
+.studio-projects[data-selecting] .studio-project-select {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .studio-project-select {
+    opacity: 1;
+  }
+
+  /* A finger resting on a card selects it: the browser's own preview of a link stays away. */
+  .studio-project[data-project-id] {
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
 }
 
 .studio-project-frame {

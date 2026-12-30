@@ -37,7 +37,7 @@ import { buildTeamRoute, parseTeamRoute } from '../routes';
 import { ListBesidePanel } from '../workspace/ListBesidePanel';
 import { useTaskActions, type TaskActionHandlers } from './useTaskActions';
 import { useTaskClipboard, type TaskCopyClient } from './useTaskClipboard';
-import { useTaskListSelection } from './useTaskListSelection';
+import { useCardListSelection } from '../useCardListSelection';
 import { useCardMarqueeSelection } from '../useCardMarqueeSelection';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -707,7 +707,7 @@ export function TaskSpace({
     handlers: bulk
   });
   const taskIds = useMemo(() => tasks.tasks.map(task => task.id), [tasks.tasks]);
-  const listSelection = useTaskListSelection({
+  const listSelection = useCardListSelection({
     ids: taskIds,
     selected: selectedIds,
     setSelected: setSelectedIds,

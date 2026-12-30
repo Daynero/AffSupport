@@ -4,28 +4,28 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LaunchSummary } from '@video-compressor/shared';
 import { TeamApiError } from '../apps/web/src/api/team.js';
+import { useLaunchListSelection } from '../apps/web/src/team/launches/useLaunchListSelection.js';
 import {
-  useLaunchListSelection,
-  launchSelectionRange,
-  launchShortcutBlocked
-} from '../apps/web/src/team/launches/useLaunchListSelection.js';
+  cardSelectionRange,
+  cardShortcutBlocked
+} from '../apps/web/src/team/useCardListSelection.js';
 afterEach(() => {
   cleanup();
   document.body.innerHTML = '';
 });
 it('selects a stable visible range in either direction and handles a removed anchor', () => {
-  expect(launchSelectionRange(['a', 'b', 'c', 'd'], 'c', 'a')).toEqual(['a', 'b', 'c']);
-  expect(launchSelectionRange(['a', 'b'], 'gone', 'b')).toEqual(['b']);
+  expect(cardSelectionRange(['a', 'b', 'c', 'd'], 'c', 'a')).toEqual(['a', 'b', 'c']);
+  expect(cardSelectionRange(['a', 'b'], 'gone', 'b')).toEqual(['b']);
 });
 it('leaves input editing and modal/menu shortcuts to their owners', () => {
   const input = document.createElement('input');
   document.body.append(input);
-  expect(launchShortcutBlocked(input)).toBe(true);
-  expect(launchShortcutBlocked(document.body)).toBe(false);
+  expect(cardShortcutBlocked(input)).toBe(true);
+  expect(cardShortcutBlocked(document.body)).toBe(false);
   const dialog = document.createElement('div');
   dialog.setAttribute('role', 'dialog');
   document.body.append(dialog);
-  expect(launchShortcutBlocked(document.body)).toBe(true);
+  expect(cardShortcutBlocked(document.body)).toBe(true);
 });
 
 const seams = vi.hoisted(() => ({
