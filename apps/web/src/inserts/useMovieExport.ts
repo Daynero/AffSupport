@@ -112,6 +112,16 @@ const agentHas = async (url: string) => {
 const madeAs = ({ id, target, result }: MovieRecord): string | null =>
   result.state !== 'done' ? null : target === 'local' ? id : (result.materialId ?? null);
 
+/** A short print of a value (FNV-1a, twice): it tells an edited montage, and guards nothing. */
+function printOf(value: unknown): string {
+  let [left, right] = [0x811c9dc5, 0x1000193];
+  for (const char of JSON.stringify(value)) {
+    left = Math.imul(left ^ char.codePointAt(0)!, 0x01000193);
+    right = Math.imul(right ^ left ^ char.codePointAt(0)!, 0x01000193);
+  }
+  return [left, right].map(half => (half >>> 0).toString(36)).join('.');
+}
+
 /** How long the space is asked how a run ended that the app says failed. */
 const FOUND_OUT_STEPS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
 
@@ -226,8 +236,6 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   const drawing = useRef<string | null>(null);
   /** What a running export will leave in the journal, by job: written when it ends well. */
   const uses = useRef(new Map<string, ReturnType<typeof exportUses>>());
-  /** What each run in the space was made from, to know a montage edited since. */
-  const rendered = useRef(new Map<string, string>());
 
   const stitchFailure = useCallback((error: unknown) => {
     const now = live.current;
@@ -447,7 +455,11 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
    * answer was lost must not put its file beside the new one later. True when a run had put it
    * there after all: that is the result, and nothing is made again.
    */
-  const settleEarlier = async (item: WaitingRender, signal: AbortSignal): Promise<boolean> => {
+  const settleEarlier = async (
+    item: WaitingRender,
+    made: string,
+    signal: AbortSignal
+  ): Promise<boolean> => {
     const now = live.current;
     const earlier = now.ledger.results.filter(
       ({ index, target, source, result }) =>
@@ -475,9 +487,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         materialId: operation.resultMaterialId
       } as const;
       if (now.projectId) forgetKeptMovies(now.projectId, run.index);
-      const made = rendered.current.get(run.id);
       // Edited since: that file is the earlier montage, and the new one is still to be made.
-      if (made !== undefined && made !== JSON.stringify(item.doc)) {
+      if (run.made !== made) {
         record(run, outcome, false);
         continue;
       }
@@ -598,7 +609,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           ? await overPause(() => teamApi.spaceRoot(now.teamId), { signal: controller.signal })
           : destination.id;
       if (!destinationId) throw new Error('INSERTS_DESTINATION_MISSING');
-      if (await settleEarlier(item, controller.signal)) return;
+      const made = printOf([voice.id, item.doc]);
+      if (await settleEarlier(item, made, controller.signal)) return;
       const started = await startSpaceRender({
         teamId: now.teamId,
         videoId: voice.id,
@@ -609,9 +621,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         idempotencyKey: attempt.id,
         toolContract: now.toolContract
       });
-      const active: MovieJob = { ...attempt, id: started.operationId };
+      const active: MovieJob = { ...attempt, id: started.operationId, made };
       uses.current.set(active.id, used);
-      rendered.current.set(active.id, JSON.stringify(item.doc));
       handedOver = true;
       accepted(active);
       // The reply comes when the job ends, or is lost: the observer tells the end either way.

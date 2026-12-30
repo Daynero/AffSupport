@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => {
     startProcess: vi.fn(),
     agentProcess: vi.fn(),
     operation: vi.fn(),
+    cancelOperation: vi.fn(),
     local: vi.fn(),
     asked: vi.fn(),
     captions: vi.fn(),
@@ -100,6 +101,7 @@ vi.mock('../apps/web/src/api/team', () => ({
     spaceRoot: (...args: unknown[]) => mocks.spaceRoot(...args),
     startProcess: (...args: unknown[]) => mocks.startProcess(...args),
     getOperation: (...args: unknown[]) => mocks.operation(...args),
+    cancelOperation: (...args: unknown[]) => mocks.cancelOperation(...args),
     listFolderPage: vi.fn(),
     getMaterialNote: vi.fn()
   }
@@ -1288,6 +1290,95 @@ describe('useMovieExport', () => {
     await act(async () => mocks.finishers.at(-1)?.({ state: 'done', name: '', materialId: 'm0' }));
     await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(1), { timeout: 3000 });
     expect(result.current.ledger.results.map(entry => entry.id)).toContain('old-op');
+  });
+
+  describe('after an upload that failed', () => {
+    const ended = (state: string, resultMaterialId: string | null = null) => ({
+      state,
+      resultMaterialId
+    });
+    const states = (view: ReturnType<typeof harness>) =>
+      view.result.current.ledger.results.map(({ id, result }) => [id, result.state]);
+    const forgotten = () =>
+      mocks.local.mock.calls.filter(([url]) => url === '/api/inserts/kept/forget');
+    const press = async (view: ReturnType<typeof harness>, runs: number) => {
+      act(() => view.result.current.exporting.start([0]));
+      await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(runs), {
+        timeout: 3000
+      });
+    };
+    beforeEach(() => {
+      mocks.agentProcess.mockReset().mockResolvedValue({ state: 'failed' });
+      mocks.operation.mockReset().mockResolvedValue(ended('failed'));
+      mocks.cancelOperation.mockReset().mockResolvedValue(ended('failed'));
+      mocks.local.mockReset().mockResolvedValue({});
+    });
+    /** One export whose upload failed, and what the space says of it from then on. */
+    const failedOnce = async () => {
+      const view = harness(null, [], { projectId: 'project-1' });
+      await press(view, 1);
+      await waitFor(() => expect(states(view)).toEqual([['op-1', 'failed']]), { timeout: 3000 });
+      return view;
+    };
+
+    it('takes the video that is in the space for the result, though the app says it failed', async () => {
+      mocks.operation.mockResolvedValue(ended('succeeded', 'm1'));
+      const view = harness(null, [], { projectId: 'project-1' });
+      await press(view, 1);
+      await waitFor(() => expect(states(view)).toEqual([['op-1', 'done']]), { timeout: 3000 });
+      expect(forgotten().map(([, body]) => body)).toEqual([{ id: 'project-1', variation: 0 }]);
+    });
+
+    it('closes the failed run in the space before it goes again, and only then', async () => {
+      const view = await failedOnce();
+      const order: string[] = [];
+      mocks.cancelOperation.mockImplementation(async (_team: string, id: string) => {
+        order.push(`close ${id}`);
+        return ended('canceled');
+      });
+      mocks.agentProcess.mockImplementation(async () => {
+        order.push('go');
+        return { state: 'succeeded', materialId: 'm2' };
+      });
+      await press(view, 2);
+      expect(order).toEqual(['close op-1', 'go']);
+      await waitFor(() => expect(states(view)).toContainEqual(['op-2', 'done']), { timeout: 3000 });
+    });
+
+    it('makes no second copy when the first one arrived after all', async () => {
+      const view = await failedOnce();
+      mocks.cancelOperation.mockResolvedValue(ended('succeeded', 'm1'));
+      act(() => view.result.current.exporting.start([0]));
+      await waitFor(() => expect(states(view)).toEqual([['op-1', 'done']]), { timeout: 3000 });
+      expect(mocks.startProcess).toHaveBeenCalledTimes(1);
+      expect(mocks.agentProcess).toHaveBeenCalledTimes(1);
+      expect(view.result.current.exporting.running).toBeNull();
+    });
+
+    it('still makes a montage edited since, after the page was opened anew too', async () => {
+      const first = await failedOnce();
+      const { results } = first.result.current.ledger;
+      first.unmount();
+      mocks.cancelOperation.mockResolvedValue(ended('succeeded', 'm1'));
+      const edited = twoDocs();
+      edited[0]!.placements.push(placement(5));
+      const view = harness(null, results, { projectId: 'project-1' }, edited);
+      await press(view, 2);
+      expect(states(view)).toContainEqual(['op-1', 'done']);
+
+      // Not edited: what arrived is the result.
+      const same = harness(null, results, { projectId: 'project-1' });
+      act(() => same.result.current.exporting.start([0]));
+      await waitFor(() => expect(states(same)).toEqual([['op-1', 'done']]), { timeout: 3000 });
+      expect(mocks.agentProcess).toHaveBeenCalledTimes(2);
+    });
+
+    it('goes on when the space knows no such run', async () => {
+      const view = await failedOnce();
+      const { TeamApiError } = await import('../apps/web/src/api/team');
+      mocks.cancelOperation.mockRejectedValue(new TeamApiError('NOT_FOUND', false));
+      await press(view, 2);
+    });
   });
 
   describe('with stitching', () => {

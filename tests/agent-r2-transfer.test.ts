@@ -313,6 +313,51 @@ describe('a finished video outlives a restart of the storage functions', () => {
     ).rejects.toThrow('STORAGE_UNAVAILABLE');
     expect(edge.asked.get('start')).toHaveLength(7);
   });
+
+  /** A cloud whose third part is answered by `answer` for the first `times` tries. */
+  function partAnswered(answer: () => Response, times: number) {
+    const cloud = fakeCloud();
+    let tries = 0;
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const third = new URL(String(input)).searchParams.get('partNumber') === '3';
+      if (init?.method === 'PUT' && third && (tries += 1) <= times) return answer();
+      return cloud.fetchImpl(input, init);
+    }) as typeof fetch;
+    const waits: boolean[] = [];
+    const upload = (journal: string) =>
+      new SpaceR2Transfer({
+        fetchImpl,
+        temporaryRoot: root,
+        journalRoot: path.join(root, journal),
+        retryDelayMs: 0
+      }).uploadResult(
+        uploadRequest({ onWaiting: (waiting: boolean) => waits.push(waiting) }),
+        new AbortController().signal
+      );
+    return { cloud, upload, waits, tries: () => tries };
+  }
+
+  it('sends a part again through a pause of the storage, and says that it waits', async () => {
+    const part = partAnswered(() => new Response(null, { status: 503 }), 5);
+    await expect(part.upload('journal-part-away')).resolves.toMatchObject({ state: 'succeeded' });
+    expect(part.tries()).toBe(6);
+    expect(part.cloud.state.finalizes).toHaveLength(1);
+    // Told once that it waits and once that it goes on, not at every try.
+    expect(part.waits).toEqual([true, false]);
+  });
+
+  it('does not send a refused part again, and does not call it waiting', async () => {
+    const part = partAnswered(() => new Response(null, { status: 404 }), 99);
+    await expect(part.upload('journal-part-refused')).rejects.toThrow('STORAGE_UNAVAILABLE');
+    expect(part.tries()).toBe(1);
+    expect(part.waits).toEqual([]);
+  });
+
+  it('says nothing of waiting when the storage answers', async () => {
+    const part = partAnswered(gatewayDown, 0);
+    await part.upload('journal-part-calm');
+    expect(part.waits).toEqual([]);
+  });
 });
 
 describe('agent R2 output upload (057 T033)', () => {
@@ -422,7 +467,7 @@ describe('agent R2 output upload (057 T033)', () => {
     await expect(first.uploadResult(uploadRequest(), new AbortController().signal)).rejects.toThrow(
       'STORAGE_UNAVAILABLE'
     );
-    expect(broken.state.puts.get(3)).toBe(4);
+    expect(broken.state.puts.get(3)).toBe(7);
     expect(broken.state.finalizes).toHaveLength(0);
 
     const healed = fakeCloud();

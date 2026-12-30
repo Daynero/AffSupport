@@ -47,6 +47,9 @@ vi.mock('../apps/web/src/team/TeamContext', () => ({
   })
 }));
 
+const forgetKeptMovies = vi.hoisted(() => vi.fn());
+vi.mock('../apps/web/src/inserts/kept', () => ({ forgetKeptMovies }));
+
 const mounts: string[] = [];
 
 function Fake({ projectId, shown, teamId }: StudioToolProps) {
@@ -206,12 +209,15 @@ describe('the studio home', () => {
     expect(await screen.findByText('Delete the project “Idle cut”?')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await store.list()).toHaveLength(1);
+    expect(forgetKeptMovies).not.toHaveBeenCalled();
     await user.click(
       await screen.findByRole('button', { name: 'Actions with the project “Idle cut”' })
     );
     await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
     await user.click(await screen.findByRole('button', { name: 'Remove' }));
     await waitFor(async () => expect(await store.list()).toHaveLength(0));
+    // With the finished videos this computer keeps of it.
+    await waitFor(() => expect(forgetKeptMovies.mock.calls).toEqual([['idle']]));
     expect(await screen.findByText('Your projects will be here')).toBeTruthy();
   });
 });
