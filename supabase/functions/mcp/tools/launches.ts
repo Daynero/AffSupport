@@ -2,7 +2,7 @@
 // @deno-types="../../../../packages/shared/dist/team/assistant-apply.d.ts"
 import { assistantBlockedFields } from '../../../../packages/shared/dist/team/assistant-apply.js';
 // @deno-types="../../../../packages/shared/dist/team/launches.d.ts"
-import type { LaunchDraft } from '../../../../packages/shared/dist/team/launches.js';
+import { launchBudgets, type LaunchDraft } from '../../../../packages/shared/dist/team/launches.js';
 import { acceptLaunchBatch } from '../../drive-ops/launch-batch.ts';
 import { launchNameTemplateReader } from '../../drive-ops/launch-name-templates.ts';
 import { ToolError } from '../access.ts';
@@ -45,9 +45,32 @@ const VERSION: InputSchema = {
 };
 const LAUNCH = id('Launch id.');
 
+/** Nothing chosen yet: the person has to give it, nothing they gave is wrong. */
+const unset = (draft: Row, path: string): boolean => {
+  const value = path
+    .split('.')
+    .reduce<unknown>((inside, key) => (isRow(inside) ? inside[key] : undefined), draft);
+  return value === undefined || value === null || value === '';
+};
+
 /** What stands between a draft and its generation, in the words of the arguments. */
 const missingOf = (draft: LaunchDraft) =>
-  assistantBlockedFields(draft).map(({ field, code }) => ({ field: fieldName(field), code }));
+  assistantBlockedFields(draft).map(({ field, code }) => ({
+    field: fieldName(field),
+    code: unset(draft as Row, field) ? 'NOT_SET' : code
+  }));
+
+/** The sum of every campaign: a budget is given for one, and the person pays for all of them. */
+function moneyOf(draft: Row): Row {
+  const { campaignCount, maxBudget, budgets, minBudget, budgetMode } = draft as LaunchDraft;
+  if (campaignCount === undefined || maxBudget === undefined) return {};
+  try {
+    const sums = launchBudgets(campaignCount, maxBudget, budgets, minBudget, budgetMode);
+    return { campaign_budgets: sums, budget_total: sums.reduce((all, sum) => all + sum, 0) };
+  } catch {
+    return {};
+  }
+}
 
 const generationOf = (value: unknown): Row =>
   isRow(value)
@@ -187,6 +210,7 @@ async function readableDraft(context: ToolContext, draft: Row): Promise<Row> {
       gender: 'gender',
       advantage_plus: 'advantagePlus'
     }),
+    ...moneyOf(draft),
     ...pick(catalog, {
       products: 'productCount',
       restitch: 'restitchEnabled',
@@ -361,7 +385,7 @@ const createLaunch: Tool = {
   name: 'create_launch',
   title: 'New Launch',
   description:
-    'Makes a Launch from the saved defaults of the person and the values you give. Nothing is generated: the answer says what is still missing, then call generate_launches.',
+    'Makes a Launch from the saved defaults of the person and the values you give. Nothing is generated: the answer shows every setting, those the defaults filled in as well, the sum of all budgets, and what is still missing. Tell the person the number of campaigns and budget_total. Then call generate_launches.',
   level: 'write',
   spaced: true,
   properties: { ...LAUNCH_PROPERTIES, assignee: ASSIGNEE },
@@ -379,6 +403,7 @@ const createLaunch: Tool = {
         done: true,
         launch: saved.id,
         version: saved.version,
+        settings: await readableDraft(context, draft as Row),
         ...(missing.length ? { missing_before_generation: missing } : { ready_to_generate: true })
       },
       ref: { launch: saved.id }
@@ -429,6 +454,7 @@ const updateLaunch: Tool = {
         done: true,
         launch,
         version,
+        ...(settings ? { settings: await readableDraft(context, draft as Row) } : {}),
         ...(missing.length ? { missing_before_generation: missing } : {})
       },
       ref: { launch }

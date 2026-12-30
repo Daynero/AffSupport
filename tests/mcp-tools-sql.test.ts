@@ -236,6 +236,24 @@ describe('launches', () => {
     expect(await count('public.team_launch_generations')).toBe(before);
   });
 
+  it('tells an empty field from a wrong one, and shows what the defaults filled in', async () => {
+    const made = await ok('create_launch', {
+      offer: 'Glory Casino',
+      campaigns: 3,
+      max_budget: 50,
+      budget_mode: 'single'
+    });
+    const missing = list(made.missing_before_generation);
+    expect(missing).toContainEqual({ field: 'buyer', code: 'NOT_SET' });
+    expect(missing).toContainEqual({ field: 'ad_account', code: 'NOT_SET' });
+    expect(missing).toContainEqual({ field: 'url', code: 'NOT_SET' });
+    expect(made.settings).toMatchObject({ campaigns: 3, max_budget: 50, budget_total: 150 });
+    const changed = await ok('update_launch', { launch: made.launch, campaigns: 2 });
+    expect(changed.settings).toMatchObject({ campaigns: 2, budget_total: 100 });
+    const read = await ok('get_launch', { launch: made.launch });
+    expect(read.settings).toEqual(changed.settings);
+  });
+
   it('names a wrong value by the word the agent used', async () => {
     const answer = await refused('create_launch', {
       offer: 'Glory Casino',
