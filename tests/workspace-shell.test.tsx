@@ -241,6 +241,12 @@ describe('content-first workspace shell', () => {
           { timeout: 4_000 }
         )
       ).toBeTruthy();
+      // Nor a tab of the closed section, even while its address is open.
+      const tabs = [...document.querySelectorAll('.team-space-tabs .ui-tab')].map(
+        tab => tab.textContent
+      );
+      expect(tabs).toContain('Explorer');
+      expect(tabs).not.toContain(name);
       // The catalogs are not theirs either: no door to them at the name of the space.
       expect(document.querySelector('.team-updater-chip')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Explorer' }));

@@ -308,7 +308,7 @@ const CONTENT_TABS: { section: TeamSection; label: TranslationKey }[] = [
   { section: 'members', label: 'teamSectionMembers' }
 ];
 
-/** The sections a content manager (100) is not shown; an address of one still opens. */
+/** The sections a content manager (100) has no tab of; an address of one says whose they are. */
 const NOT_CONTENT: ReadonlySet<TeamSection> = new Set(['launches', 'accounts']);
 
 /** How often the listing re-reads itself while the catalogue is being written. */
@@ -1627,7 +1627,7 @@ export function WorkspaceShell({
                       items={CONTENT_TABS.filter(
                         tab =>
                           (tab.section !== 'uploads' || uploadsShown) &&
-                          !(content && NOT_CONTENT.has(tab.section) && tab.section !== section)
+                          !(content && NOT_CONTENT.has(tab.section))
                       ).map(tab => ({
                         id: tab.section,
                         label: t(tab.label),
