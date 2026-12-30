@@ -3,11 +3,15 @@
 import { assistantBlockedFields } from '../../../../packages/shared/dist/team/assistant-apply.js';
 // @deno-types="../../../../packages/shared/dist/team/launches.d.ts"
 import { launchBudgets, type LaunchDraft } from '../../../../packages/shared/dist/team/launches.js';
+import { TEAM_ERROR_CODES } from '../../../../packages/shared/dist/team/transport.js';
+import { TeamFunctionError } from '../../_shared/errors.ts';
 import { acceptLaunchBatch } from '../../drive-ops/launch-batch.ts';
 import { launchNameTemplateReader } from '../../drive-ops/launch-name-templates.ts';
+import { proveSpaceLaunch } from '../../drive-ops/launch-space-source.ts';
+import { generateLaunch } from '../../drive-ops/launches.ts';
 import { ToolError } from '../access.ts';
 import type { InputSchema } from '../input-schema.ts';
-import type { Args, Tool, ToolContext } from '../tool.ts';
+import { asToolError, HINTS, type Args, type Tool, type ToolContext } from '../tool.ts';
 import {
   adAccounts,
   assigneeId,
@@ -578,11 +582,89 @@ const copyLaunch: Tool = {
 const SAVE_AGAIN =
   'The file, offer, buyer or account changed after this Launch was saved. Check it with get_launch, give one of its settings again with update_launch, then generate.';
 
+const HAS_RESULT =
+  'It already has a result. If the person wants a new one, call again with again=true: the earlier stays in history, and what was corrected by hand is not carried over.';
+/** How many Launches one call takes that were generated before: each goes in on its own. */
+const AGAIN_MAX = 10;
+
+/** One line of the answer about a Launch that was sent to be generated. */
+const sentLaunch = (launch: string, state: string, generation?: string, error?: string): Row => {
+  const todo =
+    state === 'pending'
+      ? error === 'AGENT_REQUIRED'
+        ? `${HINTS.AGENT_REQUIRED} Then it starts by itself: do not send it again.`
+        : 'Soty starts it by itself as soon as it can. Nothing to do.'
+      : error === 'SOURCE_CHANGED'
+        ? SAVE_AGAIN
+        : error && HINTS[error];
+  return {
+    launch,
+    state,
+    ...(generation ? { generation } : {}),
+    ...(error ? { error } : {}),
+    ...(todo ? { what_to_do: todo } : {})
+  };
+};
+
+/**
+ * A Launch generated before, whether it was stopped, failed or has a result, goes the way of the
+ * button on its page: a batch takes only those nothing was ever made for.
+ */
+async function generateAnew(context: ToolContext, launch: string, version: string): Promise<Row> {
+  const { client, person, space } = context;
+  try {
+    const made = await generateLaunch(
+      {
+        caller: client,
+        service: client,
+        spaceStorage: true,
+        readNameTemplates: launchNameTemplateReader(client),
+        catalogReady: async () => {
+          if ((await context.rpc('service_launch_worker_ready')) !== true)
+            throw new TeamFunctionError('NO_WORK');
+        },
+        proveSource: (team, actor, config, source) =>
+          proveSpaceLaunch(
+            async (name, given) => {
+              try {
+                return await context.rpc(name, given);
+              } catch (cause) {
+                const { code } = asToolError(cause);
+                throw new TeamFunctionError(
+                  TEAM_ERROR_CODES.find(known => known === code) ?? 'TEAM_TRANSPORT_UNAVAILABLE'
+                );
+              }
+            },
+            team,
+            actor,
+            config,
+            source
+          ),
+        wakeRecovery: async () => client.rpc('service_wake_launch_recovery', { p_accepted: true })
+      },
+      {
+        teamId: space.id,
+        launchId: launch,
+        expectedVersion: version,
+        requestKey: await context.requestKey(`generate ${launch}`)
+      },
+      person
+    );
+    return sentLaunch(
+      launch,
+      'accepted',
+      isRow(made) && typeof made.id === 'string' ? made.id : undefined
+    );
+  } catch (cause) {
+    return sentLaunch(launch, 'refused', undefined, asToolError(cause).code);
+  }
+}
+
 const generateLaunches: Tool = {
   name: 'generate_launches',
   title: 'Generate Launches',
   description:
-    'Starts making the results of up to 50 Launches: links, names, budgets and catalogs. It spends no cells. The work goes on in Soty after the answer: read get_launch later, not more often than every 20 seconds.',
+    'Starts making the results of up to 50 Launches: links, names, budgets and catalogs. It spends no cells. A Launch that was stopped or failed starts anew. The work goes on in Soty after the answer: read get_launch later, not more often than every 20 seconds.',
   level: 'write',
   spaced: true,
   properties: {
@@ -592,6 +674,10 @@ const generateLaunches: Tool = {
       minItems: 1,
       maxItems: 50,
       description: 'Launch ids.'
+    },
+    again: {
+      type: 'boolean',
+      description: `Make a new result for Launches that already have one, up to ${AGAIN_MAX} at once. Only when the person asked for it.`
     }
   },
   required: ['launches'],
@@ -600,10 +686,15 @@ const generateLaunches: Tool = {
     const wanted = [...new Set(args.launches as string[])];
     const refused: Row[] = [];
     const items: Row[] = [];
+    const before: { launch: string; version: string }[] = [];
     for (const launch of wanted) {
       const detail = await detailOf(context, launch);
       const missing = missingOf((isRow(detail.draft) ? detail.draft : {}) as LaunchDraft);
       if (missing.length) refused.push({ launch, missing_before_generation: missing });
+      else if (isRow(detail.activeRevision) && args.again !== true)
+        refused.push({ launch, error: 'LAUNCH_HAS_RESULT', what_to_do: HAS_RESULT });
+      else if (isRow(detail.activeRevision) || isRow(detail.generation))
+        before.push({ launch, version: String(detail.version) });
       else
         items.push({
           launchId: launch,
@@ -613,35 +704,46 @@ const generateLaunches: Tool = {
     }
     // Half of a batch started is worse to repeat than none: all are ready, or none begins.
     if (refused.length) return { data: { done: false, started: 0, fix_first: refused } };
-    const batch = await acceptLaunchBatch(
-      context.client,
-      context.person,
-      {
-        teamId: context.space.id,
-        expectedActorId: context.person,
-        requestKey: await context.requestKey('batch'),
-        items
-      },
-      {
-        readNameTemplates: launchNameTemplateReader(context.client),
-        spaceStorage: async () => true
-      }
-    );
-    const started = batch.items.filter(item => item.admission !== 'refused');
-    return {
-      data: {
-        done: started.length > 0,
-        started: started.length,
-        launches: batch.items.map(item => ({
-          launch: item.launchId,
-          state: item.admission,
-          ...(item.generationId ? { generation: item.generationId } : {}),
-          ...(item.errorCode ? { error: item.errorCode } : {}),
-          ...(item.errorCode === 'SOURCE_CHANGED' ? { what_to_do: SAVE_AGAIN } : {})
-        }))
-      },
-      ref: { batch: batch.id }
-    };
+    if (before.length > AGAIN_MAX)
+      throw new ToolError(
+        'INVALID_ARGUMENTS',
+        `Give at most ${AGAIN_MAX} Launches at once that were generated before.`
+      );
+    const sent: Row[] = [];
+    let ref: Row = {};
+    if (items.length) {
+      const batch = await acceptLaunchBatch(
+        context.client,
+        context.person,
+        {
+          teamId: context.space.id,
+          expectedActorId: context.person,
+          // Of these versions: a Launch set right after a refusal is another batch, not a repeat.
+          requestKey: await context.requestKey(
+            `batch ${items.map(item => `${String(item.launchId)}:${String(item.expectedVersion)}`).join()}`
+          ),
+          items
+        },
+        {
+          readNameTemplates: launchNameTemplateReader(context.client),
+          spaceStorage: async () => true
+        }
+      );
+      ref = { batch: batch.id };
+      for (const item of batch.items)
+        sent.push(
+          sentLaunch(
+            item.launchId,
+            item.admission,
+            item.generationId ?? undefined,
+            item.errorCode ?? undefined
+          )
+        );
+    }
+    for (const { launch, version } of before)
+      sent.push(await generateAnew(context, launch, version));
+    const started = sent.filter(item => item.state !== 'refused').length;
+    return { data: { done: started > 0, started, launches: sent }, ref };
   }
 };
 

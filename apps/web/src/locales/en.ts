@@ -2192,6 +2192,7 @@ export const en = {
   agentAccessRevoke: 'Revoke',
   agentAccessRevokeTitle: 'Revoke “{name}”?',
   agentAccessRevokeBody: 'The agent loses access to Soty at once. What it made stays.',
+  agentAccessRevokeFailed: 'Could not revoke. The access still works.',
   agentAccessLoadFailed: 'Could not show the accesses.',
   agentAccessCreateFailed: 'Could not create the access. Try again.',
   agentAccessTooMany: 'There are already 20 accesses. Revoke one you do not need.',

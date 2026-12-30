@@ -191,6 +191,14 @@ describe('launches', () => {
        values ('wishly_catalog_sync_url', 'https://example.test/functions/v1/catalog-sync'),
               ('wishly_catalog_sync_secret', repeat('x', 32))`
     );
+    await s.t.root(
+      `insert into cron.job (jobid, jobname, active)
+       select coalesce(max(jobid), 0) + 1, 'wishly-catalog-updater', true from cron.job
+       having not coalesce(bool_or(jobname = 'wishly-catalog-updater'), false)`
+    );
+    expect((await s.t.root('select public.service_launch_worker_ready() as ready'))[0]).toEqual({
+      ready: true
+    });
     for (const extra of [
       { copy_video_to_r2: false },
       { restitch: true, video_variations: 2 },
@@ -203,7 +211,49 @@ describe('launches', () => {
         ...extra
       });
       const started = await ok('generate_launches', { launches: [launch] });
-      expect(started, JSON.stringify([extra, started])).toMatchObject({ done: true, started: 1 });
+      if ('restitch' in extra) {
+        // The copy is made on the person's computer, and none has Soty open here.
+        expect(started).toMatchObject({
+          done: true,
+          launches: [
+            {
+              state: 'pending',
+              error: 'AGENT_REQUIRED',
+              what_to_do: expect.stringContaining('open Soty')
+            }
+          ]
+        });
+        continue;
+      }
+      expect(started, JSON.stringify([extra, started])).toMatchObject({
+        done: true,
+        started: 1,
+        launches: [{ state: 'accepted', generation: expect.any(String) }]
+      });
+      await ok('cancel_generation', { launch });
+      const state = async () =>
+        (
+          await s.t.root<{ state: string }>(
+            `select state from public.team_launch_generations where launch_id = '${launch}'`
+          )
+        ).map(row => row.state);
+      expect(await state()).toEqual(['cancel_requested']);
+      // The server has to stop first; the page waits for it as well.
+      const again = { launches: [launch], request_id: `anew-${launch}` };
+      expect(await ok('generate_launches', again)).toMatchObject({
+        done: false,
+        launches: [{ launch, error: 'LAUNCH_BUSY', what_to_do: expect.stringContaining('again') }]
+      });
+      await s.t.root(
+        `update public.team_launch_generations set state = 'canceled'
+          where launch_id = '${launch}'`
+      );
+      const anew = await ok('generate_launches', again);
+      expect(anew, JSON.stringify([extra, anew])).toMatchObject({
+        done: true,
+        launches: [{ state: 'accepted', generation: expect.any(String) }]
+      });
+      expect(await state()).toHaveLength(2);
     }
   });
 
@@ -234,6 +284,64 @@ describe('launches', () => {
     const answer = await ok('generate_launches', { launches: [whole.launch, half.launch] });
     expect(answer).toMatchObject({ done: false, started: 0, fix_first: [{ launch: half.launch }] });
     expect(await count('public.team_launch_generations')).toBe(before);
+  });
+
+  it('does not call a request done when it started nothing, and lets it run once it can', async () => {
+    const audits = () => count('public.team_audit_events', `action = 'agent.generate_launches'`);
+    const before = await audits();
+    const half = await ok('create_launch', { offer: 'Glory Casino' });
+    const call = { launches: [half.launch], request_id: 'generate-when-ready-1' };
+    expect(await ok('generate_launches', call)).toMatchObject({ done: false, started: 0 });
+    expect(await ok('generate_launches', call)).toMatchObject({ done: false, started: 0 });
+    expect(await audits()).toBe(before);
+    await ok('update_launch', { launch: half.launch, ...settings() });
+    expect(await ok('generate_launches', call)).toMatchObject({ done: true, started: 1 });
+    expect(await audits()).toBe(before + 1);
+    expect(await ok('generate_launches', call)).toMatchObject({ repeated: expect.any(String) });
+
+    // Refused by the base rather than before it: the same request goes on as well.
+    await ok('edit_dictionary', { list: 'offers', action: 'add', name: 'Moving name' });
+    const { launch } = await ok('create_launch', { ...settings(), offer: 'Moving name' });
+    await ok('edit_dictionary', {
+      list: 'offers',
+      action: 'rename',
+      entry: 'Moving name',
+      name: 'Settled name'
+    });
+    const second = { launches: [launch], request_id: 'generate-when-ready-2' };
+    expect(await ok('generate_launches', second)).toMatchObject({ done: false, started: 0 });
+    await ok('update_launch', { launch, offer: 'Settled name' });
+    expect(await ok('generate_launches', second)).toMatchObject({ done: true, started: 1 });
+  });
+
+  it('generates again what was stopped, and what has a result only when asked to', async () => {
+    const { launch } = await ok('create_launch', settings());
+    expect(await ok('generate_launches', { launches: [launch] })).toMatchObject({ started: 1 });
+    await ok('cancel_generation', { launch });
+    const anew = await ok('generate_launches', { launches: [launch] });
+    expect(anew, JSON.stringify(anew)).toMatchObject({ done: true, started: 1 });
+    // The stopped one keeps its number.
+    const first = await ok('get_launch', { launch });
+    expect(first.result).toMatchObject({ revision_number: 2 });
+
+    const fresh = await ok('create_launch', settings());
+    const kept = await ok('generate_launches', { launches: [fresh.launch, launch] });
+    expect(kept).toMatchObject({
+      done: false,
+      started: 0,
+      fix_first: [
+        { launch, error: 'LAUNCH_HAS_RESULT', what_to_do: expect.stringContaining('again') }
+      ]
+    });
+    await ok('update_launch', { launch, budgets: [20, 40] });
+    const both = await ok('generate_launches', { launches: [fresh.launch, launch], again: true });
+    expect(both, JSON.stringify(both)).toMatchObject({ done: true, started: 2 });
+    expect((await ok('get_launch', { launch })).result).toMatchObject({
+      revision_number: 3,
+      campaigns: [{ budget: 20 }, { budget: 40 }]
+    });
+    const history = await ok('get_launch', { launch, history: true });
+    expect(list(history.history).length).toBeGreaterThanOrEqual(2);
   });
 
   it('tells an empty field from a wrong one, and shows what the defaults filled in', async () => {

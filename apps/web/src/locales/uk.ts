@@ -2181,6 +2181,7 @@ export const uk: Record<keyof typeof en, string> = {
   agentAccessRevoke: 'Відкликати',
   agentAccessRevokeTitle: 'Відкликати «{name}»?',
   agentAccessRevokeBody: 'Агент одразу втратить доступ до Soty. Зроблене ним лишиться.',
+  agentAccessRevokeFailed: 'Не вдалося відкликати. Доступ ще діє.',
   agentAccessLoadFailed: 'Не вдалося показати доступи.',
   agentAccessCreateFailed: 'Не вдалося створити доступ. Спробуйте ще раз.',
   agentAccessTooMany: 'Доступів уже 20. Відкличте зайвий.',

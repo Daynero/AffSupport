@@ -49,6 +49,7 @@ export default function AgentAccessSection() {
   const [creating, setCreating] = useState(false);
   const [leaving, setLeaving] = useState<AgentAccess | null>(null);
   const [revoking, setRevoking] = useState(false);
+  const [stillOpen, setStillOpen] = useState(false);
 
   const read = () => {
     setFailed(false);
@@ -63,15 +64,18 @@ export default function AgentAccessSection() {
   const revoke = async () => {
     if (!leaving) return;
     setRevoking(true);
+    setStillOpen(false);
     try {
       await revokeAgentAccess(leaving.id);
       setAccesses(list => (list ?? []).filter(access => access.id !== leaving.id));
+      setLeaving(null);
     } catch {
-      // What still works is read again rather than guessed.
+      // What still works is read again rather than guessed, and the question stays: a person must
+      // not go away thinking the key is dead.
+      setStillOpen(true);
       read();
     }
     setRevoking(false);
-    setLeaving(null);
   };
 
   return (
@@ -154,8 +158,18 @@ export default function AgentAccessSection() {
           confirmLabel={t('agentAccessRevoke')}
           cancelLabel={t('cancel')}
           busy={revoking}
+          note={
+            <Collapse open={stillOpen}>
+              <Alert color="error" live="alert">
+                {t('agentAccessRevokeFailed')}
+              </Alert>
+            </Collapse>
+          }
           onConfirm={() => void revoke()}
-          onCancel={() => setLeaving(null)}
+          onCancel={() => {
+            setStillOpen(false);
+            setLeaving(null);
+          }}
         />
       )}
     </SettingsSection>

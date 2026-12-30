@@ -117,7 +117,10 @@ describe('a person gives their own agent access to Soty', () => {
     await press();
     await waitFor(() => expect(rpc.ifPresent).toHaveBeenCalledTimes(2));
     expect(screen.getByText('Claude')).toBeTruthy();
-    await press();
+    // The question stays and says so: a key thought dead still opens the door.
+    const dialog = screen.getByRole('dialog', { name: 'Revoke “Claude”?' });
+    expect(within(dialog).getByRole('alert').textContent).toContain('still works');
+    await user.click(within(dialog).getByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(screen.queryByText('Claude')).toBeNull());
     expect(rpc.one).toHaveBeenLastCalledWith('revoke_agent_access', { p_access: 'a1' });
   });

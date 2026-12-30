@@ -177,7 +177,11 @@ export const HINTS: Readonly<Record<string, string>> = {
   NOT_FOUND: 'There is nothing with this id in this space.',
   INVALID_INPUT: 'Soty did not accept these values.',
   LAUNCH_VERSION_CONFLICT: 'The Launch changed meanwhile. Read it again and use its new version.',
-  LAUNCH_BUSY: 'The Launch is being generated now. Wait or cancel the generation.',
+  LAUNCH_BUSY:
+    'The Launch is being generated now, or its stop is not over yet. Read it with get_launch, and send the same request again once it is over.',
+  AGENT_REQUIRED:
+    'This needs the Soty app on the computer of this person. Ask them to open Soty there.',
+  NO_WORK: 'Soty cannot make catalogs right now. Send the same request again in a few minutes.',
   REVISION_CONFLICT: 'The file changed meanwhile. Find it again.',
   SOURCE_CHANGED: 'It changed meanwhile. Read it again.',
   FINANCE_CONFLICT: 'The amount changed meanwhile. Read the report again.',
@@ -205,7 +209,7 @@ export function errorAnswer(error: ToolError): McpCallResult {
   );
 }
 
-function asToolError(cause: unknown): ToolError {
+export function asToolError(cause: unknown): ToolError {
   if (cause instanceof ToolError) return cause;
   if (cause instanceof TeamFunctionError) return new ToolError(cause.code);
   return new ToolError('TEAM_TRANSPORT_UNAVAILABLE');
@@ -301,7 +305,10 @@ export async function runTool(
 
     const result = await tool.run(wish, context);
     const answer = JSON.stringify(result.data);
-    await finishCall(service, access.key, call, 'succeeded', null, result.ref ?? null);
+    // What changed nothing is not «succeeded» either: the same request runs again once it can.
+    if (tool.level === 'write' && (result.data as Args).done === false)
+      await finishCall(service, access.key, call, 'refused', 'NOTHING_DONE', null);
+    else await finishCall(service, access.key, call, 'succeeded', null, result.ref ?? null);
     if (answer.length > ANSWER_MAX)
       return tool.level === 'read'
         ? errorAnswer(
