@@ -34,10 +34,12 @@ import type { MontageDoc, Picked, SpaceMedia } from '../studio/montage/types';
 import { isLaid, useMontage } from '../studio/montage/useMontage';
 import { VIDEO_FILES } from '../studio/media/localVideos';
 import { useOutsideVideos } from '../studio/montage/useOutsideVideos';
+import { studioAttempt } from '../studio/diagnostics';
 import { useFacts } from '../studio/media/hooks';
-import { freeProjectName } from '../studio/project/store';
+import { RemovedNotice } from '../studio/montage/RemovedNotice';
+import { freeProjectName, saveAsNew } from '../studio/project/store';
 import type { ProjectStore, StudioProject } from '../studio/project/types';
-import type { ProjectModel, ProjectPatch } from '../studio/project/useProject';
+import type { ProjectModel } from '../studio/project/useProject';
 import { useTeam } from '../team/TeamContext';
 import { warmUploadDialogs } from '../team/explorer/lazyUploadDialogs';
 import type { UploadVideoChoice } from '../team/explorer/uploadVideoChoice';
@@ -51,6 +53,7 @@ import {
   foundOf,
   composeKey,
   composeKeyOf,
+  copyProjectData,
   ownJob,
   newProjectData,
   projectWithVideo,
@@ -75,7 +78,7 @@ export interface InsertsEditorProps {
   teamId: string;
   scope: string;
   project: StudioProject<InsertsProjectData>;
-  model: Pick<ProjectModel<InsertsProjectData>, 'saved' | 'update' | 'retry'>;
+  model: Pick<ProjectModel<InsertsProjectData>, 'saved' | 'removed' | 'update' | 'retry'>;
   store: ProjectStore;
   media: SpaceMedia;
   shown: boolean;
@@ -109,16 +112,7 @@ export function InsertsEditor({
   const [flow] = useState(() => crypto.randomUUID());
   const { data } = project;
   const { recipe: setup } = data;
-  const { update: change } = model;
-  // Out of sight nobody changes the montage: what still comes is of the work that goes on in it,
-  // and does not bring back a project that was removed meanwhile.
-  const seen = useRef(shown);
-  seen.current = shown;
-  const update = useCallback(
-    (patch: ProjectPatch<InsertsProjectData>) =>
-      change(seen.current ? patch : { ...patch, aside: true }),
-    [change]
-  );
+  const { update } = model;
   const agentReady =
     connection === 'connected' &&
     insertsExportSupported(toolContracts) &&
@@ -194,6 +188,19 @@ export function InsertsEditor({
     ({ docs, index, facts }: KeptMontage) => update({ data: { docs, variation: index, facts } }),
     [update]
   );
+
+  /** Removed in another window: what is on the screen goes on as another montage. */
+  const keepAsNew = async () => {
+    const log = studioAttempt('project', flow);
+    try {
+      const id = await saveAsNew(store, project, copyProjectData);
+      log('duplicated', 'success');
+      open(id);
+    } catch {
+      log('duplicated', 'failed');
+      push({ tone: 'error', text: t('studioActionFailed') });
+    }
+  };
 
   // ------------------------------------------------------------ the tool
 
@@ -314,7 +321,6 @@ export function InsertsEditor({
       results: data.results,
       change: make =>
         update({
-          aside: true,
           data: current => ({ ...current, ...make({ job: current.job, results: current.results }) })
         })
     }),
@@ -464,6 +470,7 @@ export function InsertsEditor({
         nameRef={guide}
         saved={model.saved}
         onRetry={model.retry}
+        notice={model.removed && <RemovedNotice onKeep={keepAsNew} />}
         shown={shown}
         place={place}
         asks={{ teamId, flow }}

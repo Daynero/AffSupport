@@ -6720,6 +6720,8 @@ export const en = {
   studioActionFailed: 'That did not work. Try again.',
   studioUnreadable: 'This project was made in a newer version of Soty',
   studioUnreachable: 'Could not open the project',
+  studioRemoved: 'The project was deleted',
+  studioKeepAsNew: 'Save as new',
   studioBeside: 'The project was changed in two places. The other version is “{name}”',
   studioShelfProjects: 'Projects',
   studioShelfWork: 'Projects',

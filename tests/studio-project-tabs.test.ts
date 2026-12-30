@@ -147,16 +147,18 @@ it('keeps both versions when both tabs changed the work, and a change made meanw
   expect(await wishes()).toEqual({ Clip: 'slower', 'Clip (2)': 'faster' });
   tell();
   await vi.waitFor(() => expect(wishOf(b)).toBe('slower'));
-  // One that was taken away there is made again by the next change here.
+  // One that was taken away there is not made again by the next change here.
   await projectStore('s').remove('p');
   await change(a, wish('still here'));
-  expect(await wishes()).toEqual({ Clip: 'still here', 'Clip (2)': 'faster' });
+  expect(await wishes()).toEqual({ 'Clip (2)': 'faster' });
+  expect(a.get()).toMatchObject({ saved: 'saved', removed: true });
+  expect(wishOf(a)).toBe('still here');
 });
 
 /** What an export writes of itself: the job it was accepted as, and later its result. */
 const exported = async (session: Tab, id: string) => {
   const { results } = dataOf(session);
-  session.update({ aside: true, data: { job: null, results: [ended(id), ...results] } });
+  session.update({ data: { job: null, results: [ended(id), ...results] } });
   session.flush();
   await vi.waitFor(() => expect(session.atRest).toBe(true));
 };
@@ -168,20 +170,14 @@ it('a project removed while it is exported is not made again by the end of the e
   await exported(session, '7');
   // The next variation of the same export ends as well, and the screen is let go of.
   await exported(session, '8');
+  // Nor by a change of the person's after it.
+  await change(session, wish('too late'));
   expect(await projectStore('s').list()).toEqual([]);
   // The end is known where the person is told of it, and nothing says it was not saved.
   expect(session.get().saved).toBe('saved');
   expect(dataOf(session)).toMatchObject({ job: null, results: [{ id: '8' }, { id: '7' }] });
   session.dispose();
   expect(await projectStore('s').list()).toEqual([]);
-
-  // What the person changes themself still makes it again, with all there is in it.
-  const again = await tab();
-  await change(again, data => ({ ...data, ...blankData({ ...data.recipe, voice }) }));
-  await projectStore('s').remove('p');
-  await exported(again, '7');
-  await change(again, wish('needed after all'));
-  expect(await projectStore('s').list()).toMatchObject([{ id: 'p', ready: [{ id: '7' }] }]);
 });
 
 it('several removed while they are exported all stay removed, and the one that was not is kept', async () => {

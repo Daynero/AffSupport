@@ -48,6 +48,7 @@ type Step =
   | 'created'
   | 'duplicated'
   | 'deleted'
+  | 'removed'
   | 'applied';
 export function studioAttempt(
   action: StudioAction,

@@ -11,7 +11,7 @@ import { blankDoc } from '../apps/web/src/inserts/plan';
 import { blankData, composeKey, type InsertsProjectData } from '../apps/web/src/inserts/project';
 import type { MovieOutcome } from '../apps/web/src/studio/export/types';
 import type { ClipFacts, MontageDoc, SpaceMedia } from '../apps/web/src/studio/montage/types';
-import { projectStore } from '../apps/web/src/studio/project/store';
+import { keptProjects, projectStore } from '../apps/web/src/studio/project/store';
 import { SAVE_DELAY_MS } from '../apps/web/src/studio/project/useProject';
 import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
@@ -205,6 +205,7 @@ async function open(
   close = vi.fn(),
   ready = () => screen.findByRole('textbox', { name: /show more/iu })
 ) {
+  const opened = vi.fn();
   const store = projectStore(SCOPE);
   await store.save({
     id: PROJECT,
@@ -226,14 +227,14 @@ async function open(
         shown
         store={store}
         media={fakeMedia()}
-        open={vi.fn()}
+        open={opened}
         close={close}
         gone={vi.fn()}
       />
     </ToastProvider>
   );
   await ready();
-  return { store, view, close };
+  return { store, view, close, opened };
 }
 
 const blocks = () =>
@@ -254,6 +255,24 @@ describe('the editor of auto inserts', () => {
     // Past the moment a change is written at.
     await act(() => new Promise(resolve => setTimeout(resolve, SAVE_DELAY_MS + 100)));
     expect(await store.list()).toEqual([]);
+  });
+
+  it('says that it was removed in another window, and is kept as a new one', async () => {
+    const { store, opened } = await open(made());
+    expect(screen.queryByText('The project was deleted')).toBeNull();
+    await store.remove(PROJECT);
+    // The other window's word, as `SyncedProjects` and another tab pass it on.
+    act(() => keptProjects(SCOPE).announce(PROJECT));
+    expect(await screen.findByText('The project was deleted')).toBeTruthy();
+    // It stays as it was, to be looked at and kept.
+    expect(blocks()).toHaveLength(2);
+    expect(screen.queryByText(/Not saved/u)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as new' }));
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    const [kept, ...others] = await store.list();
+    expect(others).toEqual([]);
+    expect(kept).toMatchObject({ id: opened.mock.calls[0]![0], name: 'voice', variations: 2 });
+    expect(kept!.id).not.toBe(PROJECT);
   });
 
   it('draws the montage that was made, one block for each of its inserts', async () => {
