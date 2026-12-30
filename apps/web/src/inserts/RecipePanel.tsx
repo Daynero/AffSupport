@@ -127,8 +127,8 @@ export interface RecipeFootState {
   error: string | null;
   /** The error is the reading's: it can be tried again. */
   retry: boolean;
-  /** The rhythm found nothing to lay: said over the button, instead of an empty lane alone. */
-  unmatched: boolean;
+  /** Nothing came to be laid, and why: said over the button, instead of an empty lane alone. */
+  unmatched: PlanModel['unmatched'];
 }
 
 /**
@@ -147,7 +147,7 @@ export function recipeFoot({
 }: RecipeFootInput): RecipeFootState | null {
   const error = recipe.error ?? reading.error ?? plan.error;
   const retry = recipe.error === null && reading.error !== null;
-  let unmatched = false;
+  let unmatched: PlanModel['unmatched'] = null;
   const done = (body: RecipeFootState['body']): RecipeFootState | null =>
     body || error || unmatched ? { body, error, retry, unmatched } : null;
 
@@ -271,7 +271,7 @@ export function RecipeFoot({
   const withheld = useAiWithheld();
   const cells = useCellsVisible();
   const foot = recipeFoot(input);
-  const { error = null, retry = false, unmatched = false } = foot ?? {};
+  const { error = null, retry = false, unmatched = null } = foot ?? {};
   // Without a bought space the montage is made by hand: composing it, and what stands in the way
   // of composing it, are the AI's.
   const kind = foot?.body?.kind;
@@ -323,7 +323,11 @@ export function RecipeFoot({
           {asks.error}
         </p>
       )}
-      {unmatched && <p className="montage-muted">{t('insertsNoMatch')}</p>}
+      {unmatched && (
+        <p className="montage-muted">
+          {t(unmatched === 'wish' ? 'insertsNoneWished' : 'insertsNoMatch')}
+        </p>
+      )}
       {asks?.outdated && (
         <p className="montage-muted" role="status">
           {t(asks.bare ? 'reinsertOutdatedBare' : 'reinsertOutdated')}
@@ -1160,7 +1164,10 @@ function Settings({
         <SettingRow label={t('insertsHook')}>
           <PanelValue
             label={t('insertsHook')}
-            value={fromFolder ? hook.folder!.name : t('insertsHookNone')}
+            value={
+              // A folder of its own, whichever of the folders above are taken.
+              fromFolder ? `${t('insertsHookFolder')}: ${hook.folder!.name}` : t('insertsHookNone')
+            }
           >
             <div className="montage-fields">
               <SegmentedControl<'none' | 'folder'>

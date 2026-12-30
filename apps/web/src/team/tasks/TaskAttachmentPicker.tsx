@@ -30,6 +30,7 @@ import {
   ErrorState,
   LoadingState,
   FadeImage,
+  FileName,
   SearchField,
   SegmentedControl
 } from '../../components/ui/index';
@@ -262,12 +263,17 @@ export function TaskAttachmentPicker({
   const { t, language } = useI18n();
   const addTile = useRef<HTMLButtonElement>(null);
   const details = (m: TeamMaterialSummary) => showVideoDetails && m.category === 'video';
-  const displayName = (m: TeamMaterialSummary) => {
-    const chars = Array.from(m.name);
-    return details(m) && chars.length > 32
-      ? chars.slice(0, 8).join('') + '…' + chars.slice(-21).join('')
-      : m.name;
-  };
+  /** Takes of one video differ at the end of a long name: as much of it as fits, and that end. */
+  const displayName = (m: TeamMaterialSummary, lines: number) =>
+    details(m) ? (
+      <FileName
+        name={m.name}
+        lines={lines}
+        className={lines > 1 ? 'team-task-picker-name' : undefined}
+      />
+    ) : (
+      m.name
+    );
   const sizeOf = (m: TeamMaterialSummary) =>
     details(m) && m.sizeBytes != null ? ' · ' + formatStorage(m.sizeBytes, language) : '';
   const [open, setOpen] = useState(false);
@@ -809,7 +815,7 @@ export function TaskAttachmentPicker({
                         )}
                         <div className="team-explorer-tile-caption">
                           <span className="team-explorer-tile-name" title={material.name}>
-                            {displayName(material)}
+                            {displayName(material, 2)}
                           </span>
                           <MaterialTagChips
                             teamId={teamId}
@@ -882,7 +888,7 @@ export function TaskAttachmentPicker({
                             )}
                           </span>
                           <span className="team-task-picker-item-copy">
-                            <strong>{displayName(material)}</strong>
+                            <strong>{displayName(material, 1)}</strong>
                             {note !== null && (
                               <small>
                                 {note}

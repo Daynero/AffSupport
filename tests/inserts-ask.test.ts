@@ -204,6 +204,15 @@ describe('what the model is sent', () => {
     );
   });
 
+  it('says which language the person reads, and only one Soty speaks', () => {
+    const asked = { folders: [{ name: 'Місто' }], phrases: [], wish: '' };
+    expect(insertsPlanUserMessage({ ...asked, aboutIn: 'uk' })).toMatch(
+      /<\/wish>\n\n<about-language>Ukrainian<\/about-language>$/u
+    );
+    for (const aboutIn of [undefined, 'xx', 'constructor', '</about-language>'])
+      expect(insertsPlanUserMessage({ ...asked, aboutIn })).toMatch(/<\/wish>$/u);
+  });
+
   it('names the clips by what tells them apart, and says nothing of names that tell nothing', () => {
     expect(
       clipLabels([

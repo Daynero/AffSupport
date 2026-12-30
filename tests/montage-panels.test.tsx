@@ -100,7 +100,7 @@ const plan = (over: Partial<PlanModel> = {}) =>
   ({
     state: 'ready',
     problem: null,
-    unmatched: false,
+    unmatched: null,
     price: 4,
     adding: 0,
     missing: 0,
@@ -210,7 +210,7 @@ describe('recipeFoot', () => {
   });
 
   it('says that nothing matched, with the button to compose again or without it', () => {
-    const none = { unmatched: true };
+    const none = { unmatched: 'words' as const };
     expect(foot({ plan: plan({ state: 'fresh', ...none }) })).toMatchObject({
       body: null,
       ...none
@@ -220,7 +220,7 @@ describe('recipeFoot', () => {
       ...none
     });
     // Not while it is being found out anew.
-    expect(foot({ plan: plan({ state: 'running', ...none }) })?.unmatched).toBe(false);
+    expect(foot({ plan: plan({ state: 'running', ...none }) })?.unmatched).toBe(null);
   });
 
   it('has no foot when the montage on screen is made from this very recipe', () => {
@@ -240,7 +240,7 @@ describe('recipeFoot', () => {
       body: null,
       error: 'late',
       retry: false,
-      unmatched: false
+      unmatched: null
     });
   });
 });
@@ -1368,8 +1368,11 @@ describe('RecipeFoot', () => {
     expect(draw({ plan: plan({ problem: 'no-room' }) }).container.firstChild).toBeNull();
     cleanup();
     // One composed before has a rhythm still, and is told why it is empty.
-    draw({ plan: plan({ state: 'fresh', unmatched: true }) });
+    draw({ plan: plan({ state: 'fresh', unmatched: 'words' }) });
     expect(screen.getByText(/names nothing the folders have/u)).toBeTruthy();
+    cleanup();
+    draw({ plan: plan({ state: 'fresh', unmatched: 'wish' }) });
+    expect(screen.getByText(/The wish leaves no clips to show/u)).toBeTruthy();
     cleanup();
     // Not known yet: the step is there, without a price.
     primeCellsVisible(null);

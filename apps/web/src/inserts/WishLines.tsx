@@ -10,7 +10,7 @@ export function WishLines({ state, onApply }: { state: WishState; onApply(): voi
   if (!shares.length && !undone) return null;
   return (
     <div role="status" data-testid="wish-lines">
-      {shares.map(({ folders, share, count, total, short }) => {
+      {shares.map(({ folders, share, count, total, short, clips }) => {
         const names = folders.join(', ');
         const asked =
           share === null
@@ -20,7 +20,12 @@ export function WishLines({ state, onApply }: { state: WishState; onApply(): voi
           <p key={names} className="montage-muted">
             {total === 0
               ? asked
-              : t(short ? 'insertsShareShort' : 'insertsShareCount', { asked, count, total })}
+              : t(short ? 'insertsShareShort' : 'insertsShareCount', {
+                  asked,
+                  count,
+                  total,
+                  clips
+                })}
           </p>
         );
       })}

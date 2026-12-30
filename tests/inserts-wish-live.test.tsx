@@ -274,7 +274,7 @@ describe('what the rows under the wish say', () => {
   it('that the folder has too few clips, with nothing to press', () => {
     const few = [...clipsOf('Гори'), ...clipsOf('Море'), ...clipsOf('Ліс'), ...clipsOf('Місто', 5)];
     show(stateOf('50% міста', filled('50% міста', few)[0]!, few));
-    expect(screen.getByText('Місто 50% · 5 of 16: not enough clips')).toBeTruthy();
+    expect(screen.getByText('Місто 50% · 5 of 16. Clips of 3 s or longer there: 5')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });
 

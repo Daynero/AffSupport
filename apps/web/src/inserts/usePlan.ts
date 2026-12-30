@@ -67,7 +67,7 @@ export function usePlan(options: PlanOptions): PlanModel {
   const { setup, reading, composed, found = null } = options;
   const replacing = options.mode === REINSERT_TOOL;
   const [flow] = useState(() => options.flow ?? crypto.randomUUID());
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { running, error: failure, run: pay } = usePaidStep('plan', flow);
 
   const { analysis } = reading;
@@ -124,20 +124,17 @@ export function usePlan(options: PlanOptions): PlanModel {
   const { answer, scope, at, montage } = options;
   // An empty lane the person made is their own; this one is what the answer comes to.
   const empty = montage.kept[montage.index]?.placements.length === 0;
-  const unmatched = useMemo(
-    () =>
-      timing.mode === 'auto' &&
-      !replacing &&
-      empty &&
-      read &&
-      answer !== null &&
-      analysis !== null &&
-      insertsOf(
-        { scope, setup, answer, at, clips, words: analysis.words, durationMs: analysis.durationMs },
-        [{ hook: null }]
-      )[0].length === 0,
-    [timing, replacing, empty, read, answer, analysis, scope, setup, at, clips]
-  );
+  const unmatched = useMemo((): PlanModel['unmatched'] => {
+    if (replacing || !empty || !read || !answer || !analysis) return null;
+    const { words, durationMs } = analysis;
+    const comesTo = (made: InsertsAnswer) =>
+      insertsOf({ scope, setup, answer: made, at, clips, words, durationMs }, [{ hook: null }])[0]
+        .length;
+    if (comesTo(answer) > 0) return null;
+    // «Без вірусів» with no other folder: the words are not what left the lane empty.
+    if (answer.without.length && comesTo({ ...answer, without: [] }) > 0) return 'wish';
+    return timing.mode === 'auto' ? 'words' : null;
+  }, [timing, replacing, empty, read, answer, analysis, scope, setup, at, clips]);
   const problem: PlanModel['problem'] = !read
     ? null
     : longestFillMs === 0
@@ -154,8 +151,8 @@ export function usePlan(options: PlanOptions): PlanModel {
         : 'waiting';
 
   // What a press reads is what was drawn last; a press is an event, not a render.
-  const live = useRef({ ...options, state, price, places, adding, counting });
-  live.current = { ...options, state, price, places, adding, counting };
+  const live = useRef({ ...options, state, price, places, adding, counting, language });
+  live.current = { ...options, state, price, places, adding, counting, language };
 
   const run = useCallback(() => {
     const { teamId, setup: asked, reading: press, state: can, price: cost } = live.current;
@@ -178,7 +175,8 @@ export function usePlan(options: PlanOptions): PlanModel {
       folders: press.folders,
       clips: press.library.clips,
       phrases,
-      language: heard.language
+      language: heard.language,
+      aboutIn: live.current.language
     });
     const started = pay({
       fn: 'inserts-plan',

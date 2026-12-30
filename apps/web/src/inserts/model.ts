@@ -129,8 +129,11 @@ export interface PlanModel {
   state: 'waiting' | 'ready' | 'running' | 'fresh';
   /** Why nothing can be composed of what was read: said before anything is paid for. */
   problem: 'short-clips' | 'no-room' | null;
-  /** The words name nothing the folders have, so the `auto` rhythm left the lane empty. */
-  unmatched: boolean;
+  /**
+   * Why the answer left the lane empty: the words name nothing the folders have (`auto`), or the
+   * wish keeps every folder out.
+   */
+  unmatched: 'words' | 'wish' | null;
   /** In чарунки; null until the video was read. */
   price: number | null;
   /** How many variations a press adds to the montage there is; 0 when it makes a new one. */

@@ -134,7 +134,7 @@ describe('a share of the wish', () => {
     const laid = lay(cutOf(talk(...TWELVE.map(() => '-')), { clips: few, shares: [city(0.5)] }));
     expect(count(laid)).toBe(4);
     expect(tallyShares([city(0.5)], laid, few)).toEqual([
-      { ...city(0.5), count: 4, wanted: 6, total: 12, short: true }
+      { ...city(0.5), count: 4, wanted: 6, total: 12, short: true, clips: 4 }
     ]);
     // Laid before the share was asked for: the four are still to be had.
     const none = laid.filter(({ folder }) => folder !== city(0.5).folders[0]);
@@ -238,6 +238,33 @@ describe('a place the words leave free', () => {
     const laid = free({ answer: { themes, wish: [], without: [] } });
     for (const at of [1, 2, 3]) expect(laid[at]).not.toBe(folders[0]);
     expect(laid[0]).toBe(folders[0]);
+  });
+});
+
+describe('a folder the wish keeps out', () => {
+  const themes = [...TWELVE].map(theme => ({ ...theme, also: ['Місто'] }));
+  const without = [{ folder: 'Місто', startMs: 0, endMs: 36_000 }];
+  const answer: InsertsAnswer = { themes, wish: [], without };
+
+  it('is on no place: not under its own words, in turn, or as other clips', () => {
+    for (const fixed of [cutOf(TWELVE).fixed, undefined])
+      for (const at of [1, 2, 3, 4, 5]) {
+        const laid = lay(cutOf(TWELVE, { answer, fixed, at }));
+        expect(laid.length).toBeGreaterThan(0);
+        expect(count(laid)).toBe(0);
+        const avoid = new Set(laid.map(item => item.clipKey));
+        const other = lay(cutOf(TWELVE, { answer, fixed, at: at + 10, avoid }));
+        expect(count(other)).toBe(0);
+      }
+  });
+
+  it('gets none from the share of another folder, nor from one of its own', () => {
+    for (const shares of [[{ folders: ['Море'], share: 0.5 }], [city(0.5)]]) {
+      expect(count(lay(cutOf(TWELVE, { answer, shares })))).toBe(0);
+      const before = lay(cutOf(TWELVE, { answer }));
+      const cut = cutOf(TWELVE, { answer, shares });
+      expect(count([...reshareInserts(cut, [{ hook: null, placements: before }])[0]])).toBe(0);
+    }
   });
 });
 
