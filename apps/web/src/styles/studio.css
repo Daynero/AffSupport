@@ -60,8 +60,13 @@
 
 /* On a phone the search needs the room; the button keeps its icon and its spoken name. */
 @media (max-width: 640px) {
-  .studio-home-order-name {
+  .studio-home-order-name,
+  .studio-home-order .ui-button-trailing {
     display: none;
+  }
+
+  .studio-home-search input:placeholder-shown {
+    text-overflow: ellipsis;
   }
 }
 
