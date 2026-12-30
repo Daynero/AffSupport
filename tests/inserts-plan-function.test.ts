@@ -280,9 +280,16 @@ describe('inserts-plan paid in чарунки', () => {
     expect(money.balance()).toBe(96);
     expect(result.plan).toEqual({
       parts: [
-        { first: 0, last: 0, folder: 'гроші', kind: 'theme' },
-        { first: 1, last: 1, folder: 'ліки', also: ['гроші'], kind: 'theme' },
-        { first: 2, last: 2, folder: '', kind: 'fill' }
+        { first: 0, last: 0, folder: 'гроші', kind: 'theme', about: 'перші гроші' },
+        {
+          first: 1,
+          last: 1,
+          folder: 'ліки',
+          also: ['гроші'],
+          kind: 'theme',
+          about: 'порада лікаря'
+        },
+        { first: 2, last: 2, folder: '', kind: 'fill', about: 'що сталося' }
       ],
       wish: [
         { folder: 'гроші', share: 70 },

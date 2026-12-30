@@ -143,6 +143,13 @@ export interface PlanModel {
   places: readonly { startMs: number; endMs: number }[];
 }
 
+/** The same montage with other clips, from the answer there is: it costs nothing. */
+export interface OtherClips {
+  /** The video and the clips are read; until then the button waits where it stands. */
+  ready: boolean;
+  run(): void;
+}
+
 /**
  * Finding the old inserts of a finished video (088): the other paid step of the tool, in the
  * replace-inserts mode. The video is read on this computer, and the shots it cannot tell apart

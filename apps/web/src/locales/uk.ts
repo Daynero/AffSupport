@@ -6470,7 +6470,7 @@ export const uk: Record<keyof typeof en, string> = {
   reinsertFoundOne: '{count} вставка',
   reinsertFoundFew: '{count} вставки',
   reinsertFoundMany: '{count} вставок',
-  reinsertCompose: 'Під слова · {price}',
+  reinsertCompose: 'Підібрати під слова · {price}',
   reinsertComposeAgain: 'Під слова заново · {price}',
   reinsertErrorFind: 'Не вдалося знайти вставки в цьому відео.',
   reinsertNoInserts: 'У цьому відео не знайдено вставок.',
@@ -6637,6 +6637,22 @@ export const uk: Record<keyof typeof en, string> = {
   studioScanFailed: 'Не вдалося порахувати кліпи',
   studioNoClips: 'Немає інших доступних кліпів',
   studioRepeatNext: 'Повтори · {count}',
+  // Відсотки з побажання й вставки не під слова.
+  insertsShare: '{folder} {percent} %',
+  insertsShareMore: '{folder}: більше',
+  insertsShareCount: '{asked} · {count} із {total}',
+  insertsShareShort: '{asked} · {count} із {total}: забракло кліпів',
+  insertsShareApply: 'Замінити кліпи за побажанням',
+  insertsShareKept: 'Решту вставок обрали ви: вони лишилися.',
+  insertsWishUndone: 'Виконає кнопка внизу: «{words}»',
+  insertsUnspoken: 'Не під слова',
+  insertsUnspokenCount: 'Не під слова: {count}',
+  insertsUnspokenPrevious: 'Попередня не під слова',
+  insertsUnspokenNext: 'Наступна не під слова',
+  insertsUnspokenAbout: 'Не під слова. Про це в папках нічого нема: «{about}»',
+  insertsUnspokenSaid: 'Звучить: «{words}»',
+  insertsUnspokenFine: 'Підходить',
+  insertsUnspokenOld: 'Лишити стару',
   insertsTruncated: 'У деяких папках забагато кліпів, узято частину.',
   insertsUnreadable: 'Пропущено файлів, що не відтворюються: {count}.',
   insertsNoClips: 'У вибраних папках немає відео, яке відтворюється.',
@@ -7249,5 +7265,9 @@ export const uk: Record<keyof typeof en, string> = {
   poolSeatMore: '{name}: додати місце помічника',
   poolSeatLess: '{name}: забрати порожнє місце помічника',
   poolSeatInvited: '{email}, запрошено',
-  poolVacant: 'Вільне місце'
+  poolVacant: 'Вільне місце',
+
+  // Вставки під слова
+  montageOtherClips: 'Інші кліпи',
+  reinsertInTurn: 'Кліпи стоять по черзі, без слів'
 };

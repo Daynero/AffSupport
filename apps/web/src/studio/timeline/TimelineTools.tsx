@@ -5,6 +5,8 @@
  */
 
 import {
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Dices,
   MoveHorizontal,
@@ -40,6 +42,9 @@ export interface TimelineToolsProps {
   /** How many inserts repeat a clip shown before; the button is not drawn at 0. */
   repeats: number;
   nextRepeat: () => void;
+  /** How many inserts the words say nothing of; nothing is drawn at 0. */
+  unspoken: number;
+  stepUnspoken: (direction: 1 | -1) => void;
   /** An insert or the hook stands on a clip the space no longer has. */
   lost: boolean;
   replaceLost: () => void;
@@ -104,6 +109,25 @@ export function TimelineTools(props: TimelineToolsProps) {
         <Button size="sm" variant="ghost" onClick={props.nextRepeat}>
           {t('studioRepeatNext', { count: props.repeats })}
         </Button>
+      ) : null}
+      {props.unspoken > 0 ? (
+        <>
+          <IconButton
+            size="sm"
+            label={t('insertsUnspokenPrevious')}
+            onClick={() => props.stepUnspoken(-1)}
+          >
+            {icon(ChevronLeft)}
+          </IconButton>
+          <span role="status">{t('insertsUnspokenCount', { count: props.unspoken })}</span>
+          <IconButton
+            size="sm"
+            label={t('insertsUnspokenNext')}
+            onClick={() => props.stepUnspoken(1)}
+          >
+            {icon(ChevronRight)}
+          </IconButton>
+        </>
       ) : null}
       {props.lost ? (
         <Button size="sm" variant="ghost" onClick={props.replaceLost}>

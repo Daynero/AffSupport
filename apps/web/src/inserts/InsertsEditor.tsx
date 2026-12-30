@@ -46,9 +46,11 @@ import { InsertsExport } from './InsertsExport';
 import type { InsertsSetup } from './job';
 import { Pickers, type Picking } from './Pickers';
 import { blankDoc, wishBlurOf } from './plan';
+import { wishState } from './wish-state';
 import {
   foundOf,
   composeKey,
+  composeKeyOf,
   ownJob,
   projectWithVideo,
   recipeScopeOf,
@@ -63,6 +65,7 @@ import { appRendersAny } from './render';
 import { FILLED, useFreeChanges } from './useFreeChanges';
 import { useFinding } from './useFinding';
 import type { Ledger } from './useMovieExport';
+import { useOtherClips } from './useOtherClips';
 import { usePlan } from './usePlan';
 import { useReading } from './useReading';
 import { useRecipe } from './useRecipe';
@@ -162,6 +165,7 @@ export function InsertsEditor({
     composition: useMemo(() => answer && { answer, at }, [answer, at]),
     // A replaced video opens with no hook and no music, whatever the space's last recipe says.
     untouched: untouched && !replacing ? setup : null,
+    filledAt: at,
     flow,
     ...(replacing
       ? {
@@ -230,11 +234,16 @@ export function InsertsEditor({
       ) ?? undefined,
     [wish, folders, videoMs, library.clips, media]
   );
+  // What was paid for, in the words it is known by now, with the team's folders among them.
+  const paid = useMemo(
+    () => data.composed && composeKeyOf(data.composed, { folders }),
+    [data.composed, folders]
+  );
   // A montage planned before the clips had themes: variations are added to it as it was planned,
   // at their own price; with none to add it can be planned anew, with the themes.
   const themeless = answer !== null && reading.pools !== null && !answer.pools;
   const extending =
-    themeless && setup.variations > montage.kept.length && composeKey(taken) === data.composed;
+    themeless && setup.variations > montage.kept.length && composeKey(taken) === paid;
   const planned = useMemo(
     () =>
       extending
@@ -254,13 +263,36 @@ export function InsertsEditor({
     reading: planned,
     montage,
     // A montage whose answer was not kept can be made again, not laid by another rhythm.
-    composed: answer && (!themeless || extending) ? data.composed : null,
+    composed: answer && (!themeless || extending) ? paid : null,
     answer,
     at,
     onComposed: made => update({ data: { ...made, docs: [...outside.saved(made.docs)] } }),
     flow,
     mode,
     found
+  });
+  const filled = data.composed === FILLED;
+  const onScreen = montage.kept[montage.index];
+  const wished = useMemo(
+    () =>
+      wishState({
+        setup: { wish, folders },
+        placements: onScreen?.placements ?? [],
+        clips: library.clips,
+        asked: answer !== null && composeKey(taken) === paid
+      }),
+    [wish, folders, onScreen, library.clips, answer, taken, paid]
+  );
+  const other = useOtherClips({
+    scope,
+    setup: taken,
+    reading,
+    montage,
+    answer,
+    filled,
+    replacing,
+    onLaid: laidAt => update({ data: { at: laidAt } }),
+    flow
   });
   const finding = useFinding({
     teamId,
@@ -374,7 +406,7 @@ export function InsertsEditor({
 
   // «Again» is for a montage that was paid for. The free fill of a replaced video also keeps a
   // `composed` (FILLED) and puts inserts on the timeline, but «by the words» was not done yet.
-  const made = replacing ? data.composed !== null && data.composed !== FILLED : begun;
+  const made = replacing ? data.composed !== null && !filled : begun;
   // Without a bought space nothing is composed and the old inserts are not looked for: the clips
   // are laid by hand, in both modes, and what comes of it is exported as any montage is.
   const byHand = withheld && !begun && voiceId !== null;
@@ -385,6 +417,8 @@ export function InsertsEditor({
     recipe,
     reading,
     plan,
+    other,
+    filled,
     made,
     agent: <AgentNote />,
     mode,
@@ -462,6 +496,10 @@ export function InsertsEditor({
               assisted={assisted}
               laid={montage.kept.length}
               onLay={byHand ? toClips : null}
+              wished={wished}
+              onWished={() => {
+                if (!free.reshare(taken)) push({ tone: 'info', text: t('insertsShareKept') });
+              }}
             />
           ),
           foot: <RecipeFoot {...foot} />

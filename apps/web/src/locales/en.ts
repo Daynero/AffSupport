@@ -6498,7 +6498,7 @@ export const en = {
   reinsertFoundOne: '{count} insert',
   reinsertFoundFew: '{count} inserts',
   reinsertFoundMany: '{count} inserts',
-  reinsertCompose: 'To the words · {price}',
+  reinsertCompose: 'Match to the words · {price}',
   reinsertComposeAgain: 'To the words again · {price}',
   reinsertErrorFind: 'Could not find the inserts in this video.',
   reinsertNoInserts: 'No inserts were found in this video.',
@@ -6665,6 +6665,22 @@ export const en = {
   studioScanFailed: 'Could not count clips',
   studioNoClips: 'No other clips available',
   studioRepeatNext: 'Reused · {count}',
+  // The shares of the wish, and the inserts the words say nothing of.
+  insertsShare: '{folder} {percent}%',
+  insertsShareMore: '{folder}: more',
+  insertsShareCount: '{asked} · {count} of {total}',
+  insertsShareShort: '{asked} · {count} of {total}: not enough clips',
+  insertsShareApply: 'Swap clips to match the wish',
+  insertsShareKept: 'You chose the other inserts yourself, so they stayed.',
+  insertsWishUndone: 'The button below will do this: “{words}”',
+  insertsUnspoken: 'Not about the words',
+  insertsUnspokenCount: 'Not about the words: {count}',
+  insertsUnspokenPrevious: 'Previous one not about the words',
+  insertsUnspokenNext: 'Next one not about the words',
+  insertsUnspokenAbout: 'Not about the words. The folders have nothing on this: “{about}”',
+  insertsUnspokenSaid: 'Said here: “{words}”',
+  insertsUnspokenFine: 'It fits',
+  insertsUnspokenOld: 'Keep the old one',
   insertsTruncated: 'Some folders hold too many clips; part of them was taken.',
   insertsUnreadable: 'Files left out because they would not play: {count}.',
   insertsNoClips: 'The chosen folders have no video that plays.',
@@ -7277,5 +7293,9 @@ export const en = {
   poolSeatMore: "{name}: add a helper's place",
   poolSeatLess: "{name}: take back an empty helper's place",
   poolSeatInvited: '{email}, invited',
-  poolVacant: 'Open place'
+  poolVacant: 'Open place',
+
+  // Inserts by the words
+  montageOtherClips: 'Other clips',
+  reinsertInTurn: 'Clips stand in turn, not by the words'
 } as const;

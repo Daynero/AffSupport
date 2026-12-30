@@ -11,12 +11,11 @@ import {
   type InsertTimingSettings,
   type InsertWord
 } from '../packages/shared/src/inserts.js';
+import { apportion, interleave } from '../packages/shared/src/inserts-mix.js';
 import {
-  apportion,
   cutInserts,
   insertsAnswerOf,
   insertsByRhythm,
-  interleave,
   longestInsert,
   pickOpenings,
   speechPhrases,

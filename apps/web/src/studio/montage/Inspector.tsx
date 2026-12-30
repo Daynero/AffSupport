@@ -57,6 +57,8 @@ import type {
   MontageSelection
 } from './types';
 import { MenuValue, SettingRow } from './settings';
+import { approved, isUnspoken } from './unspoken';
+import { UnspokenNote } from './UnspokenNote';
 import type { MontageItem } from './useEditing';
 
 export interface InspectorProps {
@@ -73,6 +75,7 @@ export interface InspectorProps {
   onListenAgain: (() => void) | null;
   onReplace(target: MontageItem): void;
   onReroll(target: MontageItem): void;
+  onRemove(target: MontageItem): void;
   /** The recognised words and the clock, for the list of caption lines. */
   words: readonly InsertWord[];
   clock: MontageClock;
@@ -157,6 +160,15 @@ export function Inspector(props: InspectorProps) {
         <Head name={nameOf(placement.clipKey)} onSelectAll={selectAll} />
         <div className="montage-scroll">
           <section className="montage-section">
+            {isUnspoken(placement) && (
+              <UnspokenNote
+                item={placement}
+                words={props.words}
+                finished={props.finished === true}
+                onApprove={() => props.edit(next => approved(next, placement.slotIndex))}
+                onRemove={() => props.onRemove(placement.slotIndex)}
+              />
+            )}
             <Actions
               onReplace={() => props.onReplace(placement.slotIndex)}
               onAnother={() => props.onReroll(placement.slotIndex)}

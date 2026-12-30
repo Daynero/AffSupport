@@ -49,6 +49,7 @@ import {
 } from '../montage/document';
 import { aimClip, type ClipDrag } from '../montage/clipDrag';
 import { useClock } from '../montage/clock';
+import { isUnspoken, leadInto, stepAmong, unspokenIn } from '../montage/unspoken';
 import type { TimelineGrip } from '../montage/placements';
 import type {
   MediaLibrary,
@@ -523,15 +524,23 @@ export function Timeline(props: TimelineProps) {
   );
 
   const nextRepeat = () => {
-    const chosen = repeats.find(item => item.slotIndex === selection);
-    const next = chosen
-      ? repeats[(repeats.indexOf(chosen) + 1) % repeats.length]
-      : (repeats.find(item => item.startMs >= clock.now()) ?? repeats[0]);
+    const next = stepAmong(repeats, selection, clock.now());
     if (!next) return;
     clock.pause();
     onSelect(next.slotIndex);
     clock.seek(next.startMs);
     view.reveal(next.startMs);
+  };
+
+  const unspoken = useMemo(() => unspokenIn(doc.placements), [doc.placements]);
+  /** To the next insert the words say nothing of, played from a little before it. */
+  const stepUnspoken = (direction: 1 | -1) => {
+    const next = stepAmong(unspoken, selection, clock.now(), direction);
+    if (!next) return;
+    onSelect(next.slotIndex);
+    clock.seek(leadInto(next.startMs));
+    view.reveal(next.startMs);
+    clock.play();
   };
 
   // Blocks whose clip the space no longer has, in the order they are seen.
@@ -629,7 +638,14 @@ export function Timeline(props: TimelineProps) {
     offsetMs: number,
     volume: number,
     muted: boolean,
-    extra: { reused?: boolean; wrapMs?: number; doubt?: boolean; blur?: number } = {}
+    extra: {
+      reused?: boolean;
+      wrapMs?: number;
+      doubt?: boolean;
+      blur?: number;
+      /** Why it is marked as not about the words. */
+      unspoken?: string | undefined;
+    } = {}
   ) => {
     const facts = context.facts(clipKey);
     const name = facts?.name ?? clipKey;
@@ -642,15 +658,19 @@ export function Timeline(props: TimelineProps) {
         label={[
           `${name}, ${words.span({ startMs, endMs })}`,
           extra.doubt ? t('reinsertDoubt') : null,
-          extra.blur ? t('montageBlurred', { percent: extra.blur }) : null
+          extra.blur ? t('montageBlurred', { percent: extra.blur }) : null,
+          extra.unspoken
         ]
           .filter(Boolean)
           .join(', ')}
         doubt={extra.doubt === true}
+        unspoken={extra.unspoken !== undefined}
         title={
           facts?.gone
             ? t('montageGone')
-            : [name, extra.reused ? t('insertsReused') : null].filter(Boolean).join(' · ')
+            : [name, extra.reused ? t('insertsReused') : null, extra.unspoken]
+                .filter(Boolean)
+                .join(' · ')
         }
         startLabel={t('montageTrimStart')}
         endLabel={t('montageTrimEnd')}
@@ -702,6 +722,8 @@ export function Timeline(props: TimelineProps) {
         duplicate={actions.duplicate}
         repeats={repeats.length}
         nextRepeat={nextRepeat}
+        unspoken={unspoken.length}
+        stepUnspoken={stepUnspoken}
         lost={lost.length > 0}
         replaceLost={replaceLost}
         empty={empty}
@@ -827,6 +849,11 @@ export function Timeline(props: TimelineProps) {
                         {
                           reused: item.reused,
                           blur: item.blur,
+                          unspoken: isUnspoken(item)
+                            ? item.about
+                              ? t('insertsUnspokenAbout', { about: item.about })
+                              : t('insertsUnspoken')
+                            : undefined,
                           doubt: overlapsDoubt(
                             item.startMs,
                             shownEndMs(item, context.facts(item.clipKey)?.durationMs),
