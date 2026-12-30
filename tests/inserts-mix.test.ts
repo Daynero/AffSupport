@@ -26,6 +26,7 @@ describe('shareCounts', () => {
     expect(shareCounts([{ share: 0.5 }], 12)).toEqual([6]);
     expect(shareCounts([{ share: 0.5 }], 7)).toEqual([4]);
     expect(shareCounts([{ share: 0.3 }], 10)).toEqual([3]);
+    expect(shareCounts([{ share: 0.4 }, { share: 0.2 }], 6)).toEqual([2, 1]);
     expect(shareCounts([{ share: 0 }], 10)).toEqual([0]);
   });
 
@@ -117,12 +118,21 @@ describe('what does not go together', () => {
     'на нашому сайті',
     'закажите сейчас',
     'the price is low',
-    '50 €'
+    '50 €',
+    'Цей план є в застосунку',
+    'завантажте його просто зараз',
+    'скачайте приложение',
+    'натисніть кнопку',
+    'tap the button below',
+    'get the app'
   ])('hears business in «%s»', text => expect(aboutTrade(text)).toBe(true));
-  it.each(['він гуляв у горах', 'она проснулась рано', 'they walked home'])(
-    'hears none in «%s»',
-    text => expect(aboutTrade(text)).toBe(false)
-  );
+  it.each([
+    'він гуляв у горах',
+    'an apple a day',
+    'це додатково допомагає',
+    'она проснулась рано',
+    'they walked home'
+  ])('hears none in «%s»', text => expect(aboutTrade(text)).toBe(false));
   it.each(['Геморой / побут', 'Лікар', 'Болезни', 'Blood test'])('sees a body in «%s»', name =>
     expect(bodily(name)).toBe(true)
   );
