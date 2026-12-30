@@ -756,7 +756,7 @@ describe('useFreeChanges', () => {
     });
 
     it('turn to «auto» and back for nothing, around what the person made their own', () => {
-      const own = { ...placement(1), byHand: true };
+      const own = { ...placement(1), byHand: true as const };
       const { result } = harness([{ ...laid(), placements: [own] }], null, { answer, at: 1 });
       const auto: InsertsSetup = {
         ...INITIAL_SETUP,
