@@ -3,7 +3,8 @@ import {
   applyMigrationsAfter,
   createTeamTestDb,
   createUser,
-  type TeamTestDb
+  type TeamTestDb,
+  without
 } from './support/team-db';
 
 /**
@@ -577,7 +578,10 @@ describe('who may call what', () => {
 describe('applying the migrations twice', () => {
   it('changes nothing', async () => {
     const before = JSON.stringify(await effective(OWNER));
-    await applyMigrationsAfter(db, '20270108000000', '20270108120000');
+    // The levels of a re-stitch were laid on the same body later, and come off first.
+    await without(db, '20270424120000_team_restitch_pools.sql', () =>
+      applyMigrationsAfter(db, '20270108000000', '20270108120000')
+    );
     expect(JSON.stringify(await effective(OWNER))).toBe(before);
     const row = (
       await db.root<{ n: string }>('select count(*) n from private.restitch_global_videos')

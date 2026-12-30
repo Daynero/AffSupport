@@ -8433,6 +8433,12 @@ export type GeneratedDatabase = {
       };
       assistant_launch_marks: { Args: { p_team: string; p_ids: string[] }; Returns: string[] };
       assistant_review_launched: { Args: { p_card: string; p_batch_key: string }; Returns: Json };
+      catalog_restitch_author: { Args: { p_catalog: string; p_team: string }; Returns: Json };
+      crew_restitch_sources: { Args: { p_home: string }; Returns: Json };
+      draw_restitch_pool_screens: {
+        Args: { p_end?: string; p_exclude?: string[]; p_team: string };
+        Returns: Json;
+      };
       erase_removed_team_label: {
         Args: { p_label: string; p_team: string };
         Returns: {
@@ -8459,6 +8465,11 @@ export type GeneratedDatabase = {
           usage_count: number;
         }[];
       };
+      restitch_pool_files: {
+        Args: { p_level: string; p_slot: string; p_team: string };
+        Returns: Json;
+      };
+      restitch_pools: { Args: { p_team: string }; Returns: Json };
       restore_space: {
         Args: { p_team: string };
         Returns: {
@@ -8669,6 +8680,30 @@ export type GeneratedDatabase = {
         Returns: Json;
       };
       knowledge_video_watched: { Args: { p_version: number; p_video: number }; Returns: Json };
+      save_my_restitch_sources: {
+        Args: { p_items: Json; p_slot: string; p_team: string };
+        Returns: Json;
+      };
+      service_draw_catalog_restitch: {
+        Args: { p_catalog: string; p_exclude: string[]; p_team: string };
+        Returns: Json;
+      };
+      service_draw_catalog_tails: {
+        Args: { p_catalog: string; p_exclude: string[]; p_team: string };
+        Returns: Json;
+      };
+      service_draw_space_variant_restitch: {
+        Args: { p_exclude: string[]; p_set: string; p_team: string };
+        Returns: Json;
+      };
+      service_draw_space_variant_tails: {
+        Args: { p_exclude: string[]; p_set: string; p_team: string };
+        Returns: Json;
+      };
+      set_crew_restitch_sources: {
+        Args: { p_home: string; p_items: Json; p_slot: string };
+        Returns: Json;
+      };
       set_knowledge_guides_enabled: { Args: { p_enabled: boolean }; Returns: boolean };
       admin_list_storage_r2_pilots: {
         Args: Record<PropertyKey, never>;
@@ -9784,6 +9819,15 @@ export type GeneratedDatabase = {
       is_storage_r2_pilot: { Args: Record<PropertyKey, never>; Returns: boolean };
       set_catalog_publication_time: {
         Args: { p_remember: boolean; p_time: string | null };
+        Returns: Json;
+      };
+      set_my_restitch_use_owner: { Args: { p_team: string; p_use_owner: boolean }; Returns: Json };
+      set_restitch_pool_choice: {
+        Args: { p_mode: string; p_slot: string; p_team: string };
+        Returns: Json;
+      };
+      set_restitch_pool_off: {
+        Args: { p_contents: string[]; p_off: boolean; p_team: string };
         Returns: Json;
       };
       storage_r2_space_allowance: { Args: Record<PropertyKey, never>; Returns: Json };

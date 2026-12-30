@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
+import { createTeamTestDb, createUser, type TeamTestDb, without } from './support/team-db';
 
 /** The inserts of a team (20270422120000) on the real migration chain. */
 
@@ -641,13 +641,16 @@ it('ends with the tariff, and comes back with it', async () => {
 it('is taken out by its rollback and goes back in', async () => {
   const file = (path: string) =>
     readFileSync(`supabase/${path}/20270422120000_team_inserts.sql`, 'utf8');
-  await db.db.exec(file('rollback'));
-  const left = await db.root<{ name: string }>(
-    `select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname in ('public', 'private')
-        and p.prosrc ~ '(space_insert_(roots|sets|clips|tree|state|given|run)|crew_looks|insert_sources|inserts_manage|reads_insert)'`
-  );
-  expect(left).toEqual([]);
-  await db.db.exec(`begin; ${file('migrations')} commit;`);
+  // What was laid on it later comes off first.
+  await without(db, '20270424120000_team_restitch_pools.sql', async () => {
+    await db.db.exec(file('rollback'));
+    const left = await db.root<{ name: string }>(
+      `select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('public', 'private')
+          and p.prosrc ~ '(space_insert_(roots|sets|clips|tree|state|given|run)|crew_looks|insert_sources|inserts_manage|reads_insert)'`
+    );
+    expect(left).toEqual([]);
+    await db.db.exec(`begin; ${file('migrations')} commit;`);
+  });
   expect(await v('select private.task_cleanup_coverage_verified() as v')).toBe(true);
 });

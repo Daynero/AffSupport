@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyMigrationsAfter, createTeamTestDb, type TeamTestDb } from './support/team-db';
+import {
+  applyMigrationsAfter,
+  createTeamTestDb,
+  type TeamTestDb,
+  without
+} from './support/team-db';
 
 /**
  * 20270311100000: a Launch's own choice of what closes its video. The acceptance compared the
@@ -250,15 +255,18 @@ describe('after the migration', () => {
       '## 20270311100000_launch_video_end_choice.sql'
     )[1]!;
     const undo = /```sql\n([\s\S]*?)```/u.exec(section)![1]!;
-    const applied = [await body(ACCEPT), await body(DEFAULTS), await body(EFFECTIVE)];
-    await db.db.exec(undo);
-    expect([await body(ACCEPT), await body(DEFAULTS), await body(EFFECTIVE)]).toEqual(was);
-    const again = readFileSync(
-      'supabase/migrations/20270311100000_launch_video_end_choice.sql',
-      'utf8'
-    );
-    await db.db.exec(again);
-    await db.db.exec(again);
-    expect([await body(ACCEPT), await body(DEFAULTS), await body(EFFECTIVE)]).toEqual(applied);
+    // The levels of a re-stitch were laid on the same body later, and come off first.
+    await without(db, '20270424120000_team_restitch_pools.sql', async () => {
+      const applied = [await body(ACCEPT), await body(DEFAULTS), await body(EFFECTIVE)];
+      await db.db.exec(undo);
+      expect([await body(ACCEPT), await body(DEFAULTS), await body(EFFECTIVE)]).toEqual(was);
+      const again = readFileSync(
+        'supabase/migrations/20270311100000_launch_video_end_choice.sql',
+        'utf8'
+      );
+      await db.db.exec(again);
+      await db.db.exec(again);
+      expect([await body(ACCEPT), await body(DEFAULTS), await body(EFFECTIVE)]).toEqual(applied);
+    });
   });
 });

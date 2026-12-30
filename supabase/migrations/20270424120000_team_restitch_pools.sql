@@ -432,14 +432,15 @@ end
 $since$;
 
 -- The author, while they can work in the space; then its owner. Not whoever's computer is at work: a
--- catalog would be made over each time another one took its round.
+-- catalog would be made over each time another one took its round. Not by private.can: it answers a
+-- person about themself alone, and the author would change with whoever asks.
 create function private.catalog_restitch_person(p_catalog uuid, p_old uuid) returns uuid
 language sql stable security definer set search_path = '' as $$
   select coalesce((
     select case
              when catalog.created_at < private.restitch_pools_since()
                or not private.space_is_r2(catalog.team_id) then p_old
-             when catalog.created_by is not null and private.can(catalog.team_id, 'process', catalog.created_by)
+             when coalesce((private.effective_permissions(catalog.team_id, catalog.created_by) ->> 'process')::boolean, false)
                then catalog.created_by
              else team.owner_id end
       from public.team_product_catalogs as catalog

@@ -27,7 +27,7 @@ const definitions = async (db: TeamTestDb) =>
                 pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') as body
            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
           where n.nspname in ('public', 'private') and p.prokind = 'f'
-            and p.proname <> 'space_trash_repaired_at'`
+            and p.proname not in ('space_trash_repaired_at', 'restitch_pools_since')`
       )
     ).map(({ name, body }) => [name, body])
   );
