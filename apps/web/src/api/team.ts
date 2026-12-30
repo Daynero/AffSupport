@@ -7820,17 +7820,26 @@ export const teamApi = {
     options: { exclude?: readonly string[]; end?: 'image' | 'video' } = {}
   ): Promise<RestitchDrawResult> {
     const args = { p_team: teamId, p_exclude: [...(options.exclude ?? [])] };
-    const { data, error } = await withFreshSession(() =>
-      options.end
-        ? requireSupabaseClient().rpc('draw_restitch_screens_for_end', {
-            ...args,
-            p_end: options.end
-          })
-        : requireSupabaseClient().rpc('draw_restitch_screens', args)
-    );
-    throwRpc(error);
-    const parsed = parseRestitchDrawResult(data);
+    const end = options.end;
+    // Asked for first: only this one names the team's files (102). An older server has not got it.
+    const pools = await untypedTeamRpcIfPresent('draw_restitch_pool_screens', {
+      ...args,
+      p_end: end ?? null
+    });
+    const read = async () => {
+      const { data, error } = await withFreshSession(() =>
+        end
+          ? requireSupabaseClient().rpc('draw_restitch_screens_for_end', { ...args, p_end: end })
+          : requireSupabaseClient().rpc('draw_restitch_screens', args)
+      );
+      throwRpc(error);
+      return data;
+    };
+    const parsed = parseRestitchDrawResult(pools.present ? pools.data : await read());
     if (!parsed.ok) throw new TeamApiError('INVALID_RESPONSE', false);
+    // The head's space is not in one's own list, and an unnamed space is taken for a Drive one.
+    for (const screen of parsed.value.screens)
+      if (screen.teamId) rememberSpaceBackend(screen.teamId, 'r2');
     return parsed.value;
   },
 
