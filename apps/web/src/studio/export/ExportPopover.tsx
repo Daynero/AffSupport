@@ -71,6 +71,8 @@ export function ExportPopover({
   const [all, setAll] = useState(false);
   const { running, waiting, results } = model;
   useExportNotice(model, open && shown);
+  // Left while it was open: the window has nothing to stand by on the home, and is not there on return.
+  if (open && !shown) setOpen(false);
 
   const onSpace = model.target === 'space';
   const selected = (chosen ?? [current]).filter(at => at < variations);
