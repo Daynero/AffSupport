@@ -18,6 +18,13 @@ next round.
 The file stops, changing nothing, if a line of its own is gone from one of the functions. The migration can
 be applied again after it, and starts with no team list and no choice.
 
+## 20270421140000 — an erased catalog takes its growth
+
+Run
+`supabase/rollback/20270421140000_an_erased_catalog_takes_its_growth.sql` with
+`psql -v ON_ERROR_STOP=1`. It puts back the body of `20261226330000`: an R2 catalog that got «add
+products» stays in the trash again. What was erased meanwhile does not come back.
+
 ## 20270421130000 — the watchdog asks the author's program
 
 One function of the recovery watchdog changed and one added, no data. To take it back, run
