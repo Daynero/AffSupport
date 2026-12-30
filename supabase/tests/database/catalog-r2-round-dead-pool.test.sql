@@ -224,7 +224,7 @@ select is(public.restitch_pool_refused(pg_temp.team(), 'owner', 'start',
     jsonb_build_array(jsonb_build_object('materialId', pg_temp.v('good')#>>'{}', 'checksum', repeat('0',32)))),
   '{"images": 2, "refused": 0}'::jsonb, 'other bytes under the same file are not refused');
 select is(public.restitch_pool_refused(pg_temp.team(), 'self', 'start', jsonb_build_array(pg_temp.refusal('bad', false))),
-  '{"images": 0, "refused": 0}'::jsonb, 'the member''s own pool is another pool');
+  '{"images": 2, "refused": 1}'::jsonb, '«self» is what this person''s videos are drawn from: for the owner, the space''s files (102)');
 
 select * from finish();
 rollback;
