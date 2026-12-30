@@ -131,6 +131,19 @@ describe('parseProjectData', () => {
     expect(parseProjectData(JSON.parse(JSON.stringify(data)))).toEqual(data);
   });
 
+  it('keeps every rhythm as it was asked for, and an old one in its old form', () => {
+    const base = { everySeconds: 6, leadInSeconds: 3 };
+    for (const timing of [
+      { mode: 'fixed' as const, ...base },
+      { mode: 'fixed' as const, ...base, everySeconds: 3, untilSeconds: 6 },
+      { mode: 'auto' as const, ...base },
+      { mode: 'auto' as const, ...base, apartSeconds: 8 }
+    ]) {
+      const kept = parseProjectData(JSON.parse(JSON.stringify(blankData(setup({ timing })))));
+      expect(kept?.recipe.timing).toEqual(timing);
+    }
+  });
+
   it('asks for what was paid for again rather than lay inserts from a damaged answer', () => {
     const themes = [{ startMs: 0, endMs: 9000, folder: 'Природа', kind: 'other' }];
     for (const bad of [undefined, 7, {}, { ...answer, wish: null }, { ...answer, themes }])

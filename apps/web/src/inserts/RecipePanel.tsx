@@ -8,10 +8,13 @@
 
 import {
   CLIP_LOOKS_AUTO_DAILY,
+  DEFAULT_INSERT_APART_SECONDS,
+  INSERT_APART_SECONDS,
   INSERT_EVERY_SECONDS,
   INSERT_HOOK_MAX_SECONDS,
   INSERT_HOOK_MIN_SECONDS,
   INSERT_LEAD_IN_SECONDS,
+  INSERT_RANGE_FROM_SECONDS,
   INSERTS_MAX_FOLDERS,
   INSERTS_MAX_VARIATIONS,
   steadyTiming,
@@ -61,7 +64,8 @@ import { REINSERT_TOOL, type InsertsMode } from './project';
 
 const TIMING: Record<InsertTimingMode, TranslationKey> = {
   fixed: 'insertsTimingFixed',
-  full: 'insertsTimingFull'
+  full: 'insertsTimingFull',
+  auto: 'insertsTimingAuto'
 };
 const ZOOM: Record<InsertZoom, TranslationKey> = {
   combo: 'insertsZoomCombo',
@@ -72,7 +76,8 @@ const ZOOM: Record<InsertZoom, TranslationKey> = {
 };
 const PROBLEM: Record<NonNullable<PlanModel['problem']>, TranslationKey> = {
   'short-clips': 'insertsClipsShort',
-  'no-room': 'insertsNoRoom'
+  'no-room': 'insertsNoRoom',
+  'no-match': 'insertsNoMatch'
 };
 const STEP: Record<'downloading' | 'listening' | 'clips', TranslationKey> = {
   downloading: 'montageLoading',
@@ -156,6 +161,9 @@ export function recipeFoot({
     });
   if (plan.state === 'running') return done({ kind: 'composing' });
   const read = reading.voice === 'ready' && reading.clips === 'ready';
+  // The montage is made, and has nothing in it: that is said instead of an empty lane.
+  if (fresh && plan.problem === 'no-match')
+    return done({ kind: 'problem', text: PROBLEM[plan.problem] });
   if (fresh || !read) return done(null);
   if (plan.problem) return done({ kind: 'problem', text: PROBLEM[plan.problem] });
   return done(
@@ -212,7 +220,8 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
   // Without a bought space the montage is made by hand: composing it, and what stands in the way
   // of composing it, are the AI's.
   const kind = foot.body?.kind;
-  const body = withheld && (kind === 'compose' || kind === 'problem') ? null : foot.body;
+  const composing = kind === 'compose' || (kind === 'problem' && input.plan.state !== 'fresh');
+  const body = withheld && composing ? null : foot.body;
   if (!body && !error) return <Foot shows={null} />;
   const { plan, reading, finding } = input;
   // One cross for one line: it stops all that the line stands for.
@@ -919,13 +928,17 @@ function Settings({
   const seconds = t('secondsUnit');
   const changeTiming = (change: Partial<InsertTimingSettings>) =>
     recipe.change({ timing: steadyTiming({ ...timing, ...change }) });
-  const [quickest, slowest] = INSERT_EVERY_SECONDS[timing.mode];
+  const { mode, everySeconds: from, untilSeconds: to = from } = timing;
+  const apart = timing.apartSeconds ?? DEFAULT_INSERT_APART_SECONDS;
+  const number = (value: number) => value.toLocaleString(language, { maximumFractionDigits: 1 });
   const rhythm =
-    timing.mode === 'fixed'
-      ? t('montageRhythmFixed', {
-          every: timing.everySeconds.toLocaleString(language, { maximumFractionDigits: 1 })
-        })
-      : t('insertsTimingFull');
+    mode === 'auto'
+      ? t('montageRhythmAuto', { every: number(apart) })
+      : mode === 'full'
+        ? t('insertsTimingFull')
+        : from === to
+          ? t('montageRhythmFixed', { every: number(from) })
+          : t('montageRhythmRange', { from: number(from), to: number(to) });
   const fromFolder = hook.source === 'folder' && hook.folder !== null;
 
   return (
@@ -933,7 +946,7 @@ function Settings({
       {!replacing && assisted && (
         <SettingRow label={t('montageRhythm')}>
           <PanelValue label={t('montageRhythm')} value={rhythm}>
-            <div className="montage-fields">
+            <div className="montage-fields is-rhythm">
               <SegmentedControl<InsertTimingMode>
                 size="sm"
                 label={t('insertsTiming')}
@@ -942,20 +955,47 @@ function Settings({
                   value,
                   label: t(TIMING[value])
                 }))}
-                onChange={mode => changeTiming({ mode })}
+                onChange={asked => changeTiming({ mode: asked })}
               />
-              <Field label={t('insertsEvery')}>
-                <InputNumber
-                  size="sm"
-                  aria-label={t('insertsEvery')}
-                  suffix={seconds}
-                  value={timing.everySeconds}
-                  min={quickest}
-                  max={slowest}
-                  step={HALF_SECOND}
-                  onChange={everySeconds => changeTiming({ everySeconds })}
-                />
-              </Field>
+              {mode === 'auto' ? (
+                <Field label={t('insertsApart')}>
+                  <InputNumber
+                    size="sm"
+                    aria-label={t('insertsApart')}
+                    suffix={seconds}
+                    value={apart}
+                    min={INSERT_APART_SECONDS[0]}
+                    max={INSERT_APART_SECONDS[1]}
+                    step={HALF_SECOND}
+                    onChange={apartSeconds => changeTiming({ apartSeconds })}
+                  />
+                </Field>
+              ) : (
+                <Field label={t('insertsEvery')}>
+                  <span className="montage-range">
+                    <InputNumber
+                      size="sm"
+                      aria-label={t('insertsEveryFrom')}
+                      value={from}
+                      min={INSERT_RANGE_FROM_SECONDS}
+                      max={INSERT_EVERY_SECONDS[mode][1]}
+                      step={HALF_SECOND}
+                      onChange={everySeconds => changeTiming({ everySeconds, untilSeconds: to })}
+                    />
+                    <span aria-hidden="true">–</span>
+                    <InputNumber
+                      size="sm"
+                      aria-label={t('insertsEveryTo')}
+                      suffix={seconds}
+                      value={to}
+                      min={INSERT_EVERY_SECONDS[mode][0]}
+                      max={INSERT_EVERY_SECONDS[mode][1]}
+                      step={HALF_SECOND}
+                      onChange={untilSeconds => changeTiming({ untilSeconds })}
+                    />
+                  </span>
+                </Field>
+              )}
               <Field label={t('insertsLeadIn')}>
                 <InputNumber
                   size="sm"

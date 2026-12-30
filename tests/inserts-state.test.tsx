@@ -755,6 +755,22 @@ describe('useFreeChanges', () => {
       expect(result.current.montage.canUndo).toBe(false);
     });
 
+    it('turn to «auto» and back for nothing, around what the person made their own', () => {
+      const own = { ...placement(1), byHand: true };
+      const { result } = harness([{ ...laid(), placements: [own] }], null, { answer, at: 1 });
+      const auto: InsertsSetup = {
+        ...INITIAL_SETUP,
+        timing: { ...INITIAL_SETUP.timing, mode: 'auto' }
+      };
+      act(() => result.current.free.known(read()));
+      act(() => result.current.free.recipeEdited(every(6), auto));
+      expect(result.current.montage.doc.placements).toEqual([own]);
+      act(() => result.current.free.recipeEdited(auto, every(7)));
+      expect(result.current.montage.doc.placements.length).toBeGreaterThan(1);
+      expect(result.current.montage.doc.placements).toContainEqual(own);
+      expect(mocks.plan).not.toHaveBeenCalled();
+    });
+
     it('wait for the words and the clips to be read', () => {
       const { result } = harness([laid()], null, { answer, at: 1 });
       act(() => result.current.free.known(context()));
@@ -938,6 +954,7 @@ describe('usePlan', () => {
       });
       const read = reading();
       const [composed, setComposed] = useState<string | null>(null);
+      const [answer, setAnswer] = useState<InsertsAnswer | null>(null);
       const plan = usePlan({
         teamId: 'space',
         scope: 'scope',
@@ -945,10 +962,12 @@ describe('usePlan', () => {
         reading: read,
         montage,
         composed,
+        answer,
         at: 1_000,
         onComposed: made => {
           onComposed(made);
           setComposed(made.composed);
+          setAnswer(made.answer);
         }
       });
       return {
@@ -988,6 +1007,43 @@ describe('usePlan', () => {
     expect(result.current.montage.doc.placements.length).toBeGreaterThan(0);
     act(() => result.current.montage.undo());
     expect(result.current.montage.doc.placements).toEqual([]);
+  });
+
+  it('says that «auto» found nothing to lay, and only while there is nothing', async () => {
+    mocks.plan.mockResolvedValue({
+      plan: { parts: [{ first: 0, last: 0, folder: '', kind: 'fill' }], wish: [], without: [] },
+      price: 3,
+      reused: false
+    });
+    const auto: InsertsSetup = { ...setup, timing: { ...setup.timing, mode: 'auto' } };
+    const { result } = harness(vi.fn(), [], auto);
+    // Before the words are matched there is nothing to say, and nothing to draw.
+    expect(result.current.plan).toMatchObject({ state: 'ready', problem: null, places: [] });
+    act(() => result.current.plan.run());
+    await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
+    expect(result.current.montage.doc.placements).toEqual([]);
+    expect(result.current.plan.problem).toBe('no-match');
+    const own = { ...blankDoc(), placements: [placement(1)] };
+    act(() => result.current.montage.replace([own, own]));
+    expect(result.current.plan.problem).toBeNull();
+  });
+
+  it('says nothing of a lane the person emptied', async () => {
+    mocks.plan.mockResolvedValue({
+      plan: { parts: [{ first: 0, last: 0, folder: 'A', kind: 'theme' }], wish: [], without: [] },
+      price: 3,
+      reused: false
+    });
+    const auto: InsertsSetup = {
+      ...setup,
+      timing: { ...setup.timing, mode: 'auto', leadInSeconds: 0 }
+    };
+    const { result } = harness(vi.fn(), [], auto);
+    act(() => result.current.plan.run());
+    await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
+    expect(result.current.montage.doc.placements.length).toBeGreaterThan(0);
+    act(() => result.current.montage.replace([blankDoc(), blankDoc()]));
+    expect(result.current.plan.problem).toBeNull();
   });
 
   it('changes only the inserts: the hook, its volume and the music that stand stay, in one step to undo', async () => {

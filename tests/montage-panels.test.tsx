@@ -11,7 +11,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { InsertPlacement } from '@video-compressor/shared';
+import type { InsertPlacement, InsertTimingSettings } from '@video-compressor/shared';
 import { RecipeFoot, RecipePanel, recipeFoot } from '../apps/web/src/inserts/RecipePanel';
 import {
   ToastContextOverride,
@@ -195,6 +195,11 @@ describe('recipeFoot', () => {
       foot({ plan: plan({ state: 'waiting', problem }) })?.body;
     expect(said('short-clips')).toEqual({ kind: 'problem', text: 'insertsClipsShort' });
     expect(said('no-room')).toEqual({ kind: 'problem', text: 'insertsNoRoom' });
+    // Said of the montage there is, not of one to pay for.
+    expect(foot({ plan: plan({ state: 'fresh', problem: 'no-match' }) })?.body).toEqual({
+      kind: 'problem',
+      text: 'insertsNoMatch'
+    });
   });
 
   it('has no foot when the montage on screen is made from this very recipe', () => {
@@ -961,26 +966,26 @@ describe('RecipePanel', () => {
       } as unknown as RecipeModel
     };
   };
-  const panel = (
+  const panelOf = (
     recipeModel: RecipeModel,
     over: Partial<React.ComponentProps<typeof RecipePanel>> = {}
-  ) =>
-    render(
-      <RecipePanel
-        recipe={recipeModel}
-        reading={reading()}
-        plan={plan()}
-        made={false}
-        agent={<p>Install the app</p>}
-        library={library}
-        sights={NO_SIGHTS}
-        onPick={vi.fn()}
-        assisted
-        laid={1}
-        onLay={null}
-        {...over}
-      />
-    );
+  ) => (
+    <RecipePanel
+      recipe={recipeModel}
+      reading={reading()}
+      plan={plan()}
+      made={false}
+      agent={<p>Install the app</p>}
+      library={library}
+      sights={NO_SIGHTS}
+      onPick={vi.fn()}
+      assisted
+      laid={1}
+      onLay={null}
+      {...over}
+    />
+  );
+  const panel = (...input: Parameters<typeof panelOf>) => render(panelOf(...input));
 
   it('shows nothing that leads only to the AI to a person known to have no bought space', () => {
     primeCellsVisible(false);
@@ -1121,9 +1126,56 @@ describe('RecipePanel', () => {
       await user.type(screen.getByLabelText(field), `${keys}{Enter}`);
       return change.mock.lastCall?.[0].timing;
     };
-    expect(await ask('New insert every', '1')).toEqual({ ...timing, everySeconds: 4 });
+    expect(await ask('New insert every, to', '1')).toEqual({
+      ...timing,
+      everySeconds: 4,
+      untilSeconds: 6
+    });
     expect(await ask('First insert after', '2')).toEqual(timing);
     expect(await ask('First insert after', '0')).toEqual({ ...timing, leadInSeconds: 0 });
+  });
+
+  it('takes a range from two fields, in order whichever is typed first', async () => {
+    const Live = () => {
+      const [timing, setTiming] = React.useState<InsertTimingSettings>({
+        mode: 'fixed',
+        everySeconds: 6,
+        leadInSeconds: 3
+      });
+      const { recipe } = model({ timing });
+      const change: RecipeModel['change'] = next => next.timing && setTiming(next.timing);
+      return panelOf({ ...recipe, change });
+    };
+    render(<Live />);
+    const user = userEvent.setup();
+    const row = () => screen.getByRole('button', { name: /^Rhythm/u }).textContent;
+    const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+    const type = async (name: string, keys: string) => {
+      await user.clear(field(name));
+      await user.type(field(name), keys);
+      await user.tab();
+    };
+    const from = 'New insert every, from';
+    const to = 'New insert every, to';
+    expect(row()).toBe('Every 6 s');
+    await user.click(screen.getByRole('button', { name: /^Rhythm/u }));
+    expect([field(from).value, field(to).value]).toEqual(['6', '6']);
+    await type(from, '3');
+    expect(row()).toBe('Every 3–6 s');
+    await type(from, '9');
+    expect([field(from).value, field(to).value]).toEqual(['6', '9']);
+    expect(row()).toBe('Every 6–9 s');
+    await type(to, '6');
+    expect(row()).toBe('Every 6 s');
+
+    await user.click(screen.getByRole('radio', { name: 'Auto' }));
+    expect(row()).toBe('Auto, from 3 s');
+    expect(screen.queryByLabelText(from)).toBeNull();
+    expect(field('First insert after').value).toBe('3');
+    await type('At most once every', '8');
+    expect(row()).toBe('Auto, from 8 s');
+    await user.click(screen.getByRole('radio', { name: 'With pauses' }));
+    expect(row()).toBe('Every 6 s');
   });
 
   it('puts the foot under the scroll: the compose button with its price, and the app’s note', () => {
@@ -1176,6 +1228,10 @@ describe('RecipeFoot', () => {
     cleanup();
     // What keeps the montage from being composed is not said to a person who lays it by hand.
     expect(draw({ plan: plan({ problem: 'no-room' }) }).container.firstChild).toBeNull();
+    cleanup();
+    // One composed before has a rhythm still, and is told why it is empty.
+    draw({ plan: plan({ state: 'fresh', problem: 'no-match' }) });
+    expect(screen.getByText(/names nothing the folders have/u)).toBeTruthy();
     cleanup();
     // Not known yet: the step is there, without a price.
     primeCellsVisible(null);

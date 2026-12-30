@@ -6606,6 +6606,15 @@ export const en = {
   insertsTimingFull: 'No pauses',
   insertsEvery: 'New insert every',
   insertsLeadIn: 'First insert after',
+  // The rhythm of the inserts: a range, and «Auto».
+  insertsTimingAuto: 'Auto',
+  insertsEveryFrom: 'New insert every, from',
+  insertsEveryTo: 'New insert every, to',
+  insertsApart: 'At most once every',
+  montageRhythmRange: 'Every {from}–{to} s',
+  montageRhythmAuto: 'Auto, from {every} s',
+  insertsNoMatch:
+    'The video names nothing the folders have. Add other folders or choose “With pauses”.',
   insertsZoomCombo: 'Combo zoom',
   insertsZoomAlternate: 'Alternating',
   insertsZoomIn: 'Push in',

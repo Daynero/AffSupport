@@ -6578,6 +6578,15 @@ export const uk: Record<keyof typeof en, string> = {
   insertsTimingFull: 'Без пауз',
   insertsEvery: 'Нова вставка кожні',
   insertsLeadIn: 'Перша вставка не раніше',
+  // The rhythm of the inserts: a range, and «Auto».
+  insertsTimingAuto: 'Авто',
+  insertsEveryFrom: 'Нова вставка кожні, від',
+  insertsEveryTo: 'Нова вставка кожні, до',
+  insertsApart: 'Не частіше ніж раз на',
+  montageRhythmRange: 'Кожні {from}–{to} с',
+  montageRhythmAuto: 'Авто, від {every} с',
+  insertsNoMatch:
+    'У відео не згадано того, що є в папках. Додайте інші папки або оберіть «З паузами».',
   insertsZoomCombo: 'Комбо-зум',
   insertsZoomAlternate: 'По черзі',
   insertsZoomIn: 'Наїзд',

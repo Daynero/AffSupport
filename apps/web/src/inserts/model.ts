@@ -127,8 +127,11 @@ export interface PlanModel {
    * `running`; `fresh`: the montage on screen was made with exactly this recipe.
    */
   state: 'waiting' | 'ready' | 'running' | 'fresh';
-  /** Why nothing can be composed of what was read: said before anything is paid for. */
-  problem: 'short-clips' | 'no-room' | null;
+  /**
+   * Why nothing can be composed of what was read: said before anything is paid for. `no-match`
+   * is said after: the words name nothing the folders have, and the `auto` rhythm lays nothing.
+   */
+  problem: 'short-clips' | 'no-room' | 'no-match' | null;
   /** In чарунки; null until the video was read. */
   price: number | null;
   /** How many variations a press adds to the montage there is; 0 when it makes a new one. */
