@@ -234,7 +234,7 @@ describe('the shares on a montage that stands', () => {
     shares: InsertShare[],
     change: Partial<InsertsCut> = {}
   ) => {
-    const { timing: _, ...cut } = cutOf(TWELVE, { shares, ...change });
+    const cut = cutOf(TWELVE, { shares, ...change });
     return reshareInserts(cut, [{ hook: null, placements }])[0];
   };
 

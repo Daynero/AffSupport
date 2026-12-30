@@ -813,7 +813,8 @@ function withinReach(answer: InsertsAnswer, { room, pools }: Library): InsertsAn
     themes: answer.themes.map((theme): PhraseTheme => {
       if (!theme.folder || seen(theme)) return theme;
       const { family, inside } = pools.get(theme.folder) ?? {};
-      const { also: _, ...rest } = theme;
+      const rest = { ...theme };
+      delete rest.also;
       if (family && seen({ folder: family })) return { ...rest, folder: family };
       if (!inside || !seen({ folder: inside })) return theme;
       return { ...rest, folder: inside, kind: theme.kind === 'theme' ? 'near' : theme.kind };
