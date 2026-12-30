@@ -72,8 +72,9 @@ export function interleave<T>(items: readonly { value: T; count: number }[]): T[
 }
 
 /**
- * How many of `total` inserts each share asks for; null for one that says no number. What the
- * shares leave is nobody's: «50 %» of seven is four. More than a whole is brought down to it.
+ * How many of `total` inserts each share asks for, to the nearest one; null for one that says no
+ * number. What the shares leave is nobody's: «50 %» of seven is four, «40 %» of six is two. Shares
+ * that make a whole fill it, and more than a whole is brought down to it.
  */
 export function shareCounts(
   shares: readonly Pick<InsertShare, 'share'>[],
@@ -81,7 +82,9 @@ export function shareCounts(
 ): (number | null)[] {
   const said = shares.map(({ share }) => Math.min(1, Math.max(0, share ?? 0)));
   const sum = said.reduce((acc, share) => acc + share, 0);
-  const counts = apportion([...said, Math.max(0, 1 - sum)], total);
+  const nearest = said.map(share => Math.round(share * total));
+  const fits = sum < 0.995 && nearest.reduce((acc, count) => acc + count, 0) <= total;
+  const counts = fits ? nearest : apportion([...said, Math.max(0, 1 - sum)], total);
   return shares.map(({ share }, at) => (share === null ? null : counts[at]));
 }
 
@@ -275,13 +278,13 @@ export function seatShares(
 // ---------------------------------------------------------------- what does not go together
 
 /**
- * What is said of a phone, a site, an order or a price: the talk is over to business there. Stems
+ * What is said of a phone, a site, an app, an order or a price: the talk is over to business there. Stems
  * in the languages the videos are in; a word that is missed only leaves the place as any other.
  */
 const TRADE =
-  /(?:^|[^\p{L}])(?:телефон|подзвон|зателефон|дзвін|дзвон|звон|позвон|номер|сайт|посилан|ссылк|замов|зака[зж]|ціна|ціни|ціну|ціною|цена|цены|цену|ценой|грив|грн|рубл|долар|доллар|євро|евро|знижк|скидк|акці|акци|доставк|оплат|phone|telefon|teléfono|telefono|call(?:\p{L}{0,3})(?!\p{L})|website|web|site|siparişi?|comand|zamów|pedido|pedir|encomend|order|bestell|price|preis|preț|pret(?!\p{L})|precio|preço|prezzo|fiyat|cena|cene|discount|indirim|reducere|rabat|descuento|desconto|sconto|delivery|kargo|livrare|dostaw|envío)|[€$₴₺₽£]/iu;
+  /(?:^|[^\p{L}])(?:телефон|подзвон|зателефон|дзвін|дзвон|звон|позвон|номер|сайт|посилан|ссылк|замов|зака[зж]|ціна|ціни|ціну|ціною|цена|цены|цену|ценой|грив|грн|рубл|долар|доллар|євро|евро|знижк|скидк|акці|акци|доставк|оплат|застосун|завантаж|прилож|скача|кнопк|натисн|нажм|phone|telefon|teléfono|telefono|call(?:\p{L}{0,3})(?!\p{L})|website|web|site|siparişi?|comand|zamów|pedido|pedir|encomend|order|bestell|price|preis|preț|pret(?!\p{L})|precio|preço|prezzo|fiyat|cena|cene|discount|indirim|reducere|rabat|descuento|desconto|sconto|delivery|app(?!\p{L})|download|button|click|tıkla|uygulama|kargo|livrare|dostaw|envío)|[€$₴₺₽£]/iu;
 
-/** Whether these words are of a phone, a site, an order or a price. */
+/** Whether these words are of a phone, a site, an app, an order or a price. */
 export const aboutTrade = (text: string): boolean => TRADE.test(text);
 
 /** A body, an illness or what is between two people: out of place beside a phone and a price. */
