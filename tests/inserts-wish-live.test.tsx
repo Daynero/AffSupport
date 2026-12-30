@@ -265,6 +265,12 @@ describe('what the rows under the wish say', () => {
     expect(onApply).toHaveBeenCalledOnce();
   });
 
+  it('nothing of missing clips while they are still being read', () => {
+    show(stateOf('50% міста', filled('')[0]!, []));
+    expect(screen.getByText('Місто 50% · 4 of 16')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('that the folder has too few clips, with nothing to press', () => {
     const few = [...clipsOf('Гори'), ...clipsOf('Море'), ...clipsOf('Ліс'), ...clipsOf('Місто', 5)];
     show(stateOf('50% міста', filled('50% міста', few)[0]!, few));

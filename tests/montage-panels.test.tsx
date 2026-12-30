@@ -320,6 +320,7 @@ function captionProps(over: Record<string, unknown> = {}) {
     clock: clockAt(0).clock,
     captionFocus: null,
     onCaptionText: vi.fn(),
+    onRemove: vi.fn(),
     ...over
   };
 }

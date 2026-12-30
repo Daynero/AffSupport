@@ -197,6 +197,7 @@
     "apps/agent/src/team-bridge/tail-video-refusals.ts": 90,
     "apps/agent/src/team-bridge/transfer.ts": 90,
     "packages/shared/src/inserts-ask.ts": 95,
+    "packages/shared/src/inserts-mix.ts": 95,
     "packages/shared/src/inserts-plan.ts": 95,
     "packages/shared/src/team/space-read.ts": 95,
     "packages/shared/src/team/space-share-read.ts": 90,
