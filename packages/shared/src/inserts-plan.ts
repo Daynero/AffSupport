@@ -863,7 +863,7 @@ export interface ShareTally extends InsertShare {
   /** How many the share comes to; null for one that says no number. */
   wanted: number | null;
   total: number;
-  /** The folders have fewer clips than the share asks for. */
+  /** The folders gave what they have, and it is fewer than the share asks for. */
   short: boolean;
 }
 
@@ -880,12 +880,14 @@ export function tallyShares(
       inShare(share, folders.get(clipKey) ?? folder)
     ).length;
     const most = wanted[at] ?? 0;
+    const has = count < most ? footage(clips, share) : most;
     return {
       ...share,
       count,
       wanted: wanted[at] ?? null,
       total: placements.length,
-      short: count < most && footage(clips, share) < most
+      // None of them there, and some to be had: they were not asked for yet.
+      short: has < most && (count > 0 || has === 0)
     };
   });
 }

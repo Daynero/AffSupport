@@ -30,7 +30,9 @@ export function wishState({
   asked: boolean;
 }): WishState {
   const { shares: said, undone } = readWish(setup.wish, wishFolders(setup));
-  const shares = tallyShares(said, placements, clips.map(insertClipOf));
+  const tally = tallyShares(said, placements, clips.map(insertClipOf));
+  // Clips that are still being read are not clips that ran out.
+  const shares = clips.length ? tally : tally.map(share => ({ ...share, short: false }));
   return {
     shares,
     apart:

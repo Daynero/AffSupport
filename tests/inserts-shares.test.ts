@@ -136,6 +136,11 @@ describe('a share of the wish', () => {
     expect(tallyShares([city(0.5)], laid, few)).toEqual([
       { ...city(0.5), count: 4, wanted: 6, total: 12, short: true }
     ]);
+    // Laid before the share was asked for: the four are still to be had.
+    const none = laid.filter(({ folder }) => folder !== city(0.5).folders[0]);
+    expect(tallyShares([city(0.5)], none, few)[0]).toMatchObject({ count: 0, short: false });
+    const gone = few.filter(({ folder }) => folder !== city(0.5).folders[0]);
+    expect(tallyShares([city(0.5)], none, gone)[0]).toMatchObject({ count: 0, short: true });
   });
 
   it('gives more of a folder when no number is said', () => {
