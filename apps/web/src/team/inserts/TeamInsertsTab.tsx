@@ -5,10 +5,11 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { INSERTS_MAX_FOLDERS } from '@video-compressor/shared';
+import { INSERTS_MAX_FOLDERS, INSERT_SHOWN_MIN_MS } from '@video-compressor/shared';
 import {
   addInsertRoots,
   crewApi,
+  readGivenClips,
   readInsertsWork,
   setInsertRoot,
   SPACE_INSERTS_MAX_CLIPS,
@@ -18,6 +19,9 @@ import {
 import { ErrorState } from '../../components/ui/index';
 import { useCredits } from '../../credits/store';
 import { useAiWithheld } from '../../credits/access';
+import { useOptionalAgentStatus } from '../../AgentContext';
+import { useOptionalAuth } from '../../auth/AuthContext';
+import { counted as countedText } from '../../billing/counted';
 import { formatMoment } from '../../format';
 import { useI18n } from '../../i18n';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
@@ -25,8 +29,9 @@ import { teamErrorMessageFor } from '../errors';
 import { dayAndMonth } from '../lobby/day-and-month';
 import { CrewShares } from '../crew/CrewShares';
 import { useStorageWords } from '../storage/useSpaceStorage';
+import { useOptionalSpaceAccess } from '../tariffs/useSpaceAccess';
 import { CrewMembership, CrewView } from './CrewView';
-import { crewStore, insertsReview, refreshGivenInserts } from './givenStore';
+import { crewStore, insertsReview, refreshGivenInserts, useGivenInserts } from './givenStore';
 import {
   clipsOf,
   insertBatches,
@@ -95,13 +100,50 @@ function useOffer(teamId: string, review: InsertsReview | null | undefined, idle
   }, [review, paid, batches, waiting, withheld, status]);
 }
 
-function SpaceInserts({ teamId, client }: { teamId: string; client: FolderPickerClient }) {
+/** Of what the space gives, how many clips are too short for a montage to take. */
+function useShortClips(teamId: string, version: number | null): number {
+  const given = useGivenInserts(teamId);
+  const folders = (given?.sources ?? [])
+    .filter(source => source.teamId === teamId)
+    .flatMap(source => source.roots.flatMap(root => root.groups.map(group => group.id)))
+    .join();
+  const [short, setShort] = useState(0);
+  useEffect(() => {
+    if (version === null || !folders) return setShort(0);
+    const reading = new AbortController();
+    readGivenClips(teamId, teamId, folders.split(','), reading.signal).then(
+      read => {
+        if (reading.signal.aborted) return;
+        const clips = new Map(
+          read.flatMap(folder => folder.clips.map(clip => [clip.id, clip.durationMs] as const))
+        );
+        setShort([...clips.values()].filter(ms => ms !== null && ms < INSERT_SHOWN_MIN_MS).length);
+      },
+      () => undefined
+    );
+    return () => reading.abort();
+  }, [teamId, version, folders]);
+  return short;
+}
+
+function SpaceInserts({
+  teamId,
+  client,
+  alone
+}: {
+  teamId: string;
+  client: FolderPickerClient;
+  /** In a team that does not take its inserts yet: they are read in this space only. */
+  alone: boolean;
+}) {
   const { t, language } = useI18n();
   const { value: review, error: unread } = insertsReview.use(teamId);
   const own = useInsertsRun(teamId);
   const { status } = useCredits();
   const [picking, setPicking] = useState(false);
   const [refused, setRefused] = useState<unknown>(null);
+  const agent = useOptionalAgentStatus();
+  const short = useShortClips(teamId, review?.ready?.version ?? null);
   const theirs = own.run ? null : (review?.run ?? null);
   const offer = useOffer(teamId, review, !own.run && !theirs?.live);
 
@@ -164,6 +206,15 @@ function SpaceInserts({ teamId, client }: { teamId: string; client: FolderPicker
         price={offer.price}
         missing={offer.missing}
         preparing={review?.preparing ?? 0}
+        // The frames a clip is looked at by are made by the app, on this computer.
+        noAgent={
+          agent !== null &&
+          agent.connection !== 'connected' &&
+          (offer.waiting > 0 || (review?.preparing ?? 0) > 0)
+        }
+        blocked={review ? !givesWithoutLooking(review) : true}
+        short={short}
+        alone={alone}
         limit={
           folders > INSERTS_MAX_FOLDERS
             ? t('teamInsertsTooMany', { count: folders, max: INSERTS_MAX_FOLDERS })
@@ -185,7 +236,7 @@ function SpaceInserts({ teamId, client }: { teamId: string; client: FolderPicker
               : teamErrorMessageFor(failed, t)
             : null
         }
-        spaces={review && review.spaces > 1 ? review.spaces : null}
+        spaces={!alone && review && review.spaces > 1 ? review.spaces : null}
         onAdd={() => setPicking(true)}
         onLeaving={(id, leaving) => void change(() => setInsertRoot(teamId, id, { leaving }))}
         onDescribe={(id, description) =>
@@ -227,7 +278,17 @@ function SpaceInserts({ teamId, client }: { teamId: string; client: FolderPicker
 
 function SpaceCrew({ teamId, crew }: { teamId: string; crew: Crew }) {
   const { t, language } = useI18n();
-  const { shortLine } = useStorageWords();
+  const { shortLine, bytes } = useStorageWords();
+  const email = useOptionalAuth()?.user?.email ?? null;
+  const access = useOptionalSpaceAccess();
+  const recheck = access?.recheck;
+  const joined = crew.role === 'joined';
+  // The days of the own plan stand from the day the space joined: the reply read before has none.
+  useEffect(() => {
+    if (joined) void recheck?.();
+  }, [joined, recheck]);
+  const onTeam = access?.access?.teams.find(team => team.teamId === teamId)?.tariff.onTeam;
+  const ownDays = onTeam?.ownDaysLeft ?? 0;
   const [busy, setBusy] = useState<string | null>(null);
   const [refused, setRefused] = useState<unknown>(null);
   /** Whether it was done; what the team takes may be another thing after it. */
@@ -257,6 +318,7 @@ function SpaceCrew({ teamId, crew }: { teamId: string; crew: Crew }) {
               capacityBytes: BigInt(capacityBytes)
             })
           }))}
+          ownEmail={email}
           asks={crew.asks.map(ask => ({ ...ask, until: dayAndMonth(ask.until, language) }))}
           busy={busy}
           onGives={(id, on) => void act(id, () => crewApi.setGives(teamId, id, on))}
@@ -272,6 +334,13 @@ function SpaceCrew({ teamId, crew }: { teamId: string; crew: Crew }) {
           gives={crew.gives}
           clips={crew.clips}
           spaces={crew.spaces}
+          afterLeaving={
+            !onTeam
+              ? null
+              : ownDays > 0
+                ? t('crewLeaveOwn', { days: countedText(language, 'day', ownDays) })
+                : t('crewLeavePlain')
+          }
           busy={busy !== null}
           onJoin={() => undefined}
           onDecline={() => undefined}
@@ -287,6 +356,14 @@ function SpaceCrew({ teamId, crew }: { teamId: string; crew: Crew }) {
       <CrewShares
         teamId={teamId}
         crew={crew.role === 'head' ? crew.spaces.map(({ id }) => id).join() : crew.role}
+        used={
+          crew.role === 'head'
+            ? id => {
+                const space = crew.spaces.find(item => item.id === id);
+                return space && bytes(space.usedBytes);
+              }
+            : undefined
+        }
         onGiven={() => void crewStore.refresh(teamId)}
       />
     </>
@@ -297,7 +374,17 @@ export function TeamInsertsTab({ teamId, client }: { teamId: string; client: Fol
   const crew = crewStore.use(teamId).value;
   return (
     <>
-      <SpaceInserts teamId={teamId} client={client} />
+      <SpaceInserts
+        teamId={teamId}
+        client={client}
+        alone={
+          crew?.role === 'joined'
+            ? crew.gives !== 'on'
+            : crew?.role === 'head' &&
+              crew.spaces.length > 1 &&
+              crew.spaces.some(space => space.own && space.gives !== 'on')
+        }
+      />
       {crew && crew.role !== 'none' && <SpaceCrew teamId={teamId} crew={crew} />}
     </>
   );

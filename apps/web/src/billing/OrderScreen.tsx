@@ -338,7 +338,20 @@ export function OrderScreen({
                 </div>
               )}
               <div className={boost > 0 ? 'is-gift' : undefined}>
-                <dt>{t('billingCellsPerDay')}</dt>
+                <dt>
+                  {t('billingCellsPerDay')}
+                  {order.buyers + order.helpers > 1 && (
+                    <small className="block">
+                      {t(order.helpers > 0 ? 'billingCellsEachBoth' : 'billingCellsEach', {
+                        n: numberText(
+                          language,
+                          billingPlan(overview.catalog, order.planCode)?.cells ?? 0
+                        ),
+                        helper: numberText(language, overview.catalog.helper.cells)
+                      })}
+                    </small>
+                  )}
+                </dt>
                 <dd>
                   <Tween value={cells + boost} format={value => numberText(language, value)} />
                 </dd>

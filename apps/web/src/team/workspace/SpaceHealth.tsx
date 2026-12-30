@@ -65,6 +65,8 @@ export interface SpaceHealthProps {
   background?: { status: BackgroundRecoveryStatus | null; errorCode: string | null };
   updaterHref: string;
   onUpdaterNavigate: (event: MouseEvent<HTMLAnchorElement>) => void;
+  /** The catalogs are the reader's to look at: their row is in the panel. */
+  catalogs?: boolean;
   /** Opens the batch that is running. */
   onOpenProcess: () => void;
 }
@@ -471,21 +473,23 @@ function HealthPanel({
     <div className="team-space-health-panel">
       <p className="team-space-health-heading">{t('spaceHealthTitle')}</p>
       <ul className="team-space-health-rows">
-        {ROW_ORDER.map(source => (
-          <li key={source} className="team-space-health-row" data-tone={tones[source]}>
-            <span className="team-space-health-icon">
-              <ToneIcon tone={tones[source]} />
-            </span>
-            <span className="team-space-health-copy">
-              <strong>{t(SOURCE_NAME[source])}</strong>
-              <span>{rows[source].status}</span>
-            </span>
-            {rows[source].action}
-            {rows[source].detail && (
-              <div className="team-space-health-detail">{rows[source].detail}</div>
-            )}
-          </li>
-        ))}
+        {ROW_ORDER.filter(source => source !== 'updater' || props.catalogs !== false).map(
+          source => (
+            <li key={source} className="team-space-health-row" data-tone={tones[source]}>
+              <span className="team-space-health-icon">
+                <ToneIcon tone={tones[source]} />
+              </span>
+              <span className="team-space-health-copy">
+                <strong>{t(SOURCE_NAME[source])}</strong>
+                <span>{rows[source].status}</span>
+              </span>
+              {rows[source].action}
+              {rows[source].detail && (
+                <div className="team-space-health-detail">{rows[source].detail}</div>
+              )}
+            </li>
+          )
+        )}
       </ul>
     </div>
   );

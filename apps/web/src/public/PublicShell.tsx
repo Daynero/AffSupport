@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode, type Ref } from 'react';
+import { useOptionalAuth } from '../auth/AuthContext';
 import { EnvironmentBadge } from '../components/EnvironmentBadge';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { SotyLogo } from '../components/SotyLogo';
@@ -33,6 +34,9 @@ const META: Record<PublicPage, { title: TranslationKey; description: Translation
  * The frame every open page shares: the bar, the footer and the page's own address in the
  * tab. It imports nothing from the team space, so a guest never downloads it (093, FR-005).
  */
+/** Where a person who is signed in goes from here. */
+const SPACES_LOBBY = '/team?all=1';
+
 export function PublicShell({
   page,
   mini,
@@ -44,6 +48,8 @@ export function PublicShell({
   children: ReactNode;
 }) {
   const { t } = useI18n();
+  const signedIn = Boolean(useOptionalAuth()?.session);
+  const entry = signedIn ? SPACES_LOBBY : '/login';
   useRootMark('publicHome');
   usePublicMeta(META[page].title, META[page].description);
 
@@ -110,10 +116,10 @@ export function PublicShell({
           <LanguageSwitch />
           <a
             className={uiClasses('button', { color: 'neutral', variant: 'outline', size: 'md' })}
-            href="/login"
-            onClick={event => internalLink(event, '/login')}
+            href={entry}
+            onClick={event => internalLink(event, entry)}
           >
-            {t('publicNavSignIn')}
+            {t(signedIn ? 'publicNavSpaces' : 'publicNavSignIn')}
           </a>
         </div>
       </header>

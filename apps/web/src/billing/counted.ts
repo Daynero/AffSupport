@@ -16,6 +16,7 @@ const COUNTED = {
   day: ['billingDaysOne', 'billingDaysFew', 'billingDaysMany'],
   month: ['billingMonthsOne', 'billingMonthsFew', 'billingMonthsMany'],
   cell: ['billingCellsOne', 'billingCellsFew', 'billingCellsMany'],
+  space: ['billingSpacesOne', 'billingSpacesFew', 'billingSpacesMany'],
   minute: ['billingMinutesOne', 'billingMinutesFew', 'billingMinutesMany']
 } as const satisfies Record<string, readonly [TranslationKey, TranslationKey, TranslationKey]>;
 

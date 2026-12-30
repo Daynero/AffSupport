@@ -14,7 +14,8 @@ import { useOptionalTeam } from '../team/TeamContext';
 import { InvoiceScreen, leaveToPay } from './InvoiceScreen';
 import { OrderScreen } from './OrderScreen';
 import { PlanChooser } from './PlanChooser';
-import { billingRoute, parseBillingRoute, type BillingRoute } from './route';
+import { lastOrder } from './last-order';
+import { billingRoute, parseBillingRoute, type BillingOrder, type BillingRoute } from './route';
 import { SpaceScreen, SpacesScreen, Unsettled } from './SpaceScreen';
 
 /** The lobby with the name already asked: the plan is paid, nothing is left to choose there. */
@@ -29,6 +30,13 @@ function spaceFor(overview: Extract<BillingOverview, { enabled: true }>): string
   if (overview.waiting) return null;
   return (overview.spaces.find(item => !item.subscription) ?? overview.spaces[0])?.id ?? null;
 }
+
+/** The plans as they were left for this order. */
+const plansOf = (space: string | null, order: BillingOrder): BillingRoute => {
+  if (order.kind !== 'plan') return { screen: 'home', space };
+  const { planCode: plan, buyers, helpers, storageGb, period } = order;
+  return { screen: 'plans', space, plan, terms: { buyers, helpers, storageGb, period } };
+};
 
 /**
  * Paying for Soty (099): plans, the order, the invoice and what a space has. A chunk of its own;
@@ -144,6 +152,7 @@ export default function BillingPage({
           key={place.invoice}
           id={place.invoice}
           transaction={place.transaction}
+          closed={overview?.enabled === false}
           client={client}
           trial={trial}
           onGo={go}
@@ -205,12 +214,7 @@ export default function BillingPage({
           }
           code={code}
           client={client}
-          onBack={() =>
-            go({
-              screen: order.kind === 'plan' ? 'plans' : 'home',
-              space: named?.id ?? null
-            })
-          }
+          onBack={() => go(plansOf(named?.id ?? null, order))}
           onInvoice={started}
           onChanged={load}
         />
@@ -256,12 +260,21 @@ export default function BillingPage({
       <PlanChooser
         key={space?.id ?? 'new'}
         asked={place.screen === 'plans' ? place.plan : undefined}
+        terms={place.screen === 'plans' ? place.terms : undefined}
+        ended={space && !plan ? lastOrder(overview.invoices, space.id) : null}
         catalog={overview.catalog}
         current={plan}
         space={space?.id ?? null}
         storage={space?.storage ?? true}
         client={client}
-        onNext={order => go({ screen: 'order', space: space?.id ?? null, order })}
+        onNext={order => {
+          // What was chosen stays in the address: «Назад» of the browser comes back to it.
+          navigateTo(billingRoute(plansOf(space?.id ?? null, order)), {
+            replace: true,
+            motion: 'none'
+          });
+          go({ screen: 'order', space: space?.id ?? null, order });
+        }}
       />
     );
   }

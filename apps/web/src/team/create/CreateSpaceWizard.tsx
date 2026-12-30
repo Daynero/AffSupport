@@ -181,12 +181,16 @@ export function CreateSpaceWizard({
     <section className="team-create-wizard" aria-labelledby="team-create-title">
       <header className="team-create-wizard-header">
         <h1 id="team-create-title">{heading ?? t('teamCreateSpaceTitle')}</h1>
-        <p className="team-create-progress" aria-live="polite">
-          {t('teamCreateStepProgress', { current: stepNumber, total: totalSteps })}
-        </p>
+        {totalSteps > 1 && (
+          <p className="team-create-progress" aria-live="polite">
+            {t('teamCreateStepProgress', { current: stepNumber, total: totalSteps })}
+          </p>
+        )}
         {/* The line above already says which step this is; the bar is the same
             fact drawn, so it is not announced a second time. */}
-        <Progress decorative value={(stepNumber / totalSteps) * 100} size="xs" />
+        {totalSteps > 1 && (
+          <Progress decorative value={(stepNumber / totalSteps) * 100} size="xs" />
+        )}
       </header>
 
       {step.kind === 'name' ? (
@@ -194,6 +198,7 @@ export function CreateSpaceWizard({
           createTeam={submitName}
           onCreated={handleCreated}
           onCancel={onCancel}
+          last={totalSteps === 1}
           initialName={resumeName ?? suggestedName}
           hint={creating ? t('teamCreateStepNameHintR2') : undefined}
           blocked={full || notPermitted}

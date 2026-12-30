@@ -68,7 +68,9 @@ export function useCrewShares(
     if (mine !== turn.current) return;
     try {
       const next = await client.read(teamId);
-      if (mine === turn.current) show(next);
+      if (mine !== turn.current) return;
+      show(next);
+      setProblem(null);
     } catch (error) {
       if (mine === turn.current) setProblem(teamErrorMessageFor(error, words.current));
     }
@@ -124,5 +126,5 @@ export function useCrewShares(
     },
     [client, load, show, teamId]
   );
-  return { shares, problem, give };
+  return { shares, problem, give, load };
 }

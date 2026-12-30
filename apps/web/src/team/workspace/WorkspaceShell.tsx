@@ -111,6 +111,8 @@ import type { CatalogSearchFilters } from '@video-compressor/shared';
 import {
   Badge,
   IconButton,
+  Button,
+  PermissionState,
   Progress,
   RouteSkeleton,
   Spinner,
@@ -846,6 +848,17 @@ export function WorkspaceShell({
     if (next === 'studio' && studioLocked && !landings) askToUnlock('studio', open);
     else open();
   };
+  /** The section of an address that is not a content manager's: whose word opens it, and the way on. */
+  const notTheirs = (section: TranslationKey) => (
+    <div className="team-members-stack">
+      <PermissionState message={t('teamSectionRestricted', { section: t(section) })} />
+      <div>
+        <Button variant="soft" color="neutral" onClick={() => goToSection('explorer')}>
+          {t('teamSectionExplorer')}
+        </Button>
+      </div>
+    </div>
+  );
   const studioRoute = useCallback(
     (tool: string | null, project: string | null = null, shelf: 'ready' | null = null) =>
       buildTeamRoute({
@@ -1498,6 +1511,7 @@ export function WorkspaceShell({
                   <SpaceHeader
                     activeTeam={activeTeam}
                     teams={teams}
+                    catalogs={!content}
                     settingsOpen={Boolean(query?.settings)}
                     health={
                       activeTeam
@@ -1738,14 +1752,18 @@ export function WorkspaceShell({
                         data-section-panel="launches"
                       >
                         <Suspense fallback={<RouteSkeleton variant="list" label={t('loading')} />}>
-                          <Keep deps={[teamId, launchesShown, launchesQuery]}>
-                            <LaunchSpace
-                              key={`launches:${teamId}`}
-                              teamId={teamId}
-                              shown={launchesShown}
-                              query={launchesQuery}
-                              onNotFound={onLaunchMissing}
-                            />
+                          <Keep deps={[teamId, launchesShown, launchesQuery, content]}>
+                            {content ? (
+                              notTheirs('launchesTitle')
+                            ) : (
+                              <LaunchSpace
+                                key={`launches:${teamId}`}
+                                teamId={teamId}
+                                shown={launchesShown}
+                                query={launchesQuery}
+                                onNotFound={onLaunchMissing}
+                              />
+                            )}
                           </Keep>
                         </Suspense>
                       </div>
@@ -1807,13 +1825,17 @@ export function WorkspaceShell({
                         data-section-panel="accounts"
                       >
                         <Suspense fallback={<RouteSkeleton variant="list" label={t('loading')} />}>
-                          <Keep deps={[teamId, accountsFocus, onAccountMissing]}>
-                            <AccountSpace
-                              key={`accounts:${teamId}`}
-                              teamId={teamId}
-                              focusAgentId={accountsFocus}
-                              onFocusMissing={onAccountMissing}
-                            />
+                          <Keep deps={[teamId, accountsFocus, onAccountMissing, content]}>
+                            {content ? (
+                              notTheirs('teamSectionAccounts')
+                            ) : (
+                              <AccountSpace
+                                key={`accounts:${teamId}`}
+                                teamId={teamId}
+                                focusAgentId={accountsFocus}
+                                onFocusMissing={onAccountMissing}
+                              />
+                            )}
                           </Keep>
                         </Suspense>
                       </div>
@@ -1945,7 +1967,7 @@ export function WorkspaceShell({
                     onClose={() => moveTo(explorerRoute({ history: false }))}
                   />
                 )}
-                {query?.updater && (
+                {query?.updater && !content && (
                   <LazyCatalogUpdaterDialog
                     teamId={teamId}
                     preparing={restitchPreparer.preparing}

@@ -16,6 +16,7 @@ export function SpaceNameStep({
   initialName = '',
   hint,
   blocked = false,
+  last = false,
   children
 }: {
   createTeam: (name: string) => Promise<TeamContextSnapshot>;
@@ -27,6 +28,8 @@ export function SpaceNameStep({
   hint?: string;
   /** Continue is not offered, and `children` says why (the limit of spaces, 20261229400000). */
   blocked?: boolean;
+  /** Nothing is asked after the name: the button creates the space. */
+  last?: boolean;
   /** Drawn under the name. */
   children?: ReactNode;
 }) {
@@ -98,7 +101,7 @@ export function SpaceNameStep({
           loading={submitting}
           disabled={!name.trim() || blocked}
         >
-          {t('teamCreateContinue')}
+          {t(last ? 'teamCreateSpace' : 'teamCreateContinue')}
         </Button>
       </div>
     </Card>

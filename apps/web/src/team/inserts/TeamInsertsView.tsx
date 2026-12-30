@@ -67,6 +67,14 @@ export interface TeamInsertsViewProps {
   missing: number;
   /** Clips whose frames are still being made: they are looked at after that. */
   preparing: number;
+  /** The Soty app is not on here, and clips wait for it. */
+  noAgent?: boolean;
+  /** Without it one press has nothing to do. */
+  blocked?: boolean;
+  /** Of the clips the team takes, too short for a montage. */
+  short?: number;
+  /** The space is in a team that does not take its inserts yet. */
+  alone?: boolean;
   /** More folders or clips than the studio reads. */
   limit: string | null;
   run: TeamInsertsRun | null;
@@ -103,6 +111,9 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
               </Badge>
             )}
             <span>{t('teamInsertsReady', { count: ready.clips, when: ready.when })}</span>
+            {Boolean(props.short) && (
+              <span>{t('teamInsertsShort', { count: props.short ?? 0 })}</span>
+            )}
           </span>
         )
       }
@@ -124,6 +135,7 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
               ))}
             </ul>
           )}
+          {props.alone && <p className="team-inserts-preparing">{t('teamInsertsAlone')}</p>}
           <div className="team-inserts-foot">
             <Button
               variant={roots.length ? 'ghost' : 'solid'}
@@ -138,7 +150,12 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
             {/* Whoever still has чарунки today can take the next part of somebody else's run. */}
             {(!run || (run.tomorrow && run.by !== null)) && <Refresh {...props} />}
           </div>
-          <Collapse open={props.preparing > 0 && !working}>
+          <Collapse open={Boolean(props.noAgent) && !working}>
+            <p className="team-inserts-preparing" role="status">
+              {t('teamInsertsAgent')}
+            </p>
+          </Collapse>
+          <Collapse open={props.preparing > 0 && !props.noAgent && !working}>
             <p className="team-inserts-preparing" role="status">
               {t('teamInsertsPreparing', { count: props.preparing })}
             </p>
@@ -176,6 +193,7 @@ function Refresh(props: TeamInsertsViewProps) {
           price={price}
           missing={missing}
           foot
+          disabled={props.noAgent && props.blocked}
           onPress={props.onRefresh}
         />
       )}
@@ -239,7 +257,16 @@ function Root({
   const Icon = root.state === 'live' ? Folder : FolderX;
   const names = root.changes[last];
   return (
-    <li className="team-inserts-root" data-state={live ? 'live' : 'away'}>
+    <li
+      className="team-inserts-root"
+      data-state={live ? 'live' : 'away'}
+      onKeyDown={event => {
+        // The list answers first: the settings around it stay open.
+        if (event.key !== 'Escape' || shown === null) return;
+        event.stopPropagation();
+        setShown(null);
+      }}
+    >
       <div className="team-inserts-row">
         <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         <span className="team-inserts-copy">

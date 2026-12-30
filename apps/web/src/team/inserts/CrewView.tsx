@@ -14,6 +14,9 @@ import {
 } from '../../components/ui/index';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { MemberRowMenu } from '../members/MemberList';
+import { readersText } from './readers';
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 
 /** `asked`: the head wants the inserts of a space, and its owner has not answered. */
 export type CrewGives = 'on' | 'off' | 'asked';
@@ -48,6 +51,7 @@ export interface CrewAskRow {
 export function CrewView({
   spaces,
   asks = [],
+  ownEmail = null,
   busy,
   onGives,
   onAsk,
@@ -56,6 +60,8 @@ export function CrewView({
 }: {
   spaces: readonly CrewSpaceRow[] | null;
   asks?: readonly CrewAskRow[];
+  /** The head's own: it is nobody to ask. */
+  ownEmail?: string | null;
   /** The space or the ask being changed right now. */
   busy: string | null;
   /** Of another's space: on asks its owner, off takes the ask (or the inserts) back. */
@@ -71,9 +77,19 @@ export function CrewView({
   const [email, setEmail] = useState('');
   const [sending, setSending] = useState(false);
   const [leaving, setLeaving] = useState<CrewSpaceRow | null>(null);
+  const [wrong, setWrong] = useState<'crewEmailWrong' | 'crewEmailOwn' | null>(null);
+  const wrongId = useId();
   const send = async () => {
+    const to = email.trim();
+    const problem = !EMAIL.test(to)
+      ? 'crewEmailWrong'
+      : to.toLowerCase() === ownEmail?.trim().toLowerCase()
+        ? 'crewEmailOwn'
+        : null;
+    setWrong(problem);
+    if (problem) return;
     setSending(true);
-    const sent = await onAsk(email.trim());
+    const sent = await onAsk(to);
     setSending(false);
     if (!sent) return;
     setEmail('');
@@ -123,6 +139,7 @@ export function CrewView({
       {asking ? (
         <form
           className="team-crew-ask"
+          noValidate
           onSubmit={event => {
             event.preventDefault();
             void send();
@@ -131,20 +148,38 @@ export function CrewView({
           <Input
             autoFocus
             required
+            invalid={wrong !== null}
+            aria-invalid={wrong !== null}
+            aria-describedby={wrong ? wrongId : undefined}
             type="email"
             maxLength={320}
             leading={<Mail size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
             aria-label={t('crewOwnerEmail')}
             placeholder={t('crewOwnerEmail')}
             value={email}
-            onChange={event => setEmail(event.target.value)}
+            onChange={event => {
+              setWrong(null);
+              setEmail(event.target.value);
+            }}
           />
           <Button type="submit" disabled={sending || !email.trim()}>
             {t('crewAskSend')}
           </Button>
-          <Button variant="ghost" color="neutral" onClick={() => setAsking(false)}>
+          <Button
+            variant="ghost"
+            color="neutral"
+            onClick={() => {
+              setWrong(null);
+              setAsking(false);
+            }}
+          >
             {t('cancel')}
           </Button>
+          {wrong && (
+            <p id={wrongId} className="team-inserts-error basis-full" role="alert">
+              {t(wrong)}
+            </p>
+          )}
         </form>
       ) : (
         <div className="team-inserts-foot">
@@ -296,6 +331,7 @@ export function CrewMembership({
   gives,
   clips,
   spaces,
+  afterLeaving,
   busy,
   onJoin,
   onDecline,
@@ -310,6 +346,8 @@ export function CrewMembership({
   /** The clips the space has ready to give, and the spaces of the team that will read them. */
   clips: number;
   spaces: number;
+  /** What becomes of the tariff of the space, said before it leaves. */
+  afterLeaving?: string | null;
   busy: boolean;
   onJoin(): void;
   onDecline(): void;
@@ -317,7 +355,7 @@ export function CrewMembership({
   onGives(on: boolean): void;
   onLeave(): void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const titleId = useId();
   const [leaving, setLeaving] = useState(false);
   return (
@@ -347,7 +385,7 @@ export function CrewMembership({
         <div className="team-crew-mine is-second">
           <span className="team-inserts-copy">
             <strong>{t(gives === 'asked' ? 'crewWantsInserts' : 'crewGivesYours')}</strong>
-            <span>{t('crewReaders', { spaces, count: clips })}</span>
+            <span>{readersText(language, spaces, clips)}</span>
           </span>
           {gives === 'asked' ? (
             <>
@@ -378,7 +416,7 @@ export function CrewMembership({
         open={leaving}
         nested
         title={t('crewLeaveTitle')}
-        body={t('crewRemoveBody')}
+        body={[afterLeaving, t('crewRemoveBody')].filter(Boolean).join(' ')}
         confirmLabel={t('crewLeave')}
         cancelLabel={t('cancel')}
         onCancel={() => setLeaving(false)}

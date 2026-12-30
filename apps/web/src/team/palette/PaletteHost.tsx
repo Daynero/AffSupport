@@ -258,17 +258,18 @@ export function PaletteHost({
       shortcut: `g ${SURFACE_LETTERS.settings}`,
       run: () => go(surfaceHref({ settings: true }))
     });
-    list.push({
-      id: 'updater',
-      kind: 'surface',
-      name: t('catalogUpdaterEntry'),
-      // «Каталоги» is what people call the window («Менеджер каталогів» on its button).
-      keywords: [t('productCatalogListTitle')],
-      icon: RefreshCw,
-      shortcut: `g ${SURFACE_LETTERS.catalogs}`,
-      onActive: preloadCatalogUpdater,
-      run: () => go(surfaceHref({ updater: true }))
-    });
+    if (!content)
+      list.push({
+        id: 'updater',
+        kind: 'surface',
+        name: t('catalogUpdaterEntry'),
+        // «Каталоги» is what people call the window («Менеджер каталогів» on its button).
+        keywords: [t('productCatalogListTitle')],
+        icon: RefreshCw,
+        shortcut: `g ${SURFACE_LETTERS.catalogs}`,
+        onActive: preloadCatalogUpdater,
+        run: () => go(surfaceHref({ updater: true }))
+      });
     for (const tab of TEAM_SETTINGS_TABS) {
       if (tab === 'inserts' ? !keepsInserts : content && keepsInserts) continue;
       list.push({

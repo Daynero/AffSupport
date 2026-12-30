@@ -23,6 +23,7 @@ import {
   Card,
   Collapse,
   IconButton,
+  HelpTip,
   SegmentedControl,
   Slider
 } from '../components/ui/index';
@@ -30,7 +31,7 @@ import { useI18n } from '../i18n';
 import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
 import { formatTariffDay } from '../team/tariffs/format';
 import { counted, money, planTitle, refusalKey, storageText } from './format';
-import type { BillingOrder } from './route';
+import type { BillingDraft, BillingOrder } from './route';
 import { Tween } from './Tween';
 
 type Draft = Omit<BillingTerms, 'planCode'>;
@@ -44,7 +45,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 /** What a plan opens with: the person's own terms, else the least it is sold for. */
 function startingDraft(
   plan: BillingPlanPrice,
-  current: BillingSubscription | null,
+  current: (Draft & { planCode: string }) | null,
   storage: boolean
 ): Draft {
   const own = current?.planCode === plan.code ? current : null;
@@ -62,6 +63,8 @@ function startingDraft(
  */
 export function PlanChooser({
   asked,
+  terms,
+  ended = null,
   heading = true,
   catalog,
   current,
@@ -72,6 +75,10 @@ export function PlanChooser({
 }: {
   /** The plan the person came for, from an entry that named one. */
   asked?: string;
+  /** What was chosen on that plan before, when the person comes back to it. */
+  terms?: BillingDraft;
+  /** What the space had before its plan ended: the same is offered again. */
+  ended?: BillingTerms | null;
   /** Off where the page has said what this is. */
   heading?: boolean;
   catalog: BillingCatalog;
@@ -83,15 +90,17 @@ export function PlanChooser({
   onNext: (order: BillingOrder) => void;
 }) {
   const { t, language } = useI18n();
-  const [period, setPeriod] = useState<BillingPeriod>('month');
+  const [period, setPeriod] = useState<BillingPeriod>(terms?.period ?? 'month');
   const [chosen, setChosen] = useState(() =>
-    [asked, current?.planCode, RECOMMENDED, catalog.plans[0]?.code].find(
+    [asked, current?.planCode, ended?.planCode, RECOMMENDED, catalog.plans[0]?.code].find(
       code => code !== undefined && billingPlan(catalog, code)
     )
   );
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const back = asked && terms ? { planCode: asked, ...terms } : null;
   const draftOf = (plan: BillingPlanPrice) =>
-    drafts[plan.code] ?? startingDraft(plan, current, storage);
+    drafts[plan.code] ??
+    startingDraft(plan, back?.planCode === plan.code ? back : (current ?? ended), storage);
   const plan = catalog.plans.find(item => item.code === chosen) ?? null;
   const draft = plan ? draftOf(plan) : null;
   const order = useMemo<BillingOrder | null>(
@@ -125,7 +134,9 @@ export function PlanChooser({
   const sum = quote?.ok ? quote.amountCents : gross;
   const refused = quote && !quote.ok ? quote.code : null;
   const verb = !current?.active
-    ? 'billingNext'
+    ? plan && plan.code === (current ?? ended)?.planCode
+      ? 'billingExtend'
+      : 'billingNext'
     : quote?.ok && quote.starts === 'extend'
       ? 'billingExtend'
       : 'billingSwitch';
@@ -168,7 +179,8 @@ export function PlanChooser({
             selected={item.code === chosen}
             storage={storage}
             current={current?.planCode === item.code ? current : null}
-            recommended={!current && item.code === RECOMMENDED}
+            ended={!current && ended?.planCode === item.code}
+            recommended={!current && !ended && item.code === RECOMMENDED}
             onSelect={() => choose(item.code)}
             onDraft={next => setDrafts(all => ({ ...all, [item.code]: next }))}
           />
@@ -267,6 +279,7 @@ function PlanCard({
   selected,
   storage: sellsStorage,
   current,
+  ended,
   recommended,
   onSelect,
   onDraft
@@ -278,6 +291,8 @@ function PlanCard({
   selected: boolean;
   storage: boolean;
   current: BillingSubscription | null;
+  /** The plan the space had until it ended. */
+  ended: boolean;
   recommended: boolean;
   onSelect: () => void;
   onDraft: (draft: Draft) => void;
@@ -343,6 +358,10 @@ function PlanCard({
               ? t('billingLastDay')
               : t('billingYours', { days: counted(language, 'day', current.daysLeft) })}
         </Badge>
+      ) : ended ? (
+        <Badge className="billing-plan-tag" color="error" variant="soft">
+          {t('billingEnded')}
+        </Badge>
       ) : recommended ? (
         <Badge className="billing-plan-tag" color="primary" variant="soft">
           {t('billingRecommended')}
@@ -375,6 +394,10 @@ function PlanCard({
             {plan.buyersMax > plan.buyersMin && (
               <Counter
                 name={t('billingBuyers')}
+                hint={t('billingBuyersHint', {
+                  step: usd(catalog.buyer.step),
+                  floor: usd(catalog.buyer.floor)
+                })}
                 less={t('billingBuyersLess')}
                 more={t('billingBuyersMore')}
                 value={draft.buyers}
@@ -387,6 +410,10 @@ function PlanCard({
             {plan.helpersMax > 0 && (
               <Counter
                 name={t('billingHelpers')}
+                hint={t('billingHelpersHint', {
+                  size: storageText(language, catalog.helper.storageGb),
+                  cells: counted(language, 'cell', catalog.helper.cells)
+                })}
                 less={t('billingHelpersLess')}
                 more={t('billingHelpersMore')}
                 value={draft.helpers}
@@ -459,6 +486,7 @@ function PlanCard({
 
 function Counter({
   name,
+  hint,
   less,
   more,
   value,
@@ -468,6 +496,7 @@ function Counter({
   onChange
 }: {
   name: string;
+  hint: string;
   less: string;
   more: string;
   value: number;
@@ -481,7 +510,10 @@ function Counter({
   return (
     <div className="billing-line">
       <span className="billing-line-name">
-        {name}
+        <span className="flex items-center gap-1">
+          {name}
+          <HelpTip label={name}>{hint}</HelpTip>
+        </span>
         {value < max && (
           <small>
             {t('billingOneMore')} +

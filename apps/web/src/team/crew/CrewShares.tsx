@@ -6,7 +6,7 @@ import { counted } from '../../billing/format';
 import { billingRoute } from '../../billing/route';
 import { Tween } from '../../billing/Tween';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Alert, Button, IconButton } from '../../components/ui/index';
+import { Alert, Button, ErrorState, IconButton } from '../../components/ui/index';
 import { ShareSlider } from '../../components/ui/ShareSlider';
 import { useBillingOpen } from '../../lib/billing-open';
 import { navigateTo } from '../../lib/navigation';
@@ -31,20 +31,29 @@ export function CrewShares({
   teamId,
   crew,
   client,
+  used,
   onGiven
 }: {
   teamId: string;
   /** Who is in the team, in any words: the shares are read again when it is another one. */
   crew?: string;
   client?: CrewSharesClient;
+  /** How full a space is, in the words the page says it elsewhere. */
+  used?: (id: string) => string | undefined;
   onGiven?: () => void;
 }) {
   const { t, language, gb, count } = usePoolWords();
   const titleId = useId();
   const paying = useBillingOpen();
-  const { shares, problem, give } = useCrewShares(teamId, { client, crew, onGiven });
+  const { shares, problem, give, load } = useCrewShares(teamId, { client, crew, onGiven });
   const [drag, setDrag] = useState<{ id: string; gb: number } | null>(null);
-  if (!shares || shares.role === 'none') return null;
+  if (!shares)
+    return problem ? (
+      <SettingsSection icon={ChartPie} titleId={titleId} title={t('crewShares')}>
+        <ErrorState message={problem} retryLabel={t('retry')} onRetry={() => void load()} />
+      </SettingsSection>
+    ) : null;
+  if (shares.role === 'none') return null;
 
   if (shares.role === 'joined')
     return (
@@ -89,7 +98,10 @@ export function CrewShares({
       title={t('crewShares')}
       aside={until && t('billingUntil', { date: formatTariffDay(until, language) })}
     >
-      <dl className="crew-share-free" aria-label={t('poolLeft')}>
+      <p id={`${titleId}-free`} className="m-0 text-ink-muted">
+        {t('poolLeft')}
+      </p>
+      <dl className="crew-share-free" aria-labelledby={`${titleId}-free`}>
         {(
           [
             ['billingStorage', free.gb, pool.gb, gb],
@@ -111,6 +123,7 @@ export function CrewShares({
           <Share
             key={space.id}
             space={space}
+            used={used?.(space.id)}
             place={index}
             free={shared.free}
             scale={scale}
@@ -131,6 +144,7 @@ export function CrewShares({
 
 function Share({
   space,
+  used,
   place,
   free,
   scale,
@@ -139,6 +153,7 @@ function Share({
   onGive
 }: {
   space: CrewShareSpace;
+  used?: string;
   place: number;
   free: CrewAmount;
   scale: number;
@@ -177,7 +192,7 @@ function Share({
           }}
         />
         <span className="crew-share-gb">
-          {count(space.usedGb)} {t('poolOf')}{' '}
+          {used ?? count(space.usedGb)} {t('poolOf')}{' '}
           <b>{dragged === null ? <Tween value={space.gb} format={count} /> : count(dragged)}</b>{' '}
           {t('poolUnit')}
         </span>

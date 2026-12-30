@@ -17,6 +17,7 @@ import { Button, DropdownMenu, IconButton, type MenuEntry } from '../../componen
 import { useI18n } from '../../i18n';
 import { NARROW_SM_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { CatalogUpdaterChip } from '../catalog-updater/CatalogUpdaterChip';
+import { crewStore } from '../inserts/givenStore';
 import { PoolNews } from '../pool/LazyPool';
 import { PALETTE_KEYS, SHEET_KEYS, formatShortcut } from '../palette/keys';
 import type { SpaceFolderMenu } from '../space-folder/folder-menu';
@@ -60,7 +61,8 @@ export function SpaceHeader({
   health,
   onFind,
   menu,
-  settingsOpen = false
+  settingsOpen = false,
+  catalogs = true
 }: {
   activeTeam: TeamContextSnapshot | null;
   teams: TeamContextSnapshot[];
@@ -69,11 +71,18 @@ export function SpaceHeader({
   menu: SpaceHeaderMenu;
   /** The space's settings are open (the route says so); the switcher stays shut meanwhile. */
   settingsOpen?: boolean;
+  /** The reader works with the catalogs; a content manager (100) does not. */
+  catalogs?: boolean;
 }) {
   const { t } = useI18n();
   const narrow = useMediaQuery(NARROW_SM_QUERY);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [asking, setAsking] = useState(0);
+  const [pooled, setAsking] = useState(0);
+  // The head of the team waits for a word about the inserts: it is given in the settings too.
+  const crew = crewStore.use(
+    activeTeam?.role === 'owner' && isR2Space(activeTeam.id) ? activeTeam.id : null
+  ).value;
+  const asking = pooled + (crew?.role === 'joined' && crew.gives === 'asked' ? 1 : 0);
   // The number stays while the mark goes.
   const asked = useRef(asking);
   if (asking > 0) asked.current = asking;
@@ -98,12 +107,16 @@ export function SpaceHeader({
     /* Grouped by what they are about (024): the space itself, the work it runs, its record and
        its bin, then help. */
     'separator',
-    {
-      id: 'updater',
-      label: t('catalogUpdaterEntry'),
-      icon: icon(RefreshCw),
-      onSelect: menu.onUpdater
-    },
+    ...(catalogs
+      ? [
+          {
+            id: 'updater',
+            label: t('catalogUpdaterEntry'),
+            icon: icon(RefreshCw),
+            onSelect: menu.onUpdater
+          } satisfies MenuEntry
+        ]
+      : []),
     /* The whole space at once, in the space's menu (024): a folder's own "Process" menu and a
        selection's "Process N" stay where the files are. */
     ...(menu.onProcessSpace
@@ -170,7 +183,7 @@ export function SpaceHeader({
           </span>
         </IconButton>
       </div>
-      {health && <SpaceHealth {...health} />}
+      {health && <SpaceHealth {...health} catalogs={catalogs} />}
       {/* What the space holds, for everybody in it and without a press (owner, 2026-12-28). */}
       {health && activeTeam && isR2Space(activeTeam.id) && (
         <SpaceStorageDoor
@@ -184,7 +197,7 @@ export function SpaceHeader({
         <PoolNews teamId={activeTeam.id} settingsOpen={settingsOpen} onAsking={setAsking} />
       )}
       <div className="team-space-shell-utilities">
-        {health && (
+        {health && catalogs && (
           <span className="team-space-shell-updater">
             <CatalogUpdaterChip
               state={health.updater}

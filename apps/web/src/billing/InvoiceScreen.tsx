@@ -71,6 +71,7 @@ export const sameOrder = (invoice: BillingInvoice): BillingOrder | null => {
 export function InvoiceScreen({
   id,
   transaction = null,
+  closed = false,
   client,
   trial,
   onGo,
@@ -80,6 +81,8 @@ export function InvoiceScreen({
   id: string;
   /** The provider's window to open over this page, from its address. */
   transaction?: string | null;
+  /** Paying is closed for this person: the invoice is not theirs to see. */
+  closed?: boolean;
   client: BillingClient;
   /** The hand of the provider on an invoice of the trial. */
   trial: BillingTrialClient;
@@ -173,8 +176,8 @@ export function InvoiceScreen({
 
   if (!invoice)
     return failed ? (
-      <Alert color="error" live="alert">
-        {t('billingUnreachable')}
+      <Alert color={closed ? 'neutral' : 'error'} live="alert">
+        {t(closed ? 'billingRefusedOff' : 'billingUnreachable')}
       </Alert>
     ) : (
       <State key="wait" mark={<Spinner size="md" label={t('billingChecking')} />} />
