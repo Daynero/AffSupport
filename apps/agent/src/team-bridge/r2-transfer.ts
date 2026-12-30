@@ -56,6 +56,8 @@ const MAX_TRANSFER_BYTES = SPACE_STORAGE_LIMITS.maxObjectBytes;
 /** Fresh read grants one source may need: the first and one per lapse (each ≤10 minutes). */
 const MAX_SOURCE_REFRESHES = 48;
 const MAX_PART_ATTEMPTS = 4;
+/** Waits before a safe step is asked again, in `retryDelayMs`: about forty seconds in all. */
+const EDGE_RETRY_STEPS: readonly number[] = [1, 2, 4, 8, 12, 12];
 const OUTPUT_UPLOAD_PROTOCOL = 3;
 /** The version of `/process/output/copy` this agent speaks; a server names its own at the start. */
 const PART_COPY_PROTOCOL = 1;
@@ -326,7 +328,7 @@ export class SpaceR2Transfer {
     grant: TeamTransferGrant,
     signal: AbortSignal
   ): Promise<SpaceSource> {
-    const value = await this.#edge(
+    const value = await this.#asked(
       endpoint,
       {
         ...(grant.purpose === 'process_input' ? { operationId } : {}),
@@ -360,7 +362,7 @@ export class SpaceR2Transfer {
     throwIfAborted(signal);
     const facts = await spaceContentOfFile(request.file, request.sizeBytes, signal);
     const ticket = request.finalizeGrant.ticket;
-    const started = await this.#edge(
+    const started = await this.#asked(
       `${base}/process/output/start`,
       {
         operationId: request.operationId,
@@ -396,7 +398,7 @@ export class SpaceR2Transfer {
       } else if (started.kind !== 'exists') {
         throw new Error('INVALID_RESPONSE');
       }
-      const finalized = await this.#finalize(
+      const finalized = await this.#asked(
         `${base}/process/output/finalize`,
         {
           operationId: request.operationId,
@@ -668,7 +670,7 @@ export class SpaceR2Transfer {
     parts: readonly { partNumber: number; md5: string }[],
     signal: AbortSignal
   ): Promise<Map<number, string>> {
-    const value = await this.#edge(
+    const value = await this.#asked(
       `${base}/process/output/parts`,
       {
         operationId: request.operationId,
@@ -800,15 +802,20 @@ export class SpaceR2Transfer {
 
   // Edge ------------------------------------------------------------------------------------
 
-  /** Finalization is idempotent for this upload; a lost reply is asked again, never re-sent. */
-  async #finalize(url: string, body: unknown, signal: AbortSignal): Promise<unknown> {
+  /**
+   * A step that is safe to ask again: the server opens one upload per operation, signing writes
+   * nothing, and finalization answers the same twice. The storage's functions are away for some
+   * seconds whenever they are laid out anew or restarted; a finished video outlives that.
+   */
+  async #asked(url: string, body: unknown, signal: AbortSignal): Promise<unknown> {
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await this.#edge(url, body, signal);
       } catch (error) {
         throwIfAborted(signal);
-        if (attempt >= 2 || !retryable(error)) throw mapped(error);
-        await pause(this.#retryDelayMs * (attempt + 1), signal);
+        const wait = EDGE_RETRY_STEPS[attempt];
+        if (wait === undefined || !isAway(error)) throw mapped(error);
+        await pause(this.#retryDelayMs * wait, signal);
       }
     }
   }
@@ -838,7 +845,10 @@ export class SpaceR2Transfer {
         isRecord(payload) && isRecord(payload.error) && typeof payload.error.retryable === 'boolean'
           ? payload.error.retryable
           : undefined;
-      throw Object.assign(new Error(code), { retryable: flag });
+      throw Object.assign(new Error(code), {
+        retryable: flag,
+        away: flag !== false && [502, 503, 504].includes(response.status)
+      });
     }
     if (!isRecord(payload) || payload.ok !== true || !('value' in payload))
       throw new Error('INVALID_RESPONSE');
@@ -1006,6 +1016,13 @@ function retryable(error: unknown): boolean {
     error instanceof TypeError ||
     (error instanceof Error &&
       (error.message === 'STORAGE_UNAVAILABLE' || error.message === 'RATE_LIMITED'))
+  );
+}
+
+/** Nobody answered: the link broke, or the gateway had no function behind it. A refusal is not. */
+function isAway(error: unknown): boolean {
+  return (
+    error instanceof TypeError || (error instanceof Error && 'away' in error && error.away === true)
   );
 }
 
