@@ -173,6 +173,11 @@ describeRequiring(localPostgres, 'two presses on the files of a re-stitch at onc
   });
 
   it('the same picture switched off twice is off, and a file saved with it is not lost', async () => {
+    // The space's own: nobody has joined this head, so there is no team level to draw from.
+    await as(HEAD, "public.set_restitch_sources($1, 'start', $2::jsonb)", [
+      home,
+      list([pictures[2]!, pictures[3]!])
+    ])(a);
     const turn = as(DESIGNER, 'public.set_restitch_pool_off($1, $2, true)', [home, [hex(4, 32)]]);
     expect((await meet(turn, turn)).two.error).toBeUndefined();
     const met = await meet(
@@ -187,6 +192,6 @@ describeRequiring(localPostgres, 'two presses on the files of a re-stitch at onc
       "select level || ':' || name as v from private.restitch_pool($1, $2, 'start')",
       [home, DESIGNER]
     );
-    expect(drawn.map(row => row.v)).toEqual(['mine:1.png', 'crew:3.png']);
+    expect(drawn.map(row => row.v)).toEqual(['mine:1.png', 'space:3.png']);
   });
 });

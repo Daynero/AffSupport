@@ -498,7 +498,13 @@ export interface RestitchTransferGrant {
 export interface RestitchDrawResult {
   sourceMode: RestitchSourceMode;
   pool: Record<RestitchSlot, RestitchPoolState>;
-  screens: Array<Omit<RestitchScreen, 'transfer'> & { driveVersion: string | null }>;
+  screens: Array<
+    Omit<RestitchScreen, 'transfer'> & {
+      driveVersion: string | null;
+      /** The space the picture lies in, when it is not the one drawn for: the team's head's. */
+      teamId?: string;
+    }
+  >;
 }
 
 function nonNegativeInt(value: unknown): number {
@@ -606,7 +612,8 @@ function parseDrawnScreen(value: unknown): RestitchDrawResult['screens'][number]
     mimeType,
     fileName: typeof value.fileName === 'string' && value.fileName ? value.fileName : materialId,
     sizeBytes,
-    driveVersion: typeof value.driveVersion === 'string' ? value.driveVersion : null
+    driveVersion: typeof value.driveVersion === 'string' ? value.driveVersion : null,
+    ...(typeof value.teamId === 'string' && value.teamId ? { teamId: value.teamId } : {})
   };
 }
 

@@ -51,7 +51,7 @@ import {
   type OpenedSpaceProcess,
   type ProcessDeps
 } from './process.ts';
-import { drawTailVideos, type TailDraw } from './tail.ts';
+import { type DrawnFor, drawTailVideos, spaceOf, type TailDraw } from './tail.ts';
 
 /** The lease the agent heartbeats (the Drive updater's is the same two minutes). */
 export const SPACE_VARIANT_LEASE_SECONDS = 120;
@@ -176,21 +176,29 @@ export function remembered(history: unknown, revision: string) {
  */
 export const SCREENS_REFUSED = 'RESTITCH_SCREEN_UNSUPPORTED';
 
+/** What a draw gives: the pictures, and the settings they are to be used under. */
+export interface DrawnScreens {
+  screens: unknown[];
+  /**
+   * The settings that were asked, or, when the files they counted on are gone meanwhile, the same
+   * with Soty's standard ending (`automaticEndFrame`) and no picture.
+   */
+  settings: TeamRestitchDefaults;
+}
+
 /**
- * One picture per enabled slot of `settings` (what the variation's set froze; null: the space's
- * own, for the updater's spare copy), from the space's pools, each with a ticket this member's agent
- * trades at `/agent/source`; null when none can be drawn or granted now (an empty pool, the
- * database or a ticket out of reach: worth another try later); {@link SCREENS_REFUSED} when a
- * pool's every picture is one this computer refused.
+ * One picture per enabled slot (20270424120000), from what the person the work is for draws from:
+ * their own files, the space's, the team's. Each has a ticket this member's agent trades at
+ * `/agent/source`, for the space the picture lies in: `teamId` of the entry when it is the head's.
+ * Null when none can be drawn or granted now (the database or a ticket out of reach: worth another
+ * try later); {@link SCREENS_REFUSED} when a pool's every picture is one this computer refused.
  */
 export async function drawScreens(
   deps: SpaceVariantRecoveryDeps,
   teamId: string,
-  settings: TeamRestitchDefaults | null,
-  refusals: Array<{ slot: string; materialId: string; checksum: string }>,
-  /** The catalog whose own end the space's pool is drawn for (its spare, 20270409100000). */
-  catalogId: string | null = null
-): Promise<unknown[] | null | typeof SCREENS_REFUSED> {
+  from: DrawnFor,
+  refusals: Array<{ slot: string; materialId: string; checksum: string }>
+): Promise<DrawnScreens | null | typeof SCREENS_REFUSED> {
   const excluded: string[] = [];
   // The slots a refused picture was drawn around in: proof that their pool is not empty.
   const refusedIn = new Set<string>();
@@ -200,19 +208,14 @@ export async function drawScreens(
   for (let round = 0; round < SCREEN_ROUNDS; round++) {
     let drawn: unknown;
     try {
-      const draw = { p_team: teamId, p_actor: deps.actorId, p_exclude: [...excluded] };
-      drawn = settings
-        ? await call(deps, 'service_draw_restitch_screens_for_settings', {
-            ...draw,
-            p_settings: settings
-          })
-        : catalogId
-          ? await call(deps, 'service_draw_catalog_restitch_screens', {
-              p_team: teamId,
-              p_catalog: catalogId,
-              p_exclude: [...excluded]
-            })
-          : await call(deps, 'service_draw_restitch_screens', draw);
+      const draw = { p_team: teamId, p_exclude: [...excluded] };
+      drawn =
+        'set' in from
+          ? await call(deps, 'service_draw_space_variant_restitch', { ...draw, p_set: from.set })
+          : await call(deps, 'service_draw_catalog_restitch', {
+              ...draw,
+              p_catalog: from.catalog
+            });
     } catch (cause) {
       // Nothing left once the refused pictures are left out; anything else is passing.
       return cause instanceof TeamFunctionError &&
@@ -221,7 +224,10 @@ export async function drawScreens(
         ? SCREENS_REFUSED
         : null;
     }
-    const picked = isRecord(drawn) && Array.isArray(drawn.screens) ? drawn.screens : [];
+    if (!isRecord(drawn) || !isRecord(drawn.defaults) || !isRecord(drawn.draw)) return null;
+    const settings = drawn.defaults as unknown as TeamRestitchDefaults;
+    if (settings.automaticEndFrame === true) return { screens: [], settings };
+    const picked = Array.isArray(drawn.draw.screens) ? drawn.draw.screens : [];
     const refused: Record<string, unknown>[] = [];
     for (const entry of picked) {
       if (!isRecord(entry)) continue;
@@ -259,7 +265,7 @@ export async function drawScreens(
       if (!isRecord(entry) || typeof entry.materialId !== 'string') continue;
       try {
         const granted = await issueAgentDownloadGrant(
-          { teamId, materialId: entry.materialId },
+          { teamId: spaceOf(entry, teamId), materialId: entry.materialId },
           deps
         );
         screens.push({ ...entry, transfer: { transferUrl: deps.sourceUrl, grant: granted.grant } });
@@ -268,7 +274,7 @@ export async function drawScreens(
         break;
       }
     }
-    if (failed === null) return screens;
+    if (failed === null) return { screens, settings };
     excluded.push(failed);
     if (++ticketFailures >= TICKET_ROUNDS) return null;
   }
@@ -367,6 +373,7 @@ export async function claimSpaceCatalogVariantJob(
 
   // Pictures from the space's pools need the current executor; an older one is told before any run.
   let screens: unknown[] | null = null;
+  let settings = leased.settings;
   // Soty's standard pictures (`automaticEndFrame`): no pool to draw from; the agent renders the
   // video's own last frame (as private.launch_restitch_draw answers a Launch).
   const automatic = (leased.settings as { automaticEndFrame?: unknown }).automaticEndFrame === true;
@@ -384,7 +391,7 @@ export async function claimSpaceCatalogVariantJob(
     const drawn = await drawScreens(
       deps,
       body.teamId,
-      leased.settings,
+      { set: leased.setId },
       remembered(body.screenRefusals, leased.settings.updatedAt ?? '')
     );
     if (drawn === SCREENS_REFUSED) {
@@ -393,11 +400,11 @@ export async function claimSpaceCatalogVariantJob(
       if (!(await failNow(SCREENS_REFUSED))) await defer();
       return { job: null };
     }
-    screens = drawn;
-    if (screens === null) {
+    if (drawn === null) {
       await defer();
       return { job: null };
     }
+    ({ screens, settings } = drawn);
   }
 
   let opened: Pick<
@@ -450,11 +457,11 @@ export async function claimSpaceCatalogVariantJob(
   if (
     typeof body.tailVideo === 'number' &&
     body.tailVideo >= RESTITCH_TAIL_VIDEO_CAPABILITY &&
-    restitchEndKind(leased.settings) === 'video'
+    restitchEndKind(settings) === 'video'
   )
-    tail = await drawTailVideos(deps, body.teamId);
+    tail = await drawTailVideos(deps, body.teamId, { set: leased.setId });
   const source = await sourcePreparation(deps, body.teamId, leased.sourceMaterialId);
-  const defaults = await sampleCatalogVideoDuration(leased.settings, {
+  const defaults = await sampleCatalogVideoDuration(settings, {
     setId: leased.setId,
     requestId: leased.requestId,
     settingsDigest: leased.settingsDigest

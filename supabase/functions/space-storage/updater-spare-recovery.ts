@@ -14,7 +14,8 @@
  *   that catalog) and, with none, the updater's next spare: the job is leased by the same
  *   database rule as on Drive, its run is opened as a tool run of the space in «Restitched»
  *   (`openSpaceProcess`) and bound under the lease, and the agent gets the run's two tickets with
- *   the space's own settings and pictures — whoever's computer makes the copy (030, R6).
+ *   the settings and the pictures of the person the catalog is made for (20270424120000) —
+ *   whoever's computer makes the copy (030, R6).
  * - `heartbeat` and `complete` go to whichever of the two the job is; the updater's job is named
  *   by its catalog, a variation's by a lease id.
  *
@@ -92,8 +93,8 @@ export async function claimSpaceUpdaterSpareJob(
    */
   const space = await call(deps, 'service_get_space_restitch_defaults', { p_team: body.teamId });
   const defaults = isRecord(space) ? space : null;
-  const pictures = defaults?.sourceMode === 'drive';
-  if (pictures && body.restitchContractVersion < RESTITCH_CONTRACT_VERSION)
+  const outdated = body.restitchContractVersion < RESTITCH_CONTRACT_VERSION;
+  if (defaults?.sourceMode === 'drive' && outdated)
     throw new TeamFunctionError('RESTITCH_CLIENT_OUTDATED', { retryable: false });
 
   const lease = deps.randomToken();
@@ -120,12 +121,26 @@ export async function claimSpaceUpdaterSpareJob(
 
   // The space's settings under the length and the end this catalog was created with
   // (20270409100000); from a database without it, the space's own.
-  const settings = job.catalogSettings ?? defaults;
+  let settings = job.catalogSettings ?? defaults;
 
   // Nothing a run could make without the space's re-stitch settings: fail the job, not the round.
   if (!settings || settings.configured !== true) {
     await fail('RESTITCH_INVALID');
     return { job: null };
+  }
+
+  // Whoever the catalog is made for may re-stitch from pictures where the space does not.
+  const pictures = settings.sourceMode === 'drive';
+  const putOff = (code: string) =>
+    call(deps, 'service_defer_restitch_job', {
+      p_job: job.jobId,
+      p_lease_token_hash: hash,
+      p_code: code,
+      p_interval: POOL_EMPTY_DEFER_INTERVAL
+    }).catch(() => undefined);
+  if (pictures && outdated) {
+    await putOff('RESTITCH_CLIENT_OUTDATED');
+    throw new TeamFunctionError('RESTITCH_CLIENT_OUTDATED', { retryable: false });
   }
 
   // The pictures: none to draw for Soty's standard ending (the agent renders the video's own
@@ -138,9 +153,8 @@ export async function claimSpaceUpdaterSpareJob(
     const drawn = await drawScreens(
       deps,
       body.teamId,
-      null,
-      remembered(body.screenRefusals, revision),
-      job.catalogSettings ? job.jobId : null
+      { catalog: job.jobId },
+      remembered(body.screenRefusals, revision)
     );
     if (drawn === SCREENS_REFUSED) {
       // Every picture of the pool is one this computer could not decode: waiting changes
@@ -148,17 +162,13 @@ export async function claimSpaceUpdaterSpareJob(
       await fail(SCREENS_REFUSED);
       return { job: null };
     }
-    screens = drawn;
-    if (screens === null) {
+    if (drawn === null) {
       // No picture can be drawn now: the job waits an hour without spending an attempt.
-      await call(deps, 'service_defer_restitch_job', {
-        p_job: job.jobId,
-        p_lease_token_hash: hash,
-        p_code: 'RESTITCH_POOL_EMPTY',
-        p_interval: POOL_EMPTY_DEFER_INTERVAL
-      }).catch(() => undefined);
+      await putOff('RESTITCH_POOL_EMPTY');
       return { job: null };
     }
+    screens = drawn.screens;
+    settings = { ...drawn.settings };
   }
 
   let opened: OpenedSpaceProcess;
@@ -212,7 +222,7 @@ export async function claimSpaceUpdaterSpareJob(
     typeof body.tailVideo === 'number' &&
     body.tailVideo >= RESTITCH_TAIL_VIDEO_CAPABILITY &&
     restitchEndKind(settings) === 'video'
-      ? await drawTailVideos(deps, body.teamId)
+      ? await drawTailVideos(deps, body.teamId, { catalog: job.jobId })
       : null;
   const source = await sourcePreparation(deps, body.teamId, job.videoMaterialId);
   return {

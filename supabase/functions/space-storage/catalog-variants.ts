@@ -322,7 +322,8 @@ export async function runCatalogVariant(
         sourceUrl: deps.sourceUrl,
         ...(deps.tailUrl ? { tailUrl: deps.tailUrl } : {})
       },
-      command.teamId
+      command.teamId,
+      { set: command.setId }
     ).catch(() => null);
   return {
     state: 'run',

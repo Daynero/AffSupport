@@ -22,6 +22,8 @@ import { SPACE_RESTITCHED_FOLDER_NAME } from '../supabase/functions/space-storag
 
 const ACTOR = '05791070-0000-4000-8000-000000000002';
 const TEAM = '05791070-0000-4000-8000-000000000011';
+/** The space of the team's head, where its files lie. */
+const HOME = '05791070-0000-4000-8000-0000000000aa';
 const ROOT = '05791070-0000-4000-8000-000000000101';
 const FOLDER = '05791070-0000-4000-8000-000000000102';
 const SOURCE = '05791070-0000-4000-8000-0000000000a1';
@@ -72,6 +74,8 @@ function world(
     /** One answer per draw, in order (an Error is thrown); past the last, `draw`/`screens`. */
     draws?: Array<Error | unknown[]>;
     screens?: unknown[];
+    /** The settings a draw answers with, when the files counted on are gone. */
+    standard?: unknown;
     /** What service_fail_space_catalog_variant_job answers (an Error is thrown). */
     fail?: unknown;
     heartbeat?: unknown;
@@ -84,17 +88,16 @@ function world(
     switch (name) {
       case 'service_claim_space_catalog_variant':
         return claimed;
-      case 'service_draw_restitch_screens_for_settings': {
+      case 'service_draw_space_variant_restitch': {
         const next = options.draws?.shift();
         if (next instanceof Error) throw next;
-        if (next) return { sourceMode: 'drive', screens: next };
-        if (options.draw) throw options.draw;
-        return {
-          sourceMode: 'drive',
-          screens: options.screens ?? [
+        if (options.draw && !next) throw options.draw;
+        const screens = next ??
+          options.screens ?? [
             { slot: 'start', materialId: PICTURE, checksum: 'c'.repeat(32), mimeType: 'image/png' }
-          ]
-        };
+          ];
+        const defaults = options.standard ?? settings('drive');
+        return { defaults, draw: { sourceMode: 'drive', screens } };
       }
       case 'service_space_storage_context':
         return {
@@ -208,7 +211,7 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
     const answer = await claimSpaceCatalogVariantJob(f.deps, body);
     expect(f.names()).toEqual([
       'service_claim_space_catalog_variant',
-      'service_draw_restitch_screens_for_settings',
+      'service_draw_space_variant_restitch',
       'service_space_storage_context',
       'service_space_storage_context',
       'service_read_space_materials',
@@ -322,7 +325,7 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
     const answer = (await claimSpaceCatalogVariantJob(f.deps, body)) as {
       job: Record<string, unknown>;
     };
-    expect(f.names()).not.toContain('service_draw_restitch_screens_for_settings');
+    expect(f.names()).not.toContain('service_draw_space_variant_restitch');
     expect((answer.job.options as Record<string, unknown>).screens).toBeUndefined();
   });
 
@@ -339,9 +342,34 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
     const answer = (await claimSpaceCatalogVariantJob(f.deps, body)) as {
       job: Record<string, unknown>;
     };
-    expect(f.names()).not.toContain('service_draw_restitch_screens_for_settings');
+    expect(f.names()).not.toContain('service_draw_space_variant_restitch');
     expect(f.names()).not.toContain('service_defer_space_catalog_variant_job');
     expect((answer.job.options as Record<string, unknown>).screens).toEqual([]);
+  });
+
+  it('files that are gone meanwhile leave Soty’s standard ending, and the variation is made', async () => {
+    const standard = { ...settings('drive'), startEnabled: false, automaticEndFrame: true };
+    const f = world(lease(), { standard, screens: [] });
+    const answer = (await claimSpaceCatalogVariantJob(f.deps, body)) as {
+      job: { options: Record<string, unknown> };
+    };
+    expect(answer.job.options.screens).toEqual([]);
+    expect(answer.job.options.defaults).toMatchObject({
+      startEnabled: false,
+      automaticEndFrame: true
+    });
+    expect(f.names()).not.toContain('service_defer_space_catalog_variant_job');
+  });
+
+  it('a picture of the team is opened in the space of its head', async () => {
+    const f = world(lease(), {
+      screens: [{ slot: 'start', materialId: PICTURE, checksum: 'c'.repeat(32), teamId: HOME }]
+    });
+    await claimSpaceCatalogVariantJob(f.deps, body);
+    const tickets = f.calls.filter(([name]) => name === 'issue_team_transfer_grant');
+    expect(tickets[0]![1]).toMatchObject({ p_team: HOME, p_material: PICTURE });
+    // The video itself is the space's own.
+    for (const [, args] of tickets.slice(1)) expect(args.p_team).toBe(TEAM);
   });
 
   it('pictures that cannot be drawn hold the lease for an hour and open no run', async () => {
@@ -349,7 +377,7 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
     await expect(claimSpaceCatalogVariantJob(f.deps, body)).resolves.toEqual({ job: null });
     expect(f.names()).toEqual([
       'service_claim_space_catalog_variant',
-      'service_draw_restitch_screens_for_settings',
+      'service_draw_space_variant_restitch',
       'service_defer_space_catalog_variant_job'
     ]);
     expect(f.calls[2]![1].p_seconds).toBe(SPACE_VARIANT_SCREEN_DEFER_SECONDS);
@@ -365,10 +393,10 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
         { settingsRevision: 'rev-1', slot: 'start', materialId: PICTURE, checksum: 'C'.repeat(32) }
       ]
     });
-    const draws = f.calls.filter(([name]) => name === 'service_draw_restitch_screens_for_settings');
+    const draws = f.calls.filter(([name]) => name === 'service_draw_space_variant_restitch');
     expect(draws.map(([, args]) => args.p_exclude)).toEqual([[], [PICTURE]]);
-    // By what the set froze, not by the space's settings of today.
-    expect(draws[0]![1].p_settings).toEqual(lease().settings);
+    // By the set: the database draws by what it froze, not by the settings of today.
+    expect(draws[0]![1]).toMatchObject({ p_team: TEAM, p_set: lease().setId });
     expect(f.names()).toContain('service_defer_space_catalog_variant_job');
   });
 
@@ -379,10 +407,10 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
       ]
     });
     await claimSpaceCatalogVariantJob(f.deps, body);
-    const draws = f.calls.filter(([name]) => name === 'service_draw_restitch_screens_for_settings');
+    const draws = f.calls.filter(([name]) => name === 'service_draw_space_variant_restitch');
     expect(draws.map(([, args]) => args.p_exclude)).toEqual([[], [PICTURE]]);
-    // By what the set froze, not by the space's settings of today.
-    expect(draws[0]![1].p_settings).toEqual(lease().settings);
+    // By the set: the database draws by what it froze, not by the settings of today.
+    expect(draws[0]![1]).toMatchObject({ p_team: TEAM, p_set: lease().setId });
     expect(f.names()).toContain('service_defer_space_catalog_variant_job');
   });
 
@@ -433,8 +461,8 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
       ).resolves.toEqual({ job: null });
       expect(f.names()).toEqual([
         'service_claim_space_catalog_variant',
-        'service_draw_restitch_screens_for_settings',
-        'service_draw_restitch_screens_for_settings',
+        'service_draw_space_variant_restitch',
+        'service_draw_space_variant_restitch',
         'service_fail_space_catalog_variant_job'
       ]);
       expect(f.calls[1]![1].p_exclude).toEqual([]);
@@ -494,10 +522,10 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
       f.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
         if (
           name === 'service_read_space_materials' &&
-          f.names().includes('service_draw_restitch_screens_for_settings')
+          f.names().includes('service_draw_space_variant_restitch')
         ) {
           const drawn = f.calls.filter(
-            ([called]) => called === 'service_draw_restitch_screens_for_settings'
+            ([called]) => called === 'service_draw_space_variant_restitch'
           );
           if (drawn.length === 2) {
             f.calls.push([name, args]);
@@ -509,7 +537,7 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
       await claimSpaceCatalogVariantJob(f.deps, refusing({ slot: 'start', materialId: PICTURE }));
       expect(
         f.calls
-          .filter(([name]) => name === 'service_draw_restitch_screens_for_settings')
+          .filter(([name]) => name === 'service_draw_space_variant_restitch')
           .map(([, a]) => a.p_exclude)
       ).toEqual([[], [PICTURE], [PICTURE, OTHER]]);
       expect(f.names()).not.toContain('service_fail_space_catalog_variant_job');
@@ -553,7 +581,7 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
       const answer = await claimSpaceCatalogVariantJob(f.deps, body);
       expect(f.names()).toEqual([
         'service_claim_space_catalog_variant',
-        'service_draw_restitch_screens_for_settings',
+        'service_draw_space_variant_restitch',
         'service_space_storage_context',
         'service_space_storage_context',
         'service_read_space_materials',
@@ -616,7 +644,7 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
       await expect(claimSpaceCatalogVariantJob(f.deps, body)).resolves.toEqual({ job: null });
       expect(f.names()).toEqual([
         'service_claim_space_catalog_variant',
-        'service_draw_restitch_screens_for_settings',
+        'service_draw_space_variant_restitch',
         'service_defer_space_catalog_variant_job'
       ]);
       expect(f.calls[2]![1]).toEqual({
