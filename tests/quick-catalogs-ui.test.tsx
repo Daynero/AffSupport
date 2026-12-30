@@ -733,10 +733,16 @@ it('says why a row stands while the server goes on trying (beta 1.8.9)', async (
   ).toBeTruthy();
   other.unmount();
 
-  // The passes are over: the reason stays, in the same words.
-  api.read.mockResolvedValue(batch(4_000_000, { state: 'failed' }));
+  // The passes are over: the row is an error, the reason stays, and the clock stands.
+  const over = batch(4_000_000, { state: 'failed' });
+  const finishedAt = new Date(Date.parse(over.createdAt) + 3_728_000).toISOString();
+  api.read.mockResolvedValue({ ...over, finishedAt });
   renderCatalogs();
   expect(await screen.findByText('The catalog pictures are not ready yet')).toBeTruthy();
+  expect(screen.queryByText(pictures)).toBeNull();
+  expect(screen.getByRole('timer').textContent).toBe('in 1:02:08');
+  await new Promise(done => setTimeout(done, 1_200));
+  expect(screen.getByRole('timer').textContent).toBe('in 1:02:08');
 });
 
 it('says nothing of a first refusal, nor over videos still being made', () => {
