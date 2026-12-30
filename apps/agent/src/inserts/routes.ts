@@ -50,6 +50,17 @@ export function registerInsertsRoutes(app: FastifyInstance, deps: InsertsRoutesD
         return result ?? reply.code(409).send({ error: 'INVALID_INPUT' });
       }
     );
+    // Stitches a video made here: `:id` is the export that made it, the body has the new one's.
+    app.post<{ Params: { id: string } }>(
+      '/api/inserts/local/:id/stitch',
+      // Two permits and the space's settings.
+      { bodyLimit: 64 * 1024 },
+      async (req, reply) => {
+        if (!deps.acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
+        const result = local.stitch(req.params.id, req.body);
+        return result ?? reply.code(409).send({ error: 'INVALID_INPUT' });
+      }
+    );
     app.get<{ Params: { id: string } }>(
       '/api/inserts/local/:id',
       async (req, reply) =>

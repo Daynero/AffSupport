@@ -198,7 +198,10 @@ export const AGENT_TOOL_CONTRACTS = {
   // Blur on inserts: an older agent reads a run without its blur and would show in the file what
   // the person hid, so a montage with a blurred insert is not handed to it (see
   // `insertBlurSupported`); one without blur renders there as before.
-  insertBlur: 1
+  insertBlur: 1,
+  // A Studio video saved on this computer is stitched there (`/api/inserts/local/:id/stitch`). An
+  // older agent still stitches in a space; only for this computer it is asked to update.
+  localStitch: 1
 } as const;
 
 export const WEB_TOOL_REQUIREMENTS = {
@@ -437,6 +440,11 @@ export function insertsExportSupported(contracts: ToolContracts | null): boolean
 /** Whether the agent blurs inserts. Asked only of a montage that has a blurred one. */
 export function insertBlurSupported(contracts: ToolContracts | null): boolean {
   return (contracts?.insertBlur ?? 0) >= AGENT_TOOL_CONTRACTS.insertBlur;
+}
+
+/** Whether the agent stitches a Studio video saved on this computer. */
+export function localStitchSupported(contracts: ToolContracts | null): boolean {
+  return (contracts?.localStitch ?? 0) >= AGENT_TOOL_CONTRACTS.localStitch;
 }
 
 /**

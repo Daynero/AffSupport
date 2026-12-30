@@ -311,6 +311,8 @@ describe('caption uploads', () => {
   });
 });
 
+const never = () => Promise.reject(new Error('not asked for'));
+
 describe('createInsertsDelegate', () => {
   const dirs: string[] = [];
   afterEach(async () => {
@@ -371,7 +373,8 @@ describe('createInsertsDelegate', () => {
           const file = path.join(input.workspace, 'inserts.mp4');
           await writeFile(file, 'movie');
           return { file, mimeType: 'video/mp4', sizeBytes: 5 };
-        }
+        },
+        stitch: never
       });
     const local = exportsOf(saved);
     const name = 'Відео — вставки 1.mp4';
@@ -416,6 +419,80 @@ describe('createInsertsDelegate', () => {
     expect(await again.made('e'.repeat(36))).toBeNull();
   });
 
+  it('stitches a video it made, beside the clean one and by its number alone', async () => {
+    const { workspace, downloadSource } = await setup();
+    const own = path.join(workspace, 'Soty');
+    await mkdir(own);
+    const clean = path.join(own, 'Відео.mp4');
+    await writeFile(clean, 'clean');
+    const saved = new SavedMovies(path.join(workspace, 'studio-movies.json'));
+    const [of, gone] = ['a'.repeat(36), 'b'.repeat(36)];
+    await saved.add(of, clean);
+    await saved.add(gone, path.join(own, 'gone.mp4'));
+    const stitch = vi.fn(async (input: TeamProcessDelegateInput) => {
+      expect(input.sourceFile).toBe(clean);
+      expect(input.sourceSizeBytes).toBe(5);
+      const file = path.join(input.workspace, 'out.mp4');
+      await writeFile(file, 'stitched');
+      return { file, mimeType: 'video/mp4', sizeBytes: 8 };
+    });
+    const local = new LocalMovieExports({
+      actor: () => 'actor',
+      saved,
+      ownFolder: async () => own,
+      transfer: { downloadSource },
+      render: never,
+      stitch
+    });
+    const stitchOptions = {
+      teamId: 'team',
+      prepared: null,
+      screens: null,
+      defaults: {
+        configured: true,
+        operation: 'restitch',
+        startEnabled: false,
+        endEnabled: true,
+        fitMode: 'cover',
+        finalDurationMode: 'custom',
+        customFinalDurationSeconds: 60,
+        startImageIds: [],
+        endImageIds: [],
+        startDurationMode: 'one-frame',
+        customStartDurationMs: 100,
+        sourceMode: 'drive',
+        updatedAt: '',
+        updatedBy: null
+      }
+    };
+    const ends = async (source: string, id: string) => {
+      expect(local.stitch(source, { id, options: stitchOptions })).not.toBeNull();
+      await vi.waitFor(() => expect(local.busy()).toBe(false));
+      return local.status(id);
+    };
+    const [first, second, third] = ['c', 'd', 'e'].map(letter => letter.repeat(36));
+    expect(await ends(of, first!)).toEqual({ state: 'done', name: 'Відео restitched.mp4' });
+    expect(await ends(of, second!)).toEqual({ state: 'done', name: 'Відео restitched (1).mp4' });
+    expect(await saved.file(first!)).toBe(path.join(await realpath(own), 'Відео restitched.mp4'));
+    expect(await readFile(clean, 'utf8')).toBe('clean');
+    // The clean video was taken away, or was never made here: it is said, and nothing is made.
+    for (const [at, source] of [gone, 'f'.repeat(36)].entries())
+      expect(await ends(source, [third!, '1'.repeat(36)][at]!)).toMatchObject({
+        state: 'failed',
+        code: 'destination'
+      });
+    // A path is no number, and the request says nothing else about the file.
+    for (const wrong of [clean, '../Відео.mp4', ''])
+      expect(local.stitch(wrong, { id: '2'.repeat(36), options: stitchOptions })).toBeNull();
+    expect(local.stitch(of, { id: of, options: stitchOptions })).toBeNull();
+    expect(local.stitch(of, { id: '2'.repeat(36), options: 'x' })).toBeNull();
+    expect(stitch).toHaveBeenCalledTimes(2);
+    expect(downloadSource).not.toHaveBeenCalled();
+    expect((await readdir(own)).sort()).toEqual(
+      ['Відео.mp4', 'Відео restitched.mp4', 'Відео restitched (1).mp4'].sort()
+    );
+  });
+
   it('says one is stopped only when the next may start', async () => {
     const { workspace, downloadSource } = await setup();
     const own = path.join(workspace, 'Soty');
@@ -428,7 +505,8 @@ describe('createInsertsDelegate', () => {
       render: ({ signal }) =>
         new Promise((_, reject) =>
           signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true })
-        )
+        ),
+      stitch: never
     });
     const body = {
       source: { contentKey: 'voice', ...clip('a').transfer },
@@ -459,7 +537,8 @@ describe('createInsertsDelegate', () => {
         saved: new SavedMovies(memory),
         ownFolder: async () => own,
         transfer: { downloadSource },
-        render: input => render(input.workspace)
+        render: input => render(input.workspace),
+        stitch: never
       });
     const body = {
       source: { contentKey: 'voice', ...clip('a').transfer },
@@ -599,7 +678,8 @@ describe('createInsertsDelegate', () => {
       saved: new SavedMovies(path.join(workspace, 'studio-movies.json')),
       ownFolder: async () => workspace,
       transfer: { downloadSource },
-      render: delegate
+      render: delegate,
+      stitch: never
     });
     const id = 'a'.repeat(36);
     local.start(id, {
