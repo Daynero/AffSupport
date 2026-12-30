@@ -7,10 +7,11 @@ const mocks = vi.hoisted(() => ({
   folder: vi.fn(async () => ({ folderId: 'drive', materialId: 'folder' })),
   screens: vi.fn(),
   prepare: vi.fn(),
-  health: vi.fn()
+  health: vi.fn(),
+  run: vi.fn()
 }));
 vi.mock('../apps/web/src/api/client', () => ({
-  startTeamAgentProcess: vi.fn(),
+  startTeamAgentProcess: mocks.run,
   request: mocks.health
 }));
 vi.mock('../apps/web/src/team/restitch/images', () => ({ ensureRestitchImages: vi.fn() }));
@@ -113,6 +114,9 @@ describe('stitchVideo', () => {
     await stitchVideo(plain, failed);
     expect(mocks.prepare.mock.calls[0]![0]).toMatchObject({ processKey: 'key' });
     expect(plain.started).toHaveBeenCalledWith('op', 'folder');
+    // Soty is told the video is whole, or it takes a still end for an old screen.
+    await mocks.prepare.mock.calls[0]![0].client.runAgentProcess({ options: { screens: [] } });
+    expect(mocks.run).toHaveBeenCalledWith({ options: { screens: [], fresh: true } });
     await stitchVideo(request({ ask: { duration: { low: 10, high: 30 } } }), failed);
     expect(mocks.prepare.mock.calls[1]![0]).toMatchObject({
       durationMode: 'random-centered',

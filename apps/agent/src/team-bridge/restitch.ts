@@ -47,6 +47,7 @@ import { HevcCompatibility } from '../stitcher/hevc-normalize.js';
 import { ScreenCacheError, type ResolvedScreen, type TeamScreenCache } from './screen-cache.js';
 import { resolveScreensWithRecovery, type ScreenRecoveryProvider } from './screen-recovery.js';
 import { runStitchPipeline, type StitchPipeline } from '../stitcher/pipeline.js';
+import type { DetectedStitching } from '@video-compressor/shared';
 import { detectStitching, screensFromEmbedding } from '../stitcher/plan.js';
 import { probeSource } from '../stitcher/probe.js';
 import { PreparedBodyCache } from '../stitcher/body-cache.js';
@@ -79,6 +80,23 @@ export interface RestitchDelegateOptions {
   teamId: string | null;
   /** 086: videos the tail may be cut from, in the order to try them; empty for a picture tail. */
   tailVideos: RestitchTailVideo[];
+  /** The video was just made in the Studio: a short still end is its own, not an old screen. */
+  fresh: boolean;
+}
+
+/** An old end screen inside a fresh video (its source was stitched) is never shorter than this. */
+const OLD_SCREEN_MIN_SECONDS = 60;
+
+/**
+ * What to take off a video that was just made. The detector knows a held picture, not whose it is:
+ * a film that ends on a still for three seconds lost them, and the voice over them.
+ */
+export function freshEdges(detected: DetectedStitching): DetectedStitching {
+  return {
+    ...detected,
+    startSeconds: 0,
+    endSeconds: detected.endSeconds >= OLD_SCREEN_MIN_SECONDS ? detected.endSeconds : 0
+  };
 }
 
 export interface RestitchDelegateDeps {
@@ -180,7 +198,8 @@ export function parseRestitchOptions(value: unknown): RestitchDelegateOptions | 
     tailVideos:
       restitchEndKind(defaults.value) === 'video' && defaults.value.operation !== 'unstitch'
         ? parseRestitchTailVideos(record.tailVideos)
-        : []
+        : [],
+    fresh: record.fresh === true
   };
 }
 
@@ -389,6 +408,8 @@ export function createRestitchDelegate(
       };
       lastDiscovery = discovery;
     }
+    // After the findings are kept: they say what the detector saw, for whoever cuts this video next.
+    if (options.fresh) looked = { ...looked, detected: freshEdges(looked.detected) };
     input.onProgress(compatible ? 72 : 40);
 
     // Drive pools (030) or the compressor's library (legacy): one of the two, never both.

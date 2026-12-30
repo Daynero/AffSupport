@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RestitchScreen, TeamRestitchDefaults } from '@video-compressor/shared';
 import {
   createRestitchDelegate,
+  freshEdges,
   parseRestitchOptions,
   screensFromResolved
 } from '../apps/agent/src/team-bridge/restitch.js';
@@ -44,6 +45,21 @@ const screen = (slot: 'start' | 'end', materialId = MATERIAL): RestitchScreen =>
   fileName: 'a.png',
   sizeBytes: 10,
   transfer: null
+});
+
+describe('a video just made in the Studio', () => {
+  const seen = (startSeconds: number, endSeconds: number) =>
+    freshEdges({ startSeconds, endSeconds, adjustedByUser: false });
+
+  it('keeps its own still end, and still loses the old screen of its source', () => {
+    expect(seen(0.1, 3.1)).toMatchObject({ startSeconds: 0, endSeconds: 0 });
+    expect(seen(0.1, 600)).toMatchObject({ startSeconds: 0, endSeconds: 600 });
+  });
+
+  it('is only what the job says it is', () => {
+    expect(parseRestitchOptions({ defaults, screens: [], fresh: true })?.fresh).toBe(true);
+    expect(parseRestitchOptions({ defaults, screens: [] })?.fresh).toBe(false);
+  });
 });
 
 describe('the options off the wire', () => {

@@ -107,6 +107,9 @@ async function drawFor(teamId: string, settings: TeamRestitchDefaults, had: Draw
 /** The settings are off in this space: both the first frame and the last picture. */
 export const STITCH_OFF = 'RESTITCH_NOT_CONFIGURED';
 
+/** A video of the Studio is whole: Soty does not look for an old screen in its last seconds. */
+const FRESH = { fresh: true } as const;
+
 /** What one video is stitched with: the space's settings as they are now, and its pictures. */
 async function planFor(teamId: string, ask: StitchAsk, had: DrawnPictures, signal: AbortSignal) {
   const settings: TeamRestitchDefaults | null = await teamApi.getRestitchDefaults(teamId);
@@ -141,6 +144,7 @@ export async function stitchOptions({
       customFinalDurationSeconds: low + Math.floor(Math.random() * (high - low + 1))
     },
     prepared: null,
+    ...FRESH,
     ...(screens.kind === 'ready' ? { screens: screens.screens, teamId } : {})
   };
 }
@@ -192,7 +196,8 @@ export async function stitchVideo(
           folder = found.materialId;
           return found;
         },
-        runAgentProcess: startTeamAgentProcess,
+        runAgentProcess: input =>
+          startTeamAgentProcess({ ...input, options: { ...(input.options as object), ...FRESH } }),
         // Closed below, once the caller knows the reason: the space only knows «canceled».
         cancelOperation: () => Promise.resolve() as never
       }
