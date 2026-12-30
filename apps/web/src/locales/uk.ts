@@ -2164,7 +2164,7 @@ export const uk: Record<keyof typeof en, string> = {
   accountLocalAppDownload: 'Завантажити застосунок',
   accountLocalAppLastSeen: 'Востаннє бачили версію {version}',
   accountEnvironmentBeta: 'Бета (локальне)',
-  agentAccessTitle: 'Ваш ШІ-агент',
+  agentAccessTitle: 'ШІ‑агент',
   agentAccessCreate: 'Створити доступ',
   agentAccessCreateTitle: 'Доступ для агента',
   agentAccessName: 'Назва',

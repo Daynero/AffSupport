@@ -2175,7 +2175,7 @@ export const en = {
   accountLocalAppDownload: 'Download the app',
   accountLocalAppLastSeen: 'Last seen version {version}',
   accountEnvironmentBeta: 'Beta (local)',
-  agentAccessTitle: 'Your AI agent',
+  agentAccessTitle: 'AI agent',
   agentAccessCreate: 'Create access',
   agentAccessCreateTitle: 'Access for an agent',
   agentAccessName: 'Name',

@@ -106,8 +106,13 @@ export default function AgentAccessSection() {
           {accesses.map(access => (
             <li key={access.id}>
               <span className="account-agent-body">
-                <span className="account-space-name" title={access.name}>
-                  {access.name}
+                <span className="account-agent-name">
+                  <span title={access.name}>{access.name}</span>
+                  <Chip size="xs" color={access.expired ? 'warning' : 'neutral'}>
+                    {access.expired
+                      ? t('agentAccessExpired')
+                      : t(access.level === 'read' ? 'agentAccessRead' : 'agentAccessWrite')}
+                  </Chip>
                 </span>
                 <span className="account-muted">
                   {[
@@ -123,11 +128,6 @@ export default function AgentAccessSection() {
                     .join(' · ')}
                 </span>
               </span>
-              <Chip size="xs" color={access.expired ? 'warning' : 'neutral'}>
-                {access.expired
-                  ? t('agentAccessExpired')
-                  : t(access.level === 'read' ? 'agentAccessRead' : 'agentAccessWrite')}
-              </Chip>
               <IconButton
                 size="sm"
                 variant="ghost"
