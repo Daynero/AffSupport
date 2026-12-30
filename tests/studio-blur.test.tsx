@@ -284,6 +284,7 @@ function Studio({ start, probe }: { start: MontageDoc; probe: Partial<Probe> }) 
         onListenAgain={null}
         onReplace={() => undefined}
         onReroll={editing.reroll}
+        onRemove={() => undefined}
         words={[]}
         clock={clock}
         captionFocus={null}
