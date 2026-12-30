@@ -32,7 +32,8 @@ import {
 } from '../studio/montage/MontageEditor';
 import type { MontageDoc, Picked, SpaceMedia } from '../studio/montage/types';
 import { isLaid, useMontage } from '../studio/montage/useMontage';
-import { useOutsideVideos, VIDEO_FILES } from '../studio/montage/useOutsideVideos';
+import { VIDEO_FILES } from '../studio/media/localVideos';
+import { useOutsideVideos } from '../studio/montage/useOutsideVideos';
 import { useFacts } from '../studio/media/hooks';
 import { freeProjectName } from '../studio/project/store';
 import type { ProjectStore, StudioProject } from '../studio/project/types';

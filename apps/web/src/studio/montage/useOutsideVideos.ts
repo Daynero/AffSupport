@@ -23,8 +23,6 @@ import type { ClipFacts, MontageDoc, SpaceMedia } from './types';
 import { useCutting, type CutFiles } from './useCutting';
 import type { MontageHandle } from './useMontage';
 
-/** What the file dialogs offer: the formats Soty takes for its video tools. */
-export const VIDEO_FILES = ['video/*', '.mkv', '.m4v', '.mov', '.webm', '.avi', '.mts', '.m2ts'];
 const VIDEO_NAME = /\.(mp4|mov|m4v|mkv|webm|avi|mpe?g|m2?ts)$/iu;
 const isVideoFile = (file: File) => /^video\//iu.test(file.type) || VIDEO_NAME.test(file.name);
 /** Without its length a file cannot be laid; a browser that cannot read it says so sooner. */

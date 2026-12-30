@@ -9,6 +9,9 @@ import { SPACE_DERIVATIVE_SPRITE } from '@video-compressor/shared';
 import type { ClipFacts, ClipSprite, SpaceMedia } from '../montage/types';
 import { peaksFromBytes, PEAKS_MAX_BYTES, type Peaks } from './peaks';
 
+/** What the file dialogs offer: the formats Soty takes for its video tools. */
+export const VIDEO_FILES = ['video/*', '.mkv', '.m4v', '.mov', '.webm', '.avi', '.mts', '.m2ts'];
+
 const PREFIX = 'local:';
 export const isLocalKey = (key: string): boolean => key.startsWith(PREFIX);
 

@@ -10,6 +10,7 @@
 
 import { INSERT_SHOWN_MIN_MS } from '@video-compressor/shared';
 import { createPortal } from 'react-dom';
+import { VIDEO_FILES } from '../media/localVideos';
 import { layerHost } from '../../lib/layerHost';
 import {
   useEffect,
@@ -30,7 +31,6 @@ import { spriteBackground } from '../media/sprites';
 import { formatTimelineMs } from '../time';
 import type { ClipDrag } from './clipDrag';
 import { FILE_DRAG_KEY } from './fileDrop';
-import { VIDEO_FILES } from './useOutsideVideos';
 import type { ClipFacts, ClipSprite, ClipThemes, MediaLibrary } from './types';
 
 export interface ClipsPanelProps {
