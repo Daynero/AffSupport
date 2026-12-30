@@ -6497,7 +6497,7 @@ export const en = {
   reinsertFoundOne: '{count} insert',
   reinsertFoundFew: '{count} inserts',
   reinsertFoundMany: '{count} inserts',
-  reinsertCompose: 'To the words · {price}',
+  reinsertCompose: 'Match to the words · {price}',
   reinsertComposeAgain: 'To the words again · {price}',
   reinsertErrorFind: 'Could not find the inserts in this video.',
   reinsertNoInserts: 'No inserts were found in this video.',
@@ -7260,5 +7260,9 @@ export const en = {
   poolSeatMore: "{name}: add a helper's place",
   poolSeatLess: "{name}: take back an empty helper's place",
   poolSeatInvited: '{email}, invited',
-  poolVacant: 'Open place'
+  poolVacant: 'Open place',
+
+  // Inserts by the words
+  montageOtherClips: 'Other clips',
+  reinsertInTurn: 'Clips stand in turn, not by the words'
 } as const;

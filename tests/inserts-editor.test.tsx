@@ -250,6 +250,28 @@ describe('the editor of auto inserts', () => {
     expect(screen.queryByRole('button', { name: /^Compose/u })).toBeNull();
   });
 
+  it.each([
+    ['', null],
+    ['blur 30%', null],
+    ['50% money', /^Compose again/u],
+    ['50% money, blur 15%', /^Compose again/u]
+  ] as const)(
+    'is made again without opening it anew: «%s»',
+    async (wish, paid) => {
+      await open(made());
+      const other = await screen.findByRole('button', { name: 'Other clips' });
+      await waitFor(() => expect((other as HTMLButtonElement).disabled).toBe(false));
+      if (wish)
+        fireEvent.change(screen.getByRole('textbox', { name: /show more/iu }), {
+          target: { value: wish }
+        });
+      if (paid) await screen.findByRole('button', { name: paid }, { timeout: 3_000 });
+      else expect(screen.queryByRole('button', { name: /^Compose/u })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Other clips' })).toBeTruthy();
+    },
+    30_000
+  );
+
   it('changes the motion on the montage at once, and offers nothing to compose', async () => {
     const user = userEvent.setup();
     const { store } = await open(made());
@@ -469,7 +491,9 @@ describe('the editor of auto inserts', () => {
     await waitFor(() => expect(blocks()).toHaveLength(1));
     await waitFor(() => expect(exporting().disabled).toBe(false));
     expect(
-      screen.queryByRole('button', { name: /^(?:Compose|Find inserts|To the words|Add a var)/u })
+      screen.queryByRole('button', {
+        name: /^(?:Compose|Find inserts|Match to the words|Add a var)/u
+      })
     ).toBeNull();
     // The folder was read by now, for the clips to lay by hand.
     nothingOfLooks();

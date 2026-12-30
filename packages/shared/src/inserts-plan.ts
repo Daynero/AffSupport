@@ -954,6 +954,8 @@ export interface InsertsCut {
    * shorter.
    */
   fixed?: readonly { startMs: number; endMs: number }[];
+  /** Clips that others are wanted in the place of. */
+  avoid?: ReadonlySet<string>;
   /**
    * Which variation the first of `hooks` is: 0 when absent. The variations before it stand, and
    * what they show is in `history`.
@@ -991,7 +993,7 @@ export function cutInserts(
   hooks: readonly (InsertHook | null)[]
 ): InsertPlacement[][] {
   let { history } = cut;
-  const { fixed, from = 0 } = cut;
+  const { fixed, avoid, from = 0 } = cut;
   const given = nowNamed(made, clips);
   const library = libraryOf(clips, given);
   const answer = withinReach(given, library);
@@ -1016,6 +1018,7 @@ export function cutInserts(
       history,
       now: at + variation,
       ...(fixed ? { keepLength: true } : {}),
+      ...(avoid ? { avoid } : {}),
       opening: hook && {
         key: hook.clipKey,
         startMs: hook.offsetMs,

@@ -1015,7 +1015,7 @@ describe('RecipePanel', () => {
     });
     expect(screen.queryByRole('textbox')).toBeNull();
     for (const word of ['Variations', 'Rhythm']) expect(screen.queryByText(word)).toBeNull();
-    for (const name of [/^Find inserts/u, /^Description/u, /^To the words/u, /^Compose/u])
+    for (const name of [/^Find inserts/u, /^Description/u, /^Match to the words/u, /^Compose/u])
       expect(screen.queryByRole('button', { name })).toBeNull();
     // No section stands empty where the search was.
     for (const section of container.querySelectorAll('.montage-section'))

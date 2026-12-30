@@ -6469,7 +6469,7 @@ export const uk: Record<keyof typeof en, string> = {
   reinsertFoundOne: '{count} вставка',
   reinsertFoundFew: '{count} вставки',
   reinsertFoundMany: '{count} вставок',
-  reinsertCompose: 'Під слова · {price}',
+  reinsertCompose: 'Підібрати під слова · {price}',
   reinsertComposeAgain: 'Під слова заново · {price}',
   reinsertErrorFind: 'Не вдалося знайти вставки в цьому відео.',
   reinsertNoInserts: 'У цьому відео не знайдено вставок.',
@@ -7232,5 +7232,9 @@ export const uk: Record<keyof typeof en, string> = {
   poolSeatMore: '{name}: додати місце помічника',
   poolSeatLess: '{name}: забрати порожнє місце помічника',
   poolSeatInvited: '{email}, запрошено',
-  poolVacant: 'Вільне місце'
+  poolVacant: 'Вільне місце',
+
+  // Вставки під слова
+  montageOtherClips: 'Інші кліпи',
+  reinsertInTurn: 'Кліпи стоять по черзі, без слів'
 };

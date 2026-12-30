@@ -31,10 +31,12 @@ import { readBlurWish, wishedBlurs, wishedHookBlur, type BlurRule } from './blur
 import { teamErrorMessageFor } from '../team/errors';
 import type { TranslationKey } from '../i18n';
 import {
+  aroundOwn,
   blurredAs,
   hiddenHookOf,
   hiddenIn,
   insertClipOf,
+  laidAround,
   laidIn,
   without,
   type MontageContext
@@ -233,6 +235,8 @@ export interface MontageSource {
    * the rhythm is not asked.
    */
   fixed?: readonly { startMs: number; endMs: number }[];
+  /** Clips that others are wanted in the place of. */
+  avoid?: ReadonlySet<string>;
   /** The first variations, which stand: the ones laid come after them and keep off their clips. */
   standing?: readonly MontageDoc[];
 }
@@ -302,7 +306,8 @@ export function insertsOf(
         ...standing.flatMap((doc, index) => exportUses({ ...doc, now: at + index }))
       ],
       from: standing.length,
-      ...(source.fixed ? { fixed: source.fixed } : {})
+      ...(source.fixed ? { fixed: source.fixed } : {}),
+      ...(source.avoid ? { avoid: source.avoid } : {})
     },
     docs.map(doc => doc.hook)
   );
@@ -319,7 +324,8 @@ export function insertsOf(
  * The answer turned into a document for every variation. The captions, where they stand, the
  * volumes and the lanes come from the documents there are: variation N from the N-th, a new one
  * from the first. The hook and the music that stand stay where the recipe still names them; the
- * inserts are new. The variations in `standing` are left as they are, and the others added.
+ * inserts are new, around those the person placed or chose. The variations in `standing` are left
+ * as they are, and the others added.
  */
 export function composedDocs(
   source: MontageSource & {
@@ -375,11 +381,39 @@ export function composedDocs(
       const was = own ? [own] : current;
       const placements = was.flatMap(entry => entry.placements);
       const hidden = hiddenIn(was);
-      return laidIn(
+      const laid = laidIn(
         { ...doc, placements: [], hook: null, hidden },
         blurredAs(placements, inserts[index]!, hidden),
         doc.hook
       );
+      const mine = own?.placements.filter(
+        item => item.byHand && item.startMs >= (doc.hook?.durationMs ?? 0)
+      );
+      return mine?.length ? aroundOwn({ ...laid, placements: mine }, laid.placements) : laid;
     })
   ];
+}
+
+/**
+ * The same montage with other clips, from the answer it was made from: each variation keeps off
+ * what is on screen now and what the ones before it took. What the person placed or chose stays.
+ * `keepPlaces`: the inserts of a replaced video stand where they stood.
+ */
+export function otherClips(
+  source: Omit<MontageSource, 'fixed' | 'standing' | 'avoid'>,
+  current: readonly MontageDoc[],
+  keepPlaces: boolean
+): MontageDoc[] {
+  const avoid = new Set(current.flatMap(doc => doc.placements.map(item => item.clipKey)));
+  return current.reduce<MontageDoc[]>((standing, doc) => {
+    const fixed = doc.placements
+      .map(({ startMs, endMs }) => ({ startMs, endMs }))
+      .sort((a, b) => a.startMs - b.startMs);
+    // Emptied by the person: there is nothing to put another clip in the place of.
+    if (!fixed.length) return [...standing, doc];
+    const [inserts] = insertsOf({ ...source, avoid, standing, ...(keepPlaces ? { fixed } : {}) }, [
+      doc
+    ]);
+    return [...standing, laidAround(doc, inserts!)];
+  }, []);
 }

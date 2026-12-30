@@ -358,8 +358,11 @@ export function blurredAs(
  * where and as they are, and a new one that would lie on one of them takes the longest room left
  * beside it, or is not laid when that is too short for an insert to be seen.
  */
-export function laidAround(doc: MontageDoc, anew: readonly InsertPlacement[]): MontageDoc {
-  const laid = blurredAs(doc.placements, anew, hiddenIn([doc]));
+export const laidAround = (doc: MontageDoc, anew: readonly InsertPlacement[]): MontageDoc =>
+  aroundOwn(doc, blurredAs(doc.placements, anew, hiddenIn([doc])));
+
+/** `laidAround` for inserts whose blur is settled already. */
+export function aroundOwn(doc: MontageDoc, laid: readonly InsertPlacement[]): MontageDoc {
   const own = doc.placements.filter(item => item.byHand).sort((a, b) => a.startMs - b.startMs);
   if (!own.length) return laidIn(doc, laid);
   const taken = new Set(own.map(item => item.slotIndex));

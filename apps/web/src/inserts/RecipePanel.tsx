@@ -22,7 +22,7 @@ import {
   type InsertTimingSettings,
   type InsertZoom
 } from '@video-compressor/shared';
-import { ChevronRight, Film, Folder, Plus, Replace, UsersRound, X } from 'lucide-react';
+import { ChevronRight, Dices, Film, Folder, Plus, Replace, UsersRound, X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import {
@@ -59,7 +59,14 @@ import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
 import type { MediaLibrary } from '../studio/montage/types';
 import { formatTimelineMs } from '../studio/time';
 import type { InsertsGroup, InsertsRoot } from './job';
-import type { FindModel, PlanModel, ReadingModel, RecipeModel, SightsModel } from './model';
+import type {
+  FindModel,
+  OtherClips,
+  PlanModel,
+  ReadingModel,
+  RecipeModel,
+  SightsModel
+} from './model';
 import { REINSERT_TOOL, type InsertsMode } from './project';
 
 const TIMING: Record<InsertTimingMode, TranslationKey> = {
@@ -97,6 +104,10 @@ export interface RecipeFootInput {
   mode?: InsertsMode;
   /** Replace-inserts mode: the search for the old inserts. */
   finding?: FindModel;
+  /** Other clips from the same answer; null while the tool has laid none. */
+  other?: OtherClips | null;
+  /** The clips were laid folder after folder, for nothing: the words were not looked at. */
+  filled?: boolean;
 }
 
 /** What the panel's foot says; the same for every state it can be in, so a test can read it. */
@@ -215,14 +226,15 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
   const withheld = useAiWithheld();
   const cells = useCellsVisible();
   const foot = recipeFoot(input);
-  if (!foot) return <Foot shows={null} />;
-  const { error, retry } = foot;
+  const { error = null, retry = false } = foot ?? {};
   // Without a bought space the montage is made by hand: composing it, and what stands in the way
   // of composing it, are the AI's.
-  const kind = foot.body?.kind;
+  const kind = foot?.body?.kind;
   const composing = kind === 'compose' || (kind === 'problem' && input.plan.state !== 'fresh');
-  const body = withheld && composing ? null : foot.body;
-  if (!body && !error) return <Foot shows={null} />;
+  const body = withheld && composing ? null : (foot?.body ?? null);
+  // While something is read or made, that is all the foot says.
+  const other = !body || body.kind === 'compose' ? (input.other ?? null) : null;
+  if (!body && !error && !other) return <Foot shows={null} />;
   const { plan, reading, finding } = input;
   // One cross for one line: it stops all that the line stands for.
   const stop = () => {
@@ -231,7 +243,15 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
     if (reading.voice === 'running' || reading.clips === 'running') reading.cancel();
   };
   // Not the share read so far: its bar moves by itself.
-  const shows = JSON.stringify([body && { ...body, fraction: null }, error, retry, cells]);
+  const inTurn = body?.kind === 'compose' && input.filled === true;
+  const shows = JSON.stringify([
+    body && { ...body, fraction: null },
+    error,
+    retry,
+    cells,
+    other !== null,
+    inTurn
+  ]);
   return (
     <Foot shows={shows}>
       {error && (
@@ -277,6 +297,7 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
           </span>
         </div>
       )}
+      {inTurn && <p className="montage-muted">{t('reinsertInTurn')}</p>}
       {body?.kind === 'compose' && (
         <PaidButton
           label={
@@ -297,6 +318,17 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
           quiet={body.again && body.adding === 0}
           onPress={plan.run}
         />
+      )}
+      {other && (
+        <Button
+          block
+          variant="ghost"
+          leading={<Dices size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+          disabled={!other.ready}
+          onClick={other.run}
+        >
+          {t('montageOtherClips')}
+        </Button>
       )}
       {body?.kind === 'problem' && <p className="montage-muted">{t(body.text)}</p>}
     </Foot>

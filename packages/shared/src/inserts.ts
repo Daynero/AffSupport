@@ -453,6 +453,11 @@ export interface PickClipsOptions {
   history: readonly InsertClipUse[];
   /** Used as `usedAt` for this variation's own uses. */
   now: number;
+  /**
+   * Clips to put others in the place of: they come after every clip as good, and before one that
+   * an earlier job used. They are not a use: what replaces them is no repeat of them.
+   */
+  avoid?: ReadonlySet<string>;
   /** The piece the video opens with (its hook): shown in it already. */
   opening?: { key: string; startMs: number; endMs: number } | null;
   /**
@@ -540,7 +545,15 @@ export function pickInsertClips(
       .map(entry => ({
         clip: entry,
         // A clip marked reusable may come back in the same video, from another spot.
-        tier: here.has(entry.key) ? (entry.hints?.reusable ? 1 : 2) : past.has(entry.key) ? 1 : 0,
+        tier: here.has(entry.key)
+          ? entry.hints?.reusable
+            ? 1
+            : 2
+          : past.has(entry.key)
+            ? 1
+            : options.avoid?.has(entry.key)
+              ? 0.5
+              : 0,
         turn: turns.get(entry.key) ?? -1,
         rank: folders.findIndex(name => folderCovers(name, entry.folder)),
         usedAt: usedAt.get(entry.key) ?? -Infinity,

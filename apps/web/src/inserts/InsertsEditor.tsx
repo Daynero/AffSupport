@@ -60,6 +60,7 @@ import { appRendersAny } from './render';
 import { FILLED, useFreeChanges } from './useFreeChanges';
 import { useFinding } from './useFinding';
 import type { Ledger } from './useMovieExport';
+import { useOtherClips } from './useOtherClips';
 import { usePlan } from './usePlan';
 import { useReading } from './useReading';
 import { useRecipe } from './useRecipe';
@@ -244,6 +245,18 @@ export function InsertsEditor({
     mode,
     found
   });
+  const filled = data.composed === FILLED;
+  const other = useOtherClips({
+    scope,
+    setup: taken,
+    reading,
+    montage,
+    answer,
+    filled,
+    replacing,
+    onLaid: laidAt => update({ data: { at: laidAt } }),
+    flow
+  });
   const finding = useFinding({
     teamId,
     video: replacing ? setup.voice : null,
@@ -349,7 +362,7 @@ export function InsertsEditor({
 
   // «Again» is for a montage that was paid for. The free fill of a replaced video also keeps a
   // `composed` (FILLED) and puts inserts on the timeline, but «by the words» was not done yet.
-  const made = replacing ? data.composed !== null && data.composed !== FILLED : begun;
+  const made = replacing ? data.composed !== null && !filled : begun;
   // Without a bought space nothing is composed and the old inserts are not looked for: the clips
   // are laid by hand, in both modes, and what comes of it is exported as any montage is.
   const byHand = withheld && !begun && voiceId !== null;
@@ -360,6 +373,8 @@ export function InsertsEditor({
     recipe,
     reading,
     plan,
+    other,
+    filled,
     made,
     agent: <AgentNote />,
     mode,
