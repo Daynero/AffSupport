@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FoundInserts } from '@video-compressor/shared';
-import { INITIAL_SETUP } from '../apps/web/src/inserts/job';
+import { INITIAL_SETUP, saveSetup } from '../apps/web/src/inserts/job';
 import {
   blankData,
   copyProjectData,
@@ -116,6 +116,28 @@ describe('the two tools', () => {
     const replacing = newProjectData('scope', 'reinsert').recipe;
     expect(replacing.music).toBeNull();
     expect(replacing.hook.source).toBe('none');
+  });
+
+  it('starts with no wish in both tools, and with all else as the space left it', () => {
+    const left = {
+      ...INITIAL_SETUP,
+      wish: '50% city, blur 15%',
+      variations: 3,
+      zoom: 'in' as const,
+      rememberAcrossJobs: false
+    };
+    for (const tool of ['inserts', 'reinsert'] as const) {
+      saveSetup(recipeScopeOf('scope', tool), left);
+      const { recipe } = newProjectData('scope', tool);
+      expect(recipe.wish).toBe('');
+      expect(recipe).toMatchObject({ variations: 3, zoom: 'in', rememberAcrossJobs: false });
+    }
+  });
+
+  it('leaves the wish with the project it was written in, not with another video', () => {
+    const own = blankData({ ...withVideo(), wish: '50% city' });
+    expect(parseProjectData(JSON.parse(JSON.stringify(own)))!.recipe.wish).toBe('50% city');
+    expect(projectWithVideo(own.recipe, { id: 'next', name: 'n.mp4' }).data.recipe.wish).toBe('');
   });
 
   it('keeps the form of each tool apart', () => {

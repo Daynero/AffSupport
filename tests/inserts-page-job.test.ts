@@ -431,7 +431,8 @@ describe('the recipe a space was left with', () => {
     const kept = { text: JSON.stringify(saved) };
     vi.stubGlobal('localStorage', { getItem: () => kept.text });
     const setup = loadSetup('space');
-    expect(setup.wish).toBe('більше міста');
+    // The wish was about another video, also where an older version kept it.
+    expect(setup.wish).toBe('');
     expect(setup.timing).toEqual({ mode: 'fixed', everySeconds: 4, leadInSeconds: 3 });
     expect(setup.hook).toEqual({ ...saved.hook, text: '', durationSeconds: 3 });
     kept.text = '{not json';

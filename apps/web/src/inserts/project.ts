@@ -162,13 +162,16 @@ export function newProjectData(
   return blankData(tool === REINSERT_TOOL ? withoutOpening(recipe) : recipe);
 }
 
-/** Another montage with the recipe of this one, on another video; not saved yet. */
+/**
+ * Another montage with the recipe of this one, on another video; not saved yet. The wish stays
+ * behind: it was said of this video.
+ */
 export function projectWithVideo(
   recipe: InsertsSetup,
   voice: Picked,
   tool: InsertsMode = PROJECT_TOOL
 ): Omit<StudioProject<InsertsProjectData>, 'updatedAt'> {
-  const data = blankData({ ...recipe, voice, fresh: false });
+  const data = blankData({ ...recipe, voice, fresh: false, wish: '' });
   return {
     id: crypto.randomUUID(),
     tool,
