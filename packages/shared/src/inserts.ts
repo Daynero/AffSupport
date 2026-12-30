@@ -494,6 +494,8 @@ export interface PickClipsOptions {
    * an earlier job used. They are not a use: what replaces them is no repeat of them.
    */
   avoid?: ReadonlySet<string>;
+  /** Pieces that are in this video already, whatever is picked now. */
+  shown?: readonly InsertClipUse[];
   /** The piece the video opens with (its hook): shown in it already. */
   opening?: { key: string; startMs: number; endMs: number } | null;
   /**
@@ -543,6 +545,10 @@ export function pickInsertClips(
   if (options.opening) {
     keep(here, { ...options.opening, usedAt: options.now });
     turns.set(options.opening.key, 0);
+  }
+  for (const use of options.shown ?? []) {
+    keep(here, use);
+    turns.set(use.key, 0);
   }
   const offers = new Map<string, InsertClip[]>();
   const offeredFrom = (folders: readonly string[], without: readonly string[] = []) => {

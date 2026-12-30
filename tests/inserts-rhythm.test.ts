@@ -117,9 +117,14 @@ function chance(seed: number): Omit<InsertsCut, 'timing'> {
 
 describe('a rhythm of one number', () => {
   it('lays what it laid before there were ranges, to the last byte', () => {
-    // The hash of what the code before the ranges laid (af65cf2de). It moves only with a change
-    // to the layout that is meant to reach the montages people have already made.
+    // The hash of what the code before the ranges laid (af65cf2de), moved once since: a place the
+    // words leave free takes the folder that was not on screen for longest, never the one beside
+    // it again. It moves only with a change to the layout that is meant to reach the montages
+    // people have already made.
     const laid = createHash('sha256');
+    // Why a clip is where it is (`match`) says nothing of where it is.
+    const place = (key: string, value: unknown) =>
+      key === 'match' || key === 'about' ? undefined : value;
     for (let seed = 1; seed <= 60; seed += 1) {
       const random = seededRandom(seed);
       const timing = steadyTiming({
@@ -127,10 +132,10 @@ describe('a rhythm of one number', () => {
         everySeconds: random() * 25,
         leadInSeconds: random() * 8
       });
-      laid.update(JSON.stringify(cutInserts({ ...chance(seed), timing }, [null, null])));
+      laid.update(JSON.stringify(cutInserts({ ...chance(seed), timing }, [null, null]), place));
     }
     expect(laid.digest('hex')).toBe(
-      '6d7824da5e33ee7c32824cac47010c1b2ad84b97533024a4ca4050d29aa0e3ba'
+      '5d055856f33cdb57dd61dc76aafc78b9e174c9e39aec79019aa3f4cf5a280619'
     );
   });
 

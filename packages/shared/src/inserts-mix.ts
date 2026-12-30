@@ -134,6 +134,28 @@ function distance({ said, trade }: MixSeat, share: InsertShare): number {
   return trade && share.folders.some(bodily) ? 3 : 2;
 }
 
+/** How much `spread` weighs at most: a tenth of a second. A video of hours has more places. */
+const SEARCHED = 5e7;
+
+/** What `spread` does, for very many places: the cheapest ones, those as cheap evenly. */
+function tiered(cost: readonly number[], must: readonly boolean[], count: number): Set<number> {
+  const taken = new Set(must.flatMap((held, at) => (held ? [at] : [])));
+  const tiers = new Map<number, number[]>();
+  cost.forEach((value, at) => {
+    if (value === NEVER || taken.has(at)) return;
+    const tier = Math.round(value / STEP);
+    const places = tiers.get(tier);
+    if (places) places.push(at);
+    else tiers.set(tier, [at]);
+  });
+  for (const [, places] of [...tiers].sort(([a], [b]) => a - b)) {
+    const left = Math.min(places.length, count - taken.size);
+    for (let turn = 0; turn < left; turn += 1)
+      taken.add(places[Math.floor(((turn + 0.5) * places.length) / left)]);
+  }
+  return taken;
+}
+
 /**
  * `count` places of all: the least `cost` in all, and among as little the most even. Those that
  * `must` be in it are. A shorter list when there are not so many places.
@@ -142,6 +164,7 @@ function spread(cost: readonly number[], must: readonly boolean[], count: number
   const open = cost.flatMap((value, at) => (value < NEVER ? [at] : []));
   const picks = Math.min(count, open.length);
   if (picks <= 0) return new Set();
+  if (picks * open.length ** 2 > SEARCHED) return tiered(cost, must, picks);
   const total = cost.length;
   /** Whether a place that must be taken lies between these two. */
   const passed = cost.map(() => 0);

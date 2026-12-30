@@ -93,6 +93,16 @@ describe('seatShares', () => {
     expect(places(taken, 1)).toHaveLength(3);
   });
 
+  it('shares out a video of hours at once, and as evenly', () => {
+    const seats = Array.from({ length: 3600 }, (_, at) => (at % 9 ? free('Гори') : said('Місто')));
+    const started = performance.now();
+    const taken = places(given(seats, [city(0.5)], { capacity: () => 5000 }));
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(taken).toHaveLength(1800);
+    expect(taken.filter(at => at % 9 === 0)).toHaveLength(400);
+    expect(taken.filter(at => at < 1800).length).toBeGreaterThan(880);
+  });
+
   it('puts what is bodily under a price only when no other place is left', () => {
     const seats = [{ ...free('Гори'), trade: true }, free('Гори')];
     const ill = (share: number): InsertShare => ({ folders: ['Геморой'], share });

@@ -45,9 +45,14 @@ export interface InsertsAiPlan {
     folder: string;
     also?: string[];
     kind: 'theme' | 'placed' | 'near' | 'fill';
+    /** What is spoken of, in a few words. */
+    about?: string;
   }[];
-  /** The mix the wish asks for, read into folder shares; empty when it asks for none. */
-  wish: { folder: string; share: number }[];
+  /**
+   * The mix the wish asks for, read into folder shares of all the inserts; empty when it asks for
+   * none. `exact`: the wish says how much; false, it only wants more. Absent in answers of before.
+   */
+  wish: { folder: string; share: number; exact?: boolean }[];
   /** What the wish keeps out, from one phrase to another, both counted in. */
   without: { folder: string; first: number; last: number }[];
 }
@@ -57,6 +62,8 @@ export const INSERTS_PHRASE_MAX_CHARS = 400;
 /** What the AI is told of the clips of one folder: so many names, each no longer than this. */
 export const INSERTS_CLIP_LABELS = 8;
 export const INSERTS_CLIP_LABEL_MAX_CHARS = 48;
+/** What is spoken of in a part, kept no longer than this. */
+const ABOUT_MAX_CHARS = 80;
 /** How many folders besides the best one an insert may draw from. */
 const ALSO_MAX = 2;
 
@@ -78,7 +85,10 @@ const objectOf = <T extends Record<string, unknown>>(properties: T) =>
  * into words before it is matched, and the match is judged once it is made.
  */
 export const INSERTS_AI_PLAN_SCHEMA = objectOf({
-  wish: { type: 'array', items: objectOf({ folder: integer, share: { type: 'number' } }) },
+  wish: {
+    type: 'array',
+    items: objectOf({ folder: integer, exact: { type: 'boolean' }, share: { type: 'number' } })
+  },
   without: { type: 'array', items: objectOf({ folder: integer, first: integer, last: integer }) },
   parts: {
     type: 'array',
@@ -104,11 +114,13 @@ Always answer a folder by its number from the list, never by its name. A name ma
 folders inside folders, joined by " / "; a folder marked "(everything under it)" is a parent: it
 stands for all the listed folders under it as one pool.
 
-"wish": the mix the editor asks for, as shares of folders. "місто 70%, природа 30%" with місто
-as [2] and природа as [5] becomes [{"folder":2,"share":0.7},{"folder":5,"share":0.3}]. Map loose
-wording to the closest listed folder, or to the parent when it means everything under it. A folder
-the wish only wants more of ("частіше природа") is the whole mix: share 1. Without a wish, or when
-it asks for no mix, answer an empty list. Do not invent shares the editor did not ask for.
+"wish": the mix the editor asks for, as shares of all the clips on screen. "місто 70%, природа
+30%" with місто as [2] and природа as [5] becomes [{"folder":2,"exact":true,"share":0.7},
+{"folder":5,"exact":true,"share":0.3}]; what the shares leave belongs to no folder, so "половина
+місто" is [2] alone with share 0.5. "exact" is false when the wish only wants more of a folder and
+says no number ("частіше природа"): then share is 1. Map loose wording to the closest listed
+folder, or to the parent when it means everything under it. Without a wish, or when it asks for no
+mix, answer an empty list. Do not invent shares the editor did not ask for.
 
 "without": the folders the wish keeps out, each from the first phrase it is kept out of to the
 last one. "без еротики" keeps it out from phrase 0 to the last phrase; "без теки Б перші 5 с"
@@ -121,7 +133,8 @@ the story goes on. Phrases about the same thing are one part, and so are those t
 the same thought on ("and that is not all"): the picture does not jump at a single word. Every
 phrase is in exactly one part. Of each part answer:
 - "first", "last": the numbers of its first and its last phrase.
-- "about": the thing that is spoken of there, in two to six words.
+- "about": the thing that is spoken of there, in two to six words, in the language of the
+  voiceover.
 - "folders": the folder whose clips show it best, then up to two more whose clips show the same
   thing as well. When nothing shows it, one folder that would disturb the words least.
 - "fit": how the clips of the first folder stand to the words.
@@ -130,7 +143,8 @@ phrase is in exactly one part. Of each part answer:
     faults and buying it.
   "near": the thing itself is not in them, only something that has to do with it.
   "nothing": no folder has anything to do with it. Greetings, doubts, promises and calls to act
-    ("order now", "do not put it off") mostly are this.
+    ("order now", "do not put it off") mostly are this. Of the folders that would do, a body, an
+    illness or anything intimate is the last choice beside a phone, a site, an order or a price.
   "wished": the wish says what to show here, by time, by order or by what is being said ("Інтро
     на початку", "в кінці тека Фінал"). It wins over the words.
 The speaker's own face is better than a picture of something else: money shows a price, a
@@ -258,9 +272,9 @@ export function insertsAnswerFolderNames(
   const named = (rows: unknown) => rowsOf(rows).map(row => ({ ...row, folder: name(row.folder) }));
   const { parts, wish, without } = value as Record<string, unknown>;
   return {
-    parts: rowsOf(parts).map(({ first, last, folders: numbers, fit }) => {
+    parts: rowsOf(parts).map(({ first, last, about, folders: numbers, fit }) => {
       const [folder, ...also] = Array.isArray(numbers) ? numbers.map(name) : [];
-      return { first, last, folder, also, kind: KINDS[String(fit)] ?? 'fill' };
+      return { first, last, about, folder, also, kind: KINDS[String(fit)] ?? 'fill' };
     }),
     wish: named(wish),
     without: named(without)
@@ -318,20 +332,29 @@ export function parseInsertsAiPlan(
       [resolveFolder(row.folder, folders), ...named].filter(name => name !== null)
     );
     const kind = (folder && KINDS_READ.find(entry => entry === row.kind)) || 'fill';
+    const about = typeof row.about === 'string' ? row.about.trim().slice(0, ABOUT_MAX_CHARS) : '';
     parts.push({
       first,
       last,
       folder,
       ...(also.length ? { also: also.slice(0, ALSO_MAX) } : {}),
-      kind
+      kind,
+      ...(about ? { about } : {})
     });
   }
 
-  const shares = new Map<string, number>();
+  const shares = new Map<string, InsertsAiPlan['wish'][number]>();
   for (const row of rowsOf(record.wish)) {
     const folder = resolveFolder(row.folder, folders);
     const share = typeof row.share === 'number' && Number.isFinite(row.share) ? row.share : 0;
-    if (folder && share > 0) shares.set(folder, (shares.get(folder) ?? 0) + share);
+    if (!folder || share <= 0) continue;
+    const known = shares.get(folder);
+    const exact = typeof row.exact === 'boolean' ? row.exact : known?.exact;
+    shares.set(folder, {
+      folder,
+      share: (known?.share ?? 0) + share,
+      ...(exact === undefined ? {} : { exact })
+    });
   }
 
   const without: InsertsAiPlan['without'] = [];
@@ -340,5 +363,5 @@ export function parseInsertsAiPlan(
     if (folder) without.push({ folder, first, last });
   }
 
-  return { parts, wish: [...shares].map(([folder, share]) => ({ folder, share })), without };
+  return { parts, wish: [...shares.values()], without };
 }
