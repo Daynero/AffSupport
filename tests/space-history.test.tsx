@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TeamAuditEventSummary } from '../apps/web/src/api/team';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import { HistoryDialog } from '../apps/web/src/team/workspace/HistoryDialog';
+import { TOOLS } from '../supabase/functions/mcp/server';
 import { adminAuthStub } from './support/auth-stub';
 
 /** The space's history, readable (024): days, one line an event, problems only badged. */
@@ -55,6 +56,21 @@ function renderHistory(events: TeamAuditEventSummary[]) {
 }
 
 describe('the space history', () => {
+  it('names everything a person’s own agent can change, and says it was the agent', async () => {
+    const writes = TOOLS.filter(tool => tool.level === 'write').map(tool => `agent.${tool.name}`);
+    expect(writes.length).toBeGreaterThan(10);
+    renderHistory([
+      ...writes.map((action, index) =>
+        event({ action, subjectLabel: null, target: { via: 'agent' }, occurredAt: at(index * 11) })
+      ),
+      event({ action: 'task.created', subjectLabel: null, occurredAt: at(300) })
+    ]);
+    expect(await screen.findByText('Launch created')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/agent\.[a-z]/u);
+    expect(screen.getAllByText(/Olena · by their agent/u)).toHaveLength(writes.length);
+    expect(screen.getAllByText('Olena')).toHaveLength(1);
+  });
+
   it('keeps older work readable across people, catalog and task events', async () => {
     renderHistory([
       event({ action: 'membership.updated', result: 'denied', subjectLabel: null }),

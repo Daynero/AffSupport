@@ -128,6 +128,9 @@ const KnowledgeGuidesSwitch = lazy(() =>
 
 type Translator = ReturnType<typeof useI18n>['t'];
 
+// A person's own agent: its form and its key window are met by few, so they wait in a chunk.
+const AgentAccessSection = lazy(() => import('./account/AgentAccessSection'));
+
 // «Запускати Soty під час входу»: drawn only with a connected local app, so it waits for one.
 const StartAtSignIn = lazy(() => import('../components/StartAtSignIn'));
 
@@ -261,6 +264,9 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />
       <LocalAppSection />
+      <Suspense fallback={null}>
+        <AgentAccessSection />
+      </Suspense>
       {referralUi && <ReferralEntry />}
       <SessionSection />
     </>

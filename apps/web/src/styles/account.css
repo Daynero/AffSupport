@@ -303,6 +303,45 @@
   padding: var(--space-3) var(--space-2);
 }
 
+/* ---- A person's own agent -------------------------------------------------- */
+
+.account-agent-body {
+  display: grid;
+  flex: 1 1 0;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.account-agent-form,
+.account-agent-spaces,
+.account-agent-setup {
+  display: grid;
+  min-width: 0;
+}
+
+.account-agent-form {
+  gap: var(--space-4);
+}
+
+.account-agent-spaces,
+.account-agent-setup {
+  gap: var(--space-2);
+}
+
+/* The line to paste is read whole: it wraps anywhere instead of hiding its end. */
+.account-agent-setup > pre {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-md);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: all;
+}
+
 /* ---- Invitations ---------------------------------------------------------- */
 
 /* The list is the lobby's component and brings its own heading; here that

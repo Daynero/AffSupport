@@ -1257,7 +1257,8 @@ export interface TeamAuditEventSummary {
       | 'from'
       | 'to'
       | 'agent'
-      | 'note',
+      | 'note'
+      | 'via',
       string
     >
   >;
@@ -1733,7 +1734,8 @@ const AUDIT_TARGET_KEYS = new Set([
   'from',
   'to',
   'agent',
-  'note'
+  'note',
+  'via'
 ]);
 
 function mapAuditEvent(value: unknown): TeamAuditEventSummary | null {
