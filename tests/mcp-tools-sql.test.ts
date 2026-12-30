@@ -177,6 +177,48 @@ describe('launches', () => {
     expect(await ok('cancel_generation', { launch })).toMatchObject({ done: true });
   });
 
+  it('generates a Launch with a catalog, with a changed copy of the video and without', async () => {
+    // What the worker of the database needs before it takes catalogs at all.
+    await s.t.root(
+      `insert into vault.secrets (name, secret)
+       values ('wishly_catalog_sync_url', 'https://example.test/functions/v1/catalog-sync'),
+              ('wishly_catalog_sync_secret', repeat('x', 32))`
+    );
+    for (const extra of [
+      { copy_video_to_r2: false },
+      { restitch: true, video_variations: 2 },
+      { creatives: ['TR_1.mp4', await s.file('TR_2.mp4')] }
+    ]) {
+      const { launch } = await ok('create_launch', {
+        ...settings(),
+        method: 'catalog',
+        products: 6,
+        ...extra
+      });
+      const started = await ok('generate_launches', { launches: [launch] });
+      expect(started, JSON.stringify([extra, started])).toMatchObject({ done: true, started: 1 });
+    }
+  });
+
+  it('says how to go on when the offer changed after the Launch was saved', async () => {
+    await ok('edit_dictionary', { list: 'offers', action: 'add', name: 'Old name' });
+    const { launch } = await ok('create_launch', { ...settings(), offer: 'Old name' });
+    await ok('edit_dictionary', {
+      list: 'offers',
+      action: 'rename',
+      entry: 'Old name',
+      name: 'New name'
+    });
+    const answer = await ok('generate_launches', { launches: [launch] });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ done: false, started: 0 });
+    expect(list(answer.launches)[0]).toMatchObject({
+      error: 'SOURCE_CHANGED',
+      what_to_do: expect.stringContaining('update_launch')
+    });
+    await ok('update_launch', { launch, offer: 'New name' });
+    expect(await ok('generate_launches', { launches: [launch] })).toMatchObject({ started: 1 });
+  });
+
   it('says what is missing instead of starting half of a batch', async () => {
     const whole = await ok('create_launch', settings());
     const half = await ok('create_launch', { offer: 'Glory Casino' });
@@ -387,7 +429,43 @@ describe('files', () => {
 });
 
 describe('catalogs', () => {
-  it('lists and updates', async () => {
+  /** A catalog as a Launch of this space makes it: its feed, linked to the video it is of. */
+  async function catalog(name: string): Promise<string> {
+    const op = (
+      await s.t.root<{ v: { operation_id: string } }>(
+        `select to_jsonb(op) as v from public.service_start_team_operation($1, $2, 'upload', $3, $3,
+           $4, $5, $6, now() + interval '1 hour', null) as op`,
+        [s.home, ANNA, `catalog:${name}`, s.video, s.root, name]
+      )
+    )[0]!.v.operation_id;
+    const feed = (
+      await s.t.root<{ v: { materialId: string } }>(
+        'select public.service_commit_space_catalog_feed($1, $2, $3, 1024) as v',
+        [op, ANNA, name]
+      )
+    )[0]!.v.materialId;
+    const feedId = createHash('md5').update(name).digest('hex');
+    await s.t.root('select public.service_link_space_catalog_feed($1, $2, $3, null, $4, $5)', [
+      s.home,
+      s.video,
+      feed,
+      JSON.stringify({
+        sourceLink: 'https://offer.test/?s=1',
+        productCount: 3,
+        sheetUrl: `https://files.test/feeds/${feedId}.csv`,
+        videoLink: 'https://files.test/video.mp4',
+        settingsSnapshot: {},
+        createdBy: ANNA,
+        variant: 1,
+        feedId,
+        feedBytes: 1024
+      }),
+      ANNA
+    ]);
+    return feed;
+  }
+
+  it('lists, sets the schedule and updates now', async () => {
     expect(await ok('list_catalogs')).toEqual({ total: 0, catalogs: [] });
     const answer = await refused('update_catalogs', {
       action: 'now',
@@ -395,6 +473,24 @@ describe('catalogs', () => {
       request_id: 'no-catalog-1'
     });
     expect(answer).toMatchObject({ error: 'NOT_FOUND' });
+    const id = await catalog('TR_1_catalog');
+    await catalog('Other_catalog');
+    const one = async () =>
+      list((await ok('list_catalogs', { search: 'tr_1', limit: 5 })).catalogs)[0]!;
+    expect(await one()).toMatchObject({ id, name: 'TR_1_catalog', products: 3 });
+    const first = await ok('list_catalogs', { limit: 1 });
+    expect(first).toMatchObject({ total: 2 });
+    const second = await ok('list_catalogs', { limit: 1, cursor: first.next_cursor });
+    expect(list(second.catalogs)[0]!.id).not.toBe(list(first.catalogs)[0]!.id);
+    await ok('update_catalogs', { action: 'schedule', catalogs: ['TR_1_catalog'], every: '6h' });
+    expect(await one()).toMatchObject({ updates_every: '6h', updating_now: false });
+    expect(await ok('update_catalogs', { action: 'now', catalogs: [id] })).toMatchObject({
+      done: true,
+      asked: 1
+    });
+    expect(await one()).toMatchObject({ updating_now: true });
+    await ok('update_catalogs', { action: 'schedule', catalogs: [id], every: 'off' });
+    expect(await one()).not.toHaveProperty('updates_every');
   });
 });
 
@@ -588,9 +684,7 @@ describe('the key at the door', () => {
 });
 
 it('has called every tool there is, and only through the list', async () => {
-  expect(TOOLS.map(tool => tool.name).filter(name => !worked.has(name))).toEqual([
-    'update_catalogs'
-  ]);
+  expect(TOOLS.map(tool => tool.name).filter(name => !worked.has(name))).toEqual([]);
   const open = new Set(
     (await s.t.root<{ name: string }>('select name from private.agent_access_functions')).map(
       row => row.name
