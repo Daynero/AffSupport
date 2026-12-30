@@ -993,6 +993,8 @@ describe('RecipePanel', () => {
       assisted
       laid={1}
       onLay={null}
+      wished={{ shares: [], apart: false, undone: '' }}
+      onWished={vi.fn()}
       {...over}
     />
   );

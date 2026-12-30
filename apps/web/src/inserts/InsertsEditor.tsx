@@ -43,9 +43,11 @@ import { InsertsExport } from './InsertsExport';
 import type { InsertsSetup } from './job';
 import { Pickers, type Picking } from './Pickers';
 import { blankDoc, wishBlurOf } from './plan';
+import { wishState } from './wish-state';
 import {
   foundOf,
   composeKey,
+  composeKeyOf,
   ownJob,
   projectWithVideo,
   recipeScopeOf,
@@ -145,6 +147,7 @@ export function InsertsEditor({
     composition: useMemo(() => answer && { answer, at }, [answer, at]),
     // A replaced video opens with no hook and no music, whatever the space's last recipe says.
     untouched: untouched && !replacing ? setup : null,
+    filledAt: at,
     flow,
     ...(replacing
       ? {
@@ -213,11 +216,16 @@ export function InsertsEditor({
       ) ?? undefined,
     [wish, folders, videoMs, library.clips, media]
   );
+  // What was paid for, in the words it is known by now, with the team's folders among them.
+  const paid = useMemo(
+    () => data.composed && composeKeyOf(data.composed, { folders }),
+    [data.composed, folders]
+  );
   // A montage planned before the clips had themes: variations are added to it as it was planned,
   // at their own price; with none to add it can be planned anew, with the themes.
   const themeless = answer !== null && reading.pools !== null && !answer.pools;
   const extending =
-    themeless && setup.variations > montage.kept.length && composeKey(taken) === data.composed;
+    themeless && setup.variations > montage.kept.length && composeKey(taken) === paid;
   const planned = useMemo(
     () =>
       extending
@@ -237,7 +245,7 @@ export function InsertsEditor({
     reading: planned,
     montage,
     // A montage whose answer was not kept can be made again, not laid by another rhythm.
-    composed: answer && (!themeless || extending) ? data.composed : null,
+    composed: answer && (!themeless || extending) ? paid : null,
     answer,
     at,
     onComposed: made => update({ data: { ...made, docs: [...outside.saved(made.docs)] } }),
@@ -246,6 +254,17 @@ export function InsertsEditor({
     found
   });
   const filled = data.composed === FILLED;
+  const onScreen = montage.kept[montage.index];
+  const wished = useMemo(
+    () =>
+      wishState({
+        setup: { wish, folders },
+        placements: onScreen?.placements ?? [],
+        clips: library.clips,
+        asked: answer !== null && composeKey(taken) === paid
+      }),
+    [wish, folders, onScreen, library.clips, answer, taken, paid]
+  );
   const other = useOtherClips({
     scope,
     setup: taken,
@@ -452,6 +471,10 @@ export function InsertsEditor({
               assisted={assisted}
               laid={montage.kept.length}
               onLay={byHand ? toClips : null}
+              wished={wished}
+              onWished={() => {
+                if (!free.reshare(taken)) push({ tone: 'info', text: t('insertsShareKept') });
+              }}
             />
           ),
           foot: <RecipeFoot {...foot} />

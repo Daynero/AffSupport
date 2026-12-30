@@ -253,8 +253,10 @@ describe('the editor of auto inserts', () => {
   it.each([
     ['', null],
     ['blur 30%', null],
-    ['50% money', /^Compose again/u],
-    ['50% money, blur 15%', /^Compose again/u]
+    ['50% money', null],
+    ['50% money, blur 15%', null],
+    ['money at the start', /^Compose again/u],
+    ['50% money, no cars', /^Compose again/u]
   ] as const)(
     'is made again without opening it anew: «%s»',
     async (wish, paid) => {

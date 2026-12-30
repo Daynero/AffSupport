@@ -459,8 +459,10 @@ describe('the editor in replace-inserts mode', () => {
     ['filled', '50% money, blur 15%', /^Match to the words · /u],
     ['composed', '', null],
     ['composed', 'blur 30%', null],
-    ['composed', '50% money', /^To the words again · /u],
-    ['composed', '50% money, blur 15%', /^To the words again · /u]
+    ['composed', '50% money', null],
+    ['composed', '50% money, blur 15%', null],
+    ['composed', 'money at the start', /^To the words again · /u],
+    ['composed', '50% money, no cars', /^To the words again · /u]
   ] as const)(
     'is made again without opening it anew: %s, «%s»',
     async (how, wish, paid) => {

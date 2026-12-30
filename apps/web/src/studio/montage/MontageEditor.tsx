@@ -607,6 +607,7 @@ export function MontageEditor({
             onListenAgain={onListenAgain}
             onReplace={target => (target === 'music' ? onPickMusic?.() : setTab('clips'))}
             onReroll={editing.reroll}
+            onRemove={editing.remove}
             words={words}
             clock={player}
             captionFocus={captionFocus}

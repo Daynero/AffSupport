@@ -11,7 +11,7 @@
 
 import { memo, useRef, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import { INSERT_VOLUME_MAX } from '@video-compressor/shared';
-import { Droplet } from 'lucide-react';
+import { Droplet, MessageCircleOff } from 'lucide-react';
 import { ICON_STROKE } from '../../components/icons';
 import type { MediaLibrary } from '../montage/types';
 import { ClipUpload } from '../montage/UploadNote';
@@ -47,6 +47,8 @@ export interface ClipProps {
   gone: boolean;
   /** The burned captions under it may not carry over whole: marked by the warning colour. */
   doubt?: boolean;
+  /** The words over it are about something else: a small mark says so. */
+  unspoken?: boolean;
   /** A reading beside the volume line while it is dragged. */
   reading: number | null;
   library: MediaLibrary;
@@ -87,6 +89,7 @@ export const Clip = memo(function Clip({
   trims,
   gone,
   doubt = false,
+  unspoken = false,
   reading,
   library,
   controller
@@ -182,9 +185,10 @@ export const Clip = memo(function Clip({
           {...handlers}
         />
       )}
-      {blur ? (
+      {blur || unspoken ? (
         <span className="montage-clip-mark" aria-hidden="true">
-          <Droplet size={12} strokeWidth={ICON_STROKE} />
+          {unspoken ? <MessageCircleOff size={12} strokeWidth={ICON_STROKE} /> : null}
+          {blur ? <Droplet size={12} strokeWidth={ICON_STROKE} /> : null}
         </span>
       ) : null}
       {library.sending && <ClipUpload library={library} clipKey={clipKey} />}

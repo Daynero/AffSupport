@@ -32,6 +32,7 @@ import {
   laidAround,
   withHook,
   withHookLength,
+  withOthers,
   withZoom,
   type MontageContext
 } from '../studio/montage/document';
@@ -39,8 +40,9 @@ import type { MontageHandle } from '../studio/montage/useMontage';
 import type { ClipFacts, MontageDoc } from '../studio/montage/types';
 import { studioAttempt } from '../studio/diagnostics';
 import type { InsertsSetup } from './job';
-import { insertsOf, wishBlurOf } from './plan';
-import { filledDocs, reinsertPlaces } from './reinsert/fill';
+import { readWish, wishFolders } from './mix-wish';
+import { insertsOf, ownIn, resharedInserts, wishBlurOf } from './plan';
+import { filledDocs, NO_ANSWER, reinsertPlaces } from './reinsert/fill';
 
 /** What the project's `composed` says when the inserts were laid on the found places for nothing. */
 export const FILLED = 'reinsert:filled';
@@ -62,8 +64,8 @@ export interface FreeContext {
   /** The same clips in the folders they were read from: a fill without words has no use of themes. */
   read: readonly ClipFacts[];
   /**
-   * The folders the clips were read from, the team's among them: the words of blur name folders
-   * by them. The recipe itself holds only the person's own when the team's are taken.
+   * The folders the clips were read from, the team's among them: the words of the wish name
+   * folders by them. The recipe itself holds only the person's own when the team's are taken.
    */
   folders: InsertsSetup['folders'];
   /** The themes of the clips are still being read: what the answer names cannot be found yet. */
@@ -79,6 +81,11 @@ export interface FreeChanges {
   known(context: FreeContext | null): void;
   /** The old inserts of the video were found (replace-inserts mode). */
   found(found: FoundInserts): void;
+  /**
+   * The shares of the wish, asked for by hand where the montage is not as they say. False when
+   * nothing came of it: all that could go is the person's own.
+   */
+  reshare(setup: InsertsSetup): boolean;
 }
 
 export interface FreeChangesOptions {
@@ -87,6 +94,8 @@ export interface FreeChangesOptions {
   scope: string;
   /** What was paid for, and when: another rhythm is laid from it. Null: nothing was yet. */
   composition: { answer: InsertsAnswer; at: number } | null;
+  /** When the clips that lie there were laid with nothing asked. */
+  filledAt?: number;
   /** The recipe of a montage nothing was laid on yet; null for any other. Read once. */
   untouched: InsertsSetup | null;
   flow?: string;
@@ -110,10 +119,12 @@ export const TYPING_SETTLE_MS = 600;
 const gapOf = (setup: InsertsSetup) => Math.round(setup.timing.leadInSeconds * 1000);
 const hookFolderOf = ({ hook }: InsertsSetup) => (hook.source === 'folder' ? hook.folder : null);
 
-/** What each document had blurred before the words of blur began to change. */
-interface BlurBefore {
-  rules: readonly BlurRule[];
+/** What the montage was before the wish began to change. */
+interface WishBefore {
+  wish: string;
   docs: readonly MontageDoc[];
+  /** What the words have made of it so far. */
+  laid: readonly MontageDoc[];
 }
 
 /**
@@ -178,11 +189,12 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
     const asked = {
       hooks: (start && hookFolderOf(start)?.id) ?? null,
       music: start?.music?.id ?? null,
-      rhythm: false
+      rhythm: false,
+      shares: false
     };
-    let going: 'line' | 'rhythm' | 'blur' | null = null;
-    /** Kept while the words of blur go on changing: each letter is read against the same start. */
-    let blurBefore: BlurBefore | null = null;
+    let going: 'line' | 'rhythm' | 'wish' | null = null;
+    /** Kept while the wish goes on changing: each letter is read against the same start. */
+    let wishBefore: WishBefore | null = null;
     /** Replace-inserts: the places, and whether the montage still waits for its first fill. */
     const fill = { ...first };
 
@@ -199,9 +211,14 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
       if (!going) return;
       clearTimeout(still.current);
       going = null;
-      blurBefore = null;
+      wishBefore = null;
       kept.current.montage.settleAll();
       applied();
+    };
+    /** One more letter: the step waits for the person to stop. */
+    const goesOn = () => {
+      clearTimeout(still.current);
+      still.current = setTimeout(settle, TYPING_SETTLE_MS);
     };
     const editOn = (
       what: NonNullable<typeof going>,
@@ -210,8 +227,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
       if (going !== what) settle();
       going = what;
       kept.current.montage.editAll(change, true);
-      clearTimeout(still.current);
-      still.current = setTimeout(settle, TYPING_SETTLE_MS);
+      goesOn();
     };
 
     /**
@@ -250,6 +266,60 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
       );
       applied();
       replacing.onFilled(montage.snapshot(), at);
+    };
+
+    const sharesOf = (wish: string) =>
+      JSON.stringify(
+        context ? readWish(wish, wishFolders({ folders: context.folders })).shares : []
+      );
+    /**
+     * The documents with as much of each folder as the wish now asks for; null while the clips
+     * are not known. What was laid with nothing asked is laid so again.
+     */
+    const reshared = (docs: readonly MontageDoc[], setup: InsertsSetup): MontageDoc[] | null => {
+      const { composition, filledAt = 0, scope } = kept.current;
+      const known = context;
+      const clips = composition ? known?.clips : known?.read;
+      if (!known || !clips?.length) return null;
+      if (composition && (known.unsettled || !known.words)) return null;
+      const laid = resharedInserts(
+        {
+          ...(composition ?? { answer: NO_ANSWER, at: filledAt }),
+          scope,
+          setup: overTaken(setup),
+          words: known.words ?? [],
+          durationMs: known.totalMs,
+          clips
+        },
+        docs
+      );
+      return docs.map((doc, index) => withOthers(doc, laid[index]!));
+    };
+    /** The wish says something else of the blur or of the shares: the montage follows the words. */
+    const followWish = (before: string, after: InsertsSetup) => {
+      const { montage } = kept.current;
+      if (going !== 'wish') {
+        settle();
+        const docs = montage.snapshot();
+        wishBefore = { wish: before, docs, laid: docs };
+      }
+      const start = wishBefore!;
+      const { rules } = readBlurWish(start.wish);
+      const docs = montage.snapshot().map((doc, index) => {
+        const was = start.docs[index] ?? doc;
+        // The clips the words took before the last letter are chosen again from the start.
+        const mine = doc.placements !== start.laid[index]?.placements;
+        const base =
+          !mine && doc.placements !== was.placements
+            ? { ...doc, placements: was.placements, hidden: was.hidden }
+            : doc;
+        return rewished(base, was, rules, overTaken(after), context);
+      });
+      const shares = !context || sharesOf(after.wish) !== sharesOf(start.wish);
+      const next = shares ? reshared(docs, after) : docs;
+      asked.shares = next === null && docs.some(doc => doc.placements.length > 0);
+      editOn('wish', (_, index) => (next ?? docs)[index]!);
+      start.laid = montage.snapshot();
     };
 
     /** Lays on what was asked for and is here. The wish is spent before it is carried out. */
@@ -316,10 +386,18 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
             durationMs: known.totalMs,
             clips: known.clips
           },
-          montage.snapshot()
+          montage.snapshot().map(doc => ({ hook: doc.hook, own: ownIn(doc, null) }))
         );
         // What the person placed or chose stays; the rhythm is laid around it.
         editOn('rhythm', (doc, index) => laidAround(doc, inserts[index]));
+        // The rhythm was laid by the shares as they are.
+        asked.shares = false;
+      }
+      if (asked.shares) {
+        const next = reshared(montage.snapshot(), setup);
+        if (!next) return;
+        asked.shares = false;
+        edit((_, index) => next[index]!);
       }
     };
 
@@ -329,25 +407,21 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
         const { text } = after.hook;
         const line = text !== before.hook.text;
         const rhythm = JSON.stringify(after.timing) !== JSON.stringify(before.timing);
-        const rulesBefore = readBlurWish(before.wish).rules;
-        const blur =
+        const rulesOf = (wish: string) => JSON.stringify(readBlurWish(wish).rules);
+        const wish =
           after.wish !== before.wish &&
-          JSON.stringify(rulesBefore) !== JSON.stringify(readBlurWish(after.wish).rules);
+          (!context ||
+            rulesOf(before.wish) !== rulesOf(after.wish) ||
+            sharesOf(before.wish) !== sharesOf(after.wish));
+        // A space or a half of a word says nothing new, yet the person is still typing the wish.
+        const typing = going === 'wish' && after.wish !== before.wish;
         // Any other change ends one that goes on first, so it is a step of its own.
-        if (!line && !rhythm && !blur) settle();
+        if (typing) goesOn();
+        else if (!line && !rhythm && !wish) settle();
         if (line) editOn('line', doc => (doc.hook ? { ...doc, hookText: text } : doc));
         if (rhythm) asked.rhythm = kept.current.composition !== null;
 
-        if (blur) {
-          if (going !== 'blur') {
-            settle();
-            blurBefore = { rules: rulesBefore, docs: kept.current.montage.snapshot() };
-          }
-          const start = blurBefore!;
-          editOn('blur', (doc, index) =>
-            rewished(doc, start.docs[index] ?? doc, start.rules, overTaken(after), context)
-          );
-        }
+        if (wish) followWish(before.wish, after);
 
         if (after.zoom !== before.zoom) edit(doc => withZoom(doc, after.zoom));
 
@@ -387,6 +461,15 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
       found(next) {
         fill.found = next;
         fillFound();
+      },
+
+      reshare(setup) {
+        settle();
+        const docs = kept.current.montage.snapshot();
+        const next = reshared(docs, setup);
+        if (!next || next.every((doc, index) => doc === docs[index])) return false;
+        edit((_, index) => next[index]!);
+        return true;
       }
     };
   }, [start]);

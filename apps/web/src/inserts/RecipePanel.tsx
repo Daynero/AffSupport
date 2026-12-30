@@ -67,6 +67,8 @@ import type {
   RecipeModel,
   SightsModel
 } from './model';
+import { WishLines } from './WishLines';
+import type { WishState } from './wish-state';
 import { REINSERT_TOOL, type InsertsMode } from './project';
 
 const TIMING: Record<InsertTimingMode, TranslationKey> = {
@@ -349,6 +351,10 @@ export interface RecipePanelProps extends RecipeFootProps {
   laid: number;
   /** Set while nothing lies on the timeline and only the person can lay it: to the clips. */
   onLay: (() => void) | null;
+  /** What the wish has come to on the montage. */
+  wished: WishState;
+  /** Puts the clips the shares of the wish ask for, for nothing. */
+  onWished(): void;
 }
 
 export function RecipePanel({
@@ -358,6 +364,8 @@ export function RecipePanel({
   assisted,
   laid,
   onLay,
+  wished,
+  onWished,
   ...foot
 }: RecipePanelProps) {
   const scroll = useRef<HTMLDivElement>(null);
@@ -410,16 +418,19 @@ export function RecipePanel({
         </section>
         <section className="montage-section">
           {!withheld && (
-            <Textarea
-              size="sm"
-              className="montage-wish"
-              rows={2}
-              maxLength={400}
-              value={setup.wish}
-              placeholder={t('montageWish')}
-              aria-label={t('montageWish')}
-              onChange={event => recipe.change({ wish: event.target.value })}
-            />
+            <>
+              <Textarea
+                size="sm"
+                className="montage-wish"
+                rows={2}
+                maxLength={400}
+                value={setup.wish}
+                placeholder={t('montageWish')}
+                aria-label={t('montageWish')}
+                onChange={event => recipe.change({ wish: event.target.value })}
+              />
+              <WishLines state={wished} onApply={onWished} />
+            </>
           )}
           <Settings
             recipe={recipe}
