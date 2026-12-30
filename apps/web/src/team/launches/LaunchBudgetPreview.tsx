@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
 /**
- * The automatic budgets beside «До», as many as the line holds.
+ * The automatic budgets on their own line under «Від» and «До», as many as it holds.
  *
  * It showed four and folded the rest into «+N» however much room was left — six
  * campaigns read «10$ 14$ 18$ 22$ +2» with half the row empty (next QA 2026-11-21).
