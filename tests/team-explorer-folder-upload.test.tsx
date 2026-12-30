@@ -440,6 +440,8 @@ describe('folder intake in Explorer', () => {
           ]
         }
       });
+      // Every drop with a video asks what to do with it.
+      fireEvent.click(await screen.findByRole('button', { name: 'Original' }));
       await waitFor(() =>
         expect(uploadTeamFile).toHaveBeenCalledWith(
           expect.objectContaining({ file: video, destinationFolderId: null })
