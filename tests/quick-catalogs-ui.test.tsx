@@ -104,7 +104,7 @@ vi.mock('../apps/web/src/team/product-catalog/spaceCatalogVariants', async impor
   };
 });
 
-const { QuickCatalogs, quickRowProgress, quickRowStatus } =
+const { QuickCatalogs, quickRowProgress, quickRowStatus, quickRowTrouble } =
   await import('../apps/web/src/team/launches/QuickCatalogs');
 const { useQuickCatalogCancellation } =
   await import('../apps/web/src/team/launches/quickCatalogCancel');
@@ -707,6 +707,49 @@ it('a row that waits for its re-stitched videos says how many are ready', async 
   });
   renderCatalogs();
   expect(await screen.findByText('Re-stitching 1 of 3')).toBeTruthy();
+});
+
+it('says why a row stands while the server goes on trying (beta 1.8.9)', async () => {
+  localStorage.setItem(storageKey, KEY);
+  const row = { ordinal: 1, catalogId: null, state: 'pending', name: null, url: null };
+  const batch = (sentMsAgo: number, over: Record<string, unknown>) => ({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    createdAt: new Date(Date.now() - sentMsAgo).toISOString(),
+    rows: [{ ...row, errorCode: 'GLOBAL_IMAGE_READINESS_UNKNOWN', ...over }]
+  });
+  const pictures = 'The catalog pictures are not ready yet. Trying again…';
+  api.read.mockResolvedValue(batch(180_000, {}));
+  const view = renderCatalogs();
+  expect(await screen.findByText(pictures)).toBeTruthy();
+  view.unmount();
+
+  // Another refusal the server repeats by itself.
+  api.read.mockResolvedValue(batch(180_000, { errorCode: 'INVALID_RESPONSE' }));
+  const other = renderCatalogs();
+  expect(
+    await screen.findByText('The server is not answering right now. Trying again…')
+  ).toBeTruthy();
+  other.unmount();
+
+  // The passes are over: the reason stays, in the same words.
+  api.read.mockResolvedValue(batch(4_000_000, { state: 'failed' }));
+  renderCatalogs();
+  expect(await screen.findByText('The catalog pictures are not ready yet')).toBeTruthy();
+});
+
+it('says nothing of a first refusal, nor over videos still being made', () => {
+  const row = { errorCode: 'GLOBAL_IMAGE_READINESS_UNKNOWN', videoProgress: null, videoSets: [] };
+  const now = Date.now();
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  expect(quickRowTrouble(row, 'pending', ago(10_000), now)).toBeNull();
+  expect(quickRowTrouble(row, 'pending', ago(60_000), now)).toBe('quickCatalogPicturesNotReady');
+  expect(quickRowTrouble(row, 'running', ago(60_000), now)).toBe('quickCatalogPicturesNotReady');
+  expect(
+    quickRowTrouble({ ...row, videoProgress: { done: 1, total: 3 } }, 'pending', ago(60_000), now)
+  ).toBeNull();
+  expect(quickRowTrouble({ ...row, errorCode: null }, 'pending', ago(60_000), now)).toBeNull();
 });
 
 it('says a row was stopped by a week of silence, not cancelled by the person', async () => {

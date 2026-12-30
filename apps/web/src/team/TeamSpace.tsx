@@ -835,14 +835,20 @@ export function TeamSpace({
 export function MembershipLostNotice() {
   const { t } = useI18n();
   const { push } = useToasts();
-  const { membershipLostTeamId, acknowledgeMembershipLoss } = useTeam();
+  const { membershipLostTeamId, membershipLostName, acknowledgeMembershipLoss } = useTeam();
 
   useEffect(() => {
     if (!membershipLostTeamId) return;
-    push({ tone: 'error', text: t('teamMembershipLost'), sticky: true });
+    push({
+      tone: 'error',
+      text: membershipLostName
+        ? t('teamMembershipLostNamed', { name: membershipLostName })
+        : t('teamMembershipLost'),
+      sticky: true
+    });
     acknowledgeMembershipLoss();
     navigateTo(teamResolverRoute(), true);
-  }, [acknowledgeMembershipLoss, membershipLostTeamId, push, t]);
+  }, [acknowledgeMembershipLoss, membershipLostName, membershipLostTeamId, push, t]);
 
   return null;
 }

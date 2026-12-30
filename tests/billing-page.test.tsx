@@ -85,6 +85,54 @@ describe('choosing a plan', () => {
     );
   });
 
+  it('comes back from the order to the plan as it was left', async () => {
+    open(fakeBilling(), '/billing');
+    fireEvent.click(await screen.findByRole('button', { name: /Команда/u, pressed: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Більше помічників' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Далі/u }));
+    await screen.findByRole('heading', { name: 'Оплата' });
+    // The address before the order keeps the choice, for «Назад» of the browser too.
+    fireEvent.click(screen.getByRole('button', { name: /^Назад/u }));
+    await waitFor(() => expect(address()).toContain('helpers=1'));
+    expect(address()).not.toContain('screen=order');
+    expect(await screen.findByRole('button', { name: /Команда/u, pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Далі/u }));
+    await screen.findByRole('heading', { name: 'Оплата' });
+    expect(address()).toContain('helpers=1');
+  });
+
+  it('offers a space whose plan ended the plan it had, not the recommended one', async () => {
+    const at = (day: string) => `2026-12-${day}T10:00:00.000Z`;
+    const invoices = [
+      billingInvoice({
+        planCode: 'lead',
+        buyers: 3,
+        helpers: 1,
+        status: 'paid',
+        createdAt: at('01')
+      }),
+      billingInvoice({
+        id: '22222222-2222-4222-8222-222222222223',
+        kind: 'adjust',
+        planCode: null,
+        buyers: 0,
+        helpers: 1,
+        status: 'paid',
+        createdAt: at('05')
+      })
+    ];
+    open(
+      fakeBilling(billingOverview({ invoices })),
+      billingRoute({ screen: 'plans', space: BILLING_SPACE })
+    );
+    expect(await screen.findByRole('button', { name: /Команда/u, pressed: true })).toBeTruthy();
+    expect(screen.getByText('Скінчився')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Продовжити/u }));
+    await waitFor(() => expect(address()).toContain('plan=lead'));
+    expect(address()).toContain('buyers=3');
+    expect(address()).toContain('helpers=2');
+  });
+
   it('sells nothing while paying is closed', async () => {
     open(fakeBilling({ enabled: false }), '/billing');
     expect(await screen.findByText('Оплата зараз недоступна.')).toBeTruthy();
@@ -349,6 +397,11 @@ describe('the order', () => {
 
 describe('the invoice', () => {
   const place = (id: string) => billingRoute({ screen: 'invoice', invoice: id, transaction: null });
+
+  it('says that paying is closed, not that the server is away', async () => {
+    open(fakeBilling({ enabled: false }), place('22222222-2222-4222-8222-222222222222'));
+    expect(await screen.findByText('Оплата зараз недоступна.')).toBeTruthy();
+  });
 
   it('turns to «paid» in every tab it is open in', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

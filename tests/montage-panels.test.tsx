@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InsertPlacement } from '@video-compressor/shared';
@@ -589,6 +597,21 @@ describe('ClipsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mountain.mp4' }));
     expect(onPick).toHaveBeenCalledWith('c');
     expect(screen.getByRole('button', { name: 'Red pills.mp4' }).className).toContain('is-used');
+  });
+
+  it('says on a clip too short for an insert from how long one is taken', () => {
+    panel({
+      clips: [
+        { ...clips[0]!, durationMs: 2_900 },
+        { ...clips[1]!, durationMs: 3_000 }
+      ]
+    });
+    const short = screen.getByRole('button', { name: 'Red pills.mp4, from 3 s' });
+    expect(short.className).toContain('is-short');
+    expect(within(short).getByText('from 3 s')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Blue pills.mp4' }).className).not.toContain(
+      'is-short'
+    );
   });
 
   it('puts a clip into another theme from the menu of its tile', () => {

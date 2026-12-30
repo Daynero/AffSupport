@@ -7,6 +7,7 @@ import { ToastProvider } from '../apps/web/src/components/toast';
 import { teamApi, type TeamContextSnapshot } from '../apps/web/src/api/team';
 import { registerExplorerCommands } from '../apps/web/src/team/explorer/explorerCommands';
 import { launchApi } from '../apps/web/src/api/launches';
+import * as givenStore from '../apps/web/src/team/inserts/givenStore';
 import { analytics } from '../apps/web/src/analytics/service';
 import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team/TeamContext';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
@@ -310,6 +311,25 @@ describe('what the palette reaches (092, FR-007)', () => {
     await user.click(screen.getByRole('option', { name: /Tags.*Space settings/ }));
     expect(window.location.search).toContain('settings=1');
     expect(window.location.search).toContain('tab=tags');
+  });
+
+  it('finds the catalogs by their name, and offers none to a content manager', async () => {
+    const user = userEvent.setup();
+    const { unmount } = palette();
+    await user.type(screen.getByRole('combobox'), 'catalogs');
+    await waitFor(() => expect(names()).toContain('Catalogs'));
+    unmount();
+    vi.spyOn(givenStore, 'useGivenInserts').mockReturnValue({
+      team: true,
+      manage: true,
+      content: true,
+      resume: false,
+      folders: [],
+      sources: []
+    });
+    palette();
+    await user.type(screen.getByRole('combobox'), 'catalogs');
+    await waitFor(() => expect(names()).not.toContain('Catalogs'));
   });
 
   it('offers only the actions the reader may take', async () => {

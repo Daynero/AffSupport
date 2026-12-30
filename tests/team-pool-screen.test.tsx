@@ -419,7 +419,8 @@ describe('a request', () => {
   it('is given in part, and the rest is still asked', async () => {
     const { pool } = open(shortPool());
     fireEvent.click(await findButton('Дати 8 ГБ'));
-    await waitFor(() => expect(free()).toBe('0 ГБ'));
+    expect(await screen.findByText('Усе роздано')).toBeTruthy();
+    expect(free()).toBeUndefined();
     expect(pool.state.people[2]).toMatchObject({ gb: 68, wantsGb: 12 });
     expect(await screen.findByText('просить ще 12 ГБ')).toBeTruthy();
     expect(button(/^Дати/u)).toBeNull();
@@ -664,7 +665,9 @@ describe('teams of other sizes', () => {
     open({ ...calmPool({ paidGb: 40, seats: 0, commonGb: 0 }), people: [buyer(1, { gb: 40 })] });
     await screen.findByRole('heading', { name: 'Пул' });
     expect(names()).toEqual(['Баєр 1']);
-    expect(free()).toBe('0 ГБ');
+    // Not «Вільно 0 ГБ»: right after the purchase it read as if nothing had been bought.
+    expect(screen.getByText('Усе роздано')).toBeTruthy();
+    expect(free()).toBeUndefined();
     expect(button(/^Докупити 10/u)).toBeTruthy();
     cleanup();
     clearTeamPoolReads();

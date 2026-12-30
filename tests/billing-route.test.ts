@@ -13,6 +13,12 @@ describe('billing addresses', () => {
     { screen: 'plans', space: null },
     { screen: 'plans', space: SPACE },
     { screen: 'plans', space: null, plan: 'lead' },
+    {
+      screen: 'plans',
+      space: SPACE,
+      plan: 'lead',
+      terms: { buyers: 3, helpers: 2, storageGb: 50, period: 'year' }
+    },
     { screen: 'invoice', invoice: SPACE, transaction: null },
     { screen: 'order', space: SPACE, order: { kind: 'cells', cells: 500 } },
     {

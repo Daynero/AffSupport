@@ -879,6 +879,25 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Shorter than an insert may be: dimmed, and it says from how long one is taken. */
+.montage-tile.is-short::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--color-black) 60%, transparent);
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.montage-tile.is-short:is(:hover, :focus-visible)::before {
+  opacity: 0;
+}
+.montage-tile-short {
+  position: absolute;
+  bottom: var(--space-1);
+  left: var(--space-1);
+  color: var(--color-white);
+  font-size: var(--text-micro);
+}
+
 /* Already on the timeline. */
 .montage-tile.is-used::after {
   content: '';

@@ -56,6 +56,8 @@ export interface TeamContextValue {
    * what this replaces (FR-019).
    */
   membershipLostTeamId: string | null;
+  /** The name the lost space had: it is no longer in `teams`. */
+  membershipLostName?: string | null;
   acknowledgeMembershipLoss: () => void;
   /** True once the user has an explicitly entered, still-valid space. */
   hasEnteredSpace: boolean;
@@ -228,7 +230,9 @@ export function TeamProvider({
     setTeams(nextTeams);
   }, []);
 
-  const [membershipLostTeamId, setMembershipLostTeamId] = useState<string | null>(null);
+  const [membershipLost, setMembershipLost] = useState<{ id: string; name: string } | null>(null);
+  const membershipLostTeamId = membershipLost?.id ?? null;
+  const membershipLostName = membershipLost?.name ?? null;
   const readTeams = useCallback(
     async (signal: AbortSignal) => {
       if (!client) return;
@@ -243,17 +247,14 @@ export function TeamProvider({
         const selected = activeTeamIdRef.current;
         const previousTeams = teamsRef.current;
         setTeams(nextTeams);
-        if (
-          selected &&
-          previousTeams.some(team => team.id === selected) &&
-          !nextTeams.some(team => team.id === selected)
-        ) {
+        const lost = previousTeams.find(team => team.id === selected);
+        if (selected && lost && !nextTeams.some(team => team.id === selected)) {
           const paused = client.isTeamPaused
             ? await withReadDeadline(() => client.isTeamPaused!(selected), signal).catch(() => null)
             : null;
           if (signal.aborted || generation !== teamsReadGeneration.current) return;
           if (paused) requestSpaceAccessRecheck();
-          else if (paused === false) setMembershipLostTeamId(selected);
+          else if (paused === false) setMembershipLost({ id: selected, name: lost.name });
         }
         setTeams(nextTeams);
         setError(null);
@@ -350,7 +351,7 @@ export function TeamProvider({
     },
     [refreshTeams, catalogFreshness]
   );
-  const acknowledgeMembershipLoss = useCallback(() => setMembershipLostTeamId(null), []);
+  const acknowledgeMembershipLoss = useCallback(() => setMembershipLost(null), []);
 
   /*
    * A space is open only while it is on the screen (024).
@@ -464,6 +465,7 @@ export function TeamProvider({
       realtimeState,
       realtimeConnectionState: channelState,
       membershipLostTeamId,
+      membershipLostName,
       acknowledgeMembershipLoss,
       hasEnteredSpace: activeTeam !== null,
       setActiveTeamId,
@@ -487,6 +489,7 @@ export function TeamProvider({
       loading,
       loadingTeams,
       membershipLostTeamId,
+      membershipLostName,
       notifyStateChanged,
       retryRealtime,
       realtimeState,

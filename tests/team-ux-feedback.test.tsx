@@ -293,6 +293,24 @@ describe('the realtime chip', () => {
 });
 
 describe('losing membership mid-session', () => {
+  it('names the space the person was removed from', async () => {
+    render(
+      <TeamContextOverride
+        value={{
+          ...teamContext('connected'),
+          membershipLostTeamId: TEAM_ID,
+          membershipLostName: 'Rara',
+          acknowledgeMembershipLoss: vi.fn()
+        }}
+      >
+        <ToastProvider>
+          <MembershipLostNotice />
+        </ToastProvider>
+      </TeamContextOverride>
+    );
+    expect(await screen.findByText('You were removed from “Rara”.')).toBeTruthy();
+  });
+
   it('explains it, and the explanation does not dismiss itself', async () => {
     const acknowledge = vi.fn();
     render(

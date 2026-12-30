@@ -10,6 +10,8 @@ import { ToastProvider } from '../apps/web/src/components/toast';
 import { CrewAskList, CrewNotices } from '../apps/web/src/team/inserts/CrewNotices';
 import { crewAsks, crewStore } from '../apps/web/src/team/inserts/givenStore';
 import { HistoryDialog } from '../apps/web/src/team/workspace/HistoryDialog';
+import { crewApi } from '../apps/web/src/api/team-inserts';
+import { SpaceAccessContext } from '../apps/web/src/team/tariffs/useSpaceAccess';
 import { adminAuthStub } from './support/auth-stub';
 
 /** A team of spaces outside the settings (100): the ask, the word about Soty, the history. */
@@ -101,6 +103,27 @@ describe('the ask to join a team', () => {
     expect(told).toEqual([['crew_decline', { p_ask: 'ask-1' }]]);
   });
 
+  it('says before the answer what becomes of the plan of the space', async () => {
+    asks = [ask([{ id: MINE, name: 'Mine' }])];
+    const at = (tariff: object) => (
+      <SpaceAccessContext.Provider
+        value={{
+          access: { teams: [{ teamId: MINE, tariff }] } as never,
+          status: 'ready',
+          recheck: async () => undefined
+        }}
+      >
+        <ToastProvider>
+          <CrewAskList />
+        </ToastProvider>
+      </SpaceAccessContext.Provider>
+    );
+    const { rerender } = render(at({ daysLeft: 12, current: true }));
+    expect(await screen.findByText(/^The days of your plan will wait: 12 days\./u)).toBeTruthy();
+    rerender(at({ daysLeft: null }));
+    expect(await screen.findByText(/^The space will run on the plan of the team\./u)).toBeTruthy();
+  });
+
   it('keeps the row and says what the server refused', async () => {
     asks = [ask([{ id: MINE, name: 'Mine' }])];
     refuse = new TeamApiError('PERMISSION_DENIED', false);
@@ -153,6 +176,36 @@ describe('the word that Soty added a space', () => {
     show(<CrewNotices teamId={MINE} onSoty={false} />);
     await waitFor(() => expect(spy).toHaveBeenCalled());
     expect(spy.mock.calls.map(([name]) => name)).not.toContain('crew_overview');
+  });
+});
+
+describe('the head asks for the inserts', () => {
+  const asked = {
+    role: 'joined',
+    head: 'Roman',
+    home: 'Head space',
+    since: '2026-12-30T10:00:00Z',
+    gives: 'asked',
+    clips: 5,
+    spaces: 3,
+    bySoty: false
+  };
+
+  it.each([
+    ['Give the inserts', true, 'on'],
+    ['Decline', false, 'off']
+  ] as const)('is answered at the door of the space: %s', async (name, on, gives) => {
+    crew = asked;
+    const answer = vi.spyOn(crewApi, 'answerGives').mockImplementation(async () => {
+      crew = { ...asked, gives };
+    });
+    show(<CrewNotices teamId={MINE} onSoty />);
+    await crewStore.refresh(MINE);
+    expect(await screen.findByText('Asks for your inserts')).toBeTruthy();
+    expect(screen.getByText('Seen by 2 spaces · your clips: 5')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name }));
+    expect(answer).toHaveBeenCalledWith(MINE, on);
+    await waitFor(() => expect(screen.queryByText('Asks for your inserts')).toBeNull());
   });
 });
 

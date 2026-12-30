@@ -8,6 +8,7 @@
  * is on it.
  */
 
+import { INSERT_SHOWN_MIN_MS } from '@video-compressor/shared';
 import { createPortal } from 'react-dom';
 import { layerHost } from '../../lib/layerHost';
 import {
@@ -410,6 +411,9 @@ function ClipTile({
   onAsk?(at: { x: number; y: number }): void;
   drag: ClipDrag;
 }) {
+  const { t } = useI18n();
+  /** An insert is on screen for three seconds at least: the plan never takes this one. */
+  const short = clip.durationMs > 0 && clip.durationMs < INSERT_SHOWN_MIN_MS;
   const press = useRef<HTMLButtonElement>(null);
   const seen = useSeen(press);
   const picture = useTile(library, seen ? clip.key : null);
@@ -432,10 +436,10 @@ function ClipTile({
     <button
       ref={press}
       type="button"
-      className={`montage-tile${used ? ' is-used' : ''}${chosen ? ' is-chosen' : ''}`}
+      className={`montage-tile${used ? ' is-used' : ''}${chosen ? ' is-chosen' : ''}${short ? ' is-short' : ''}`}
       style={picture ? { backgroundImage: `url("${picture}")` } : undefined}
-      title={clip.name}
-      aria-label={clip.name}
+      title={short ? `${clip.name} · ${t('montageClipShort')}` : clip.name}
+      aria-label={short ? `${clip.name}, ${t('montageClipShort')}` : clip.name}
       aria-current={chosen || undefined}
       tabIndex={tabStop ? 0 : -1}
       onFocus={onFocus}
@@ -459,6 +463,7 @@ function ClipTile({
       onPointerLeave={() => setHover(false)}
     >
       {hover && sprite && <TileFrames sprite={sprite} frame={frame} />}
+      {short && <span className="montage-tile-short">{t('montageClipShort')}</span>}
       <span className="montage-tile-length">
         {formatTimelineMs(Math.round(clip.durationMs / 1000) * 1000)}
       </span>

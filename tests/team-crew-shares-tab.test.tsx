@@ -54,7 +54,7 @@ const crew = (): Crew => {
       owner: `${id}@example.com`,
       own: id === 'a',
       people: [],
-      usedBytes: 0,
+      usedBytes: id === 'b' ? 250_000_000 : 0,
       capacityBytes: (id === 'b' ? server.share.gb : 10) * 1024 ** 3,
       lapsed: false,
       gives: 'off',
@@ -132,6 +132,23 @@ it('says at once how much room a space has after its share is changed', async ()
   await waitFor(() => expect(server.readCrew).toHaveBeenCalledTimes(2));
   // The team is the same one, so the shares were not read again.
   expect(server.readShares).toHaveBeenCalledTimes(1);
+});
+
+it('says that the shares did not come, and reads them again by a press', async () => {
+  server.readShares.mockRejectedValueOnce(new Error('offline'));
+  open('tab-refused');
+  const place = within(await dividing());
+  fireEvent.click(await place.findByRole('button', { name: 'Повторити' }));
+  expect(await place.findByText('Обід')).toBeTruthy();
+  expect(place.queryByRole('button', { name: 'Повторити' })).toBeNull();
+});
+
+it('names what is free, and the used room in the words of the team above', async () => {
+  open('tab-words');
+  const place = within(await dividing());
+  expect(await place.findByText('Вільно')).toBeTruthy();
+  const second = place.getByText('Обід').closest('li')!;
+  await waitFor(() => expect(second.textContent).toContain('250 МБ'));
 });
 
 it('shows whoever joined their share, and a space of no team nothing', async () => {

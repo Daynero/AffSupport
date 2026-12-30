@@ -13,7 +13,7 @@ import {
 import { isR2Space } from '../../api/space-storage';
 import type { TeamContextSnapshot } from '../../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
+import { Badge, Button, DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { NARROW_SM_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { CatalogUpdaterChip } from '../catalog-updater/CatalogUpdaterChip';
@@ -182,6 +182,10 @@ export function SpaceHeader({
             {asked.current || ''}
           </span>
         </IconButton>
+        {/* After the name and its door, in the row's empty room: it comes late and moves nothing. */}
+        {(crew?.role === 'joined' || (crew?.role === 'head' && crew.spaces.length > 1)) && (
+          <Badge className="team-space-shell-crew">{t('teamSpaceInCrew')}</Badge>
+        )}
       </div>
       {health && <SpaceHealth {...health} catalogs={catalogs} />}
       {/* What the space holds, for everybody in it and without a press (owner, 2026-12-28). */}

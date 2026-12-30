@@ -368,6 +368,8 @@ export function PoolPanel({
 
   const vacant = Math.max(0, (plan?.sells?.paid.buyers ?? 0) - people.length);
   const widest = Math.max(0, ...people.map(person => person.gb));
+  // At rest only: under the hand the number runs down to its nought and turns red there.
+  const allGiven = !drag && !pushed && live.freeGb === 0 && live.overGb === 0 && unpaidGb === 0;
 
   return (
     <Card
@@ -383,13 +385,19 @@ export function PoolPanel({
             {t('poolTitle')}
           </h2>
           <div className="pool-left">
-            <span className="pool-left-word">{t('poolLeft')}</span>
-            <b
-              className="pool-left-gb"
-              data-out={(pushed === 'max' && live.freeGb === 0) || undefined}
-            >
-              {drag ? gb(live.freeGb) : <Tween value={live.freeGb} format={gb} />}
-            </b>
+            {allGiven ? (
+              <span className="pool-left-word">{t('poolAllGiven')}</span>
+            ) : (
+              <>
+                <span className="pool-left-word">{t('poolLeft')}</span>
+                <b
+                  className="pool-left-gb"
+                  data-out={(pushed === 'max' && live.freeGb === 0) || undefined}
+                >
+                  {drag ? gb(live.freeGb) : <Tween value={live.freeGb} format={gb} />}
+                </b>
+              </>
+            )}
             {live.overGb > 0 && (
               <span className="pool-over">{t('poolOver', { gb: gb(live.overGb) })}</span>
             )}

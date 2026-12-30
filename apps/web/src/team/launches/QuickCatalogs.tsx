@@ -323,6 +323,32 @@ function rowVideos(row: Pick<ReceiptRow, 'videoProgress' | 'videoSets'>) {
   );
 }
 
+const PICTURES_NOT_READY = /^(?:GLOBAL_IMAGE_|IMAGE_PROVIDER_|IMAGE_PUBLIC_VERIFICATION_)/u;
+/** Two passes and their pauses: what one repeat mends is not worth a word. */
+const TROUBLE_SAID_AFTER_MS = 45_000;
+
+/** Why a catalog is not made, said to a person; null leaves the code's general sentence. */
+const quickRowReason = (code: string | null): TranslationKey | null =>
+  code && PICTURES_NOT_READY.test(code) ? 'quickCatalogPicturesNotReady' : null;
+
+/**
+ * Why a row that is still being made stands. The server puts it back in line by itself (up to 24
+ * passes, about an hour) and keeps the code of the last refusal: without it the row said
+ * «Створюється» all that time (beta 1.8.9). Videos still being made speak for themselves.
+ */
+export function quickRowTrouble(
+  row: Pick<ReceiptRow, 'videoProgress' | 'videoSets' | 'errorCode'>,
+  state: string,
+  sentAt: string | undefined,
+  now: number
+): TranslationKey | null {
+  if ((state !== 'pending' && state !== 'running') || !row.errorCode) return null;
+  const video = rowVideos(row);
+  if (video && video.done < video.total) return null;
+  if (sentAt && now - Date.parse(sentAt) < TROUBLE_SAID_AFTER_MS) return null;
+  return quickRowReason(row.errorCode) ?? 'quickCatalogServerNotReady';
+}
+
 /** What a working row says: the computer it waits for, else the server's own stage. */
 export function quickRowStatus(
   row: Pick<ReceiptRow, 'videoProgress' | 'videoSets' | 'stage'>,
@@ -1937,6 +1963,10 @@ export function QuickCatalogs({
                   }
                   const movedOn = (reached.get(rowKey) ?? 0) > 0.04;
                   const status = quickRowStatus(row, state, waitsComputer, movedOn);
+                  const trouble = waitsComputer
+                    ? null
+                    : quickRowTrouble(row, state, receipt.createdAt, Date.now());
+                  const refusal = quickRowReason(row.errorCode);
                   const editingName = rename !== null && rename.id === row.catalogId;
                   // Ready with no name: its catalog was deleted for good, and the server's
                   // LEFT JOIN finds nothing to name or link (1.8.2 QA).
@@ -2055,13 +2085,15 @@ export function QuickCatalogs({
                           <Badge color="error">
                             {row.retry === true
                               ? t('computerNoAnswer')
-                              : row.errorCode
-                                ? teamErrorMessage(
-                                    row.errorCode,
-                                    t,
-                                    isR2Space(teamId) ? 'r2' : undefined
-                                  )
-                                : t('quickCatalogFailed')}
+                              : refusal
+                                ? t(refusal)
+                                : row.errorCode
+                                  ? teamErrorMessage(
+                                      row.errorCode,
+                                      t,
+                                      isR2Space(teamId) ? 'r2' : undefined
+                                    )
+                                  : t('quickCatalogFailed')}
                           </Badge>
                         ) : state === 'canceled' ? (
                           stoppedForSilence(row) ? (
@@ -2069,7 +2101,11 @@ export function QuickCatalogs({
                           ) : (
                             <Badge>{t('quickCatalogCanceled')}</Badge>
                           )
-                        ) : state === 'ready' ? null : (
+                        ) : state === 'ready' ? null : trouble ? (
+                          <Badge color="warning">
+                            {t('quickCatalogTryingAgain', { reason: t(trouble) })}
+                          </Badge>
+                        ) : (
                           <span className="quick-catalog-result-status">
                             {t(status.key, status.count)}
                           </span>

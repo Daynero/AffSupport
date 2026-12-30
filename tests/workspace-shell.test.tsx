@@ -3,6 +3,8 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as insertsApi from '../apps/web/src/api/team-inserts';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { buildTeamRoute } from '../apps/web/src/team/routes';
@@ -212,6 +214,39 @@ describe('content-first workspace shell', () => {
     // The writes are the only thing that goes away.
     expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
   });
+
+  it.each([
+    ['launches', 'Launches'],
+    ['accounts', 'Accounts']
+  ] as const)(
+    'tells a content manager whose word opens %s, and the way on',
+    async (section, name) => {
+      const team = makeTeam({ connectionState: 'connected', storageBackend: 'r2' });
+      rememberSpaceBackend(team.id, 'r2');
+      vi.spyOn(insertsApi, 'readGivenInserts').mockResolvedValue({
+        team: true,
+        manage: true,
+        content: true,
+        resume: false,
+        folders: [],
+        sources: []
+      });
+      const client = makeClient({ listTeams: vi.fn().mockResolvedValue([team]) });
+      window.history.replaceState(null, '', buildTeamRoute({ spaceId: team.id, section }));
+      renderEnteredSpace(client, team.id);
+      expect(
+        await screen.findByText(
+          `“${name}” is not part of your role. Ask the owner of the space.`,
+          {},
+          { timeout: 4_000 }
+        )
+      ).toBeTruthy();
+      // The catalogs are not theirs either: no door to them at the name of the space.
+      expect(document.querySelector('.team-updater-chip')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Explorer' }));
+      await waitFor(() => expect(location.pathname).toBe(`/team/${team.id}`));
+    }
+  );
 
   it('keeps the wait mark on the pressed tab while its code is still arriving (092, W4)', async () => {
     const team = makeTeam();

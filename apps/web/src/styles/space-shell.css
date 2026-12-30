@@ -221,6 +221,19 @@
   opacity: 1;
   transform: none;
 }
+/* The space is in a team. Read after the header is drawn, so it stands where nothing follows it,
+   and it goes before the name gives up a letter. */
+.team-space-shell-crew {
+  flex: 0 9999 auto;
+  min-width: 0;
+  overflow: hidden;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade) both;
+}
+@media (max-width: 1024px) {
+  .team-space-shell-crew {
+    display: none;
+  }
+}
 /* The trigger's negative margin shortens its box by one --space-2; in a flex row its
    max-width of 100% then cut the name's last letter. */
 .team-space-shell-identity .team-space-switcher-trigger {

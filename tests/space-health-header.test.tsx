@@ -16,6 +16,7 @@ import type { TeamRealtimeState } from '../apps/web/src/team/useTeamRealtime';
 import { readSpaceStorage } from '../apps/web/src/team/storage/useSpaceStorage';
 import { SpaceHealth, type SpaceHealthProps } from '../apps/web/src/team/workspace/SpaceHealth';
 import { SpaceHeader } from '../apps/web/src/team/workspace/SpaceHeader';
+import { crewStore } from '../apps/web/src/team/inserts/givenStore';
 import { teamPoolApi } from '../apps/web/src/api/team-pool';
 import { clearTeamPoolReads } from '../apps/web/src/team/pool/useTeamPool';
 import { fakePool, POOL_SPACE, poolWith, ZHEKA } from './fixtures/team-pool';
@@ -354,6 +355,29 @@ describe('the catalog manager in the header (070, phase 9д)', () => {
     const mark = door.querySelector('.team-space-shell-asking');
     expect(mark?.hasAttribute('data-on')).toBe(true);
     expect(mark?.textContent).toBe('1');
+  });
+
+  it('says at the name that the space is in a team, and nothing of a space on its own', () => {
+    rememberSpaceBackend(POOL_SPACE, 'r2');
+    const space = {
+      id: POOL_SPACE,
+      name: 'Rara',
+      role: 'owner'
+    } as TeamContextValue['activeTeam'];
+    const own = { id: POOL_SPACE, own: true };
+    const crew = vi.spyOn(crewStore, 'use');
+    const shown = (value: unknown) => {
+      crew.mockReturnValue({ value } as ReturnType<typeof crewStore.use>);
+      const view = renderHeader({}, vi.fn(), space);
+      const mark = screen.queryByText('In a team');
+      view.unmount();
+      return mark !== null;
+    };
+    expect(shown({ role: 'joined', gives: 'off' })).toBe(true);
+    expect(shown({ role: 'head', spaces: [own, { id: 'other', own: false }] })).toBe(true);
+    expect(shown({ role: 'head', spaces: [own] })).toBe(false);
+    expect(shown({ role: 'none' })).toBe(false);
+    crew.mockRestore();
   });
 
   it('is a door on screen while nothing is scheduled', () => {

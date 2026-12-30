@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiCreditsStatus } from '@video-compressor/shared';
 import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 import * as api from '../apps/web/src/api/team-inserts';
 import type { Crew, GivenInserts, InsertsReview } from '../apps/web/src/api/team-inserts';
+import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import * as access from '../apps/web/src/credits/access';
 import * as credits from '../apps/web/src/credits/store';
@@ -19,6 +20,10 @@ import {
 import * as runs from '../apps/web/src/team/inserts/insertsRun';
 import { TeamInsertsTab } from '../apps/web/src/team/inserts/TeamInsertsTab';
 import { useInsertsKeeper } from '../apps/web/src/team/inserts/useInsertsKeeper';
+import { SpaceAccessContext } from '../apps/web/src/team/tariffs/useSpaceAccess';
+import { adminAuthStub } from './support/auth-stub';
+import { AgentContextOverride } from '../apps/web/src/AgentContext';
+import { fakeAgentValue } from './support/fake-agent';
 
 const none = { count: 0, names: [] };
 const folder = (id: string, name: string, over = {}): InsertsReview['roots'][number] => ({
@@ -221,6 +226,49 @@ describe('the team inserts of a space', () => {
     expect(set).toHaveBeenCalledWith(space, 'a', { leaving: false });
   });
 
+  it('says what the frames wait for while the app is off, and takes no press', async () => {
+    review = {
+      ...NOTHING,
+      roots: [folder('a', 'Nature')],
+      waiting: 3,
+      left: 100,
+      preparing: 3,
+      changed: true
+    };
+    const at = (connection: 'connected' | 'disconnected') => (
+      <AgentContextOverride value={fakeAgentValue({ connection })}>
+        <ToastProvider>
+          <TeamInsertsTab teamId={space} client={client} />
+        </ToastProvider>
+      </AgentContextOverride>
+    );
+    const { rerender } = render(at('disconnected'));
+    expect(await screen.findByText('Open Soty on this computer')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Analyse/u }).disabled).toBe(
+      true
+    );
+    rerender(at('connected'));
+    expect(await screen.findByText('Preparing frames: 3')).toBeTruthy();
+  });
+
+  it('counts the clips too short for a montage', async () => {
+    review = {
+      ...NOTHING,
+      roots: [folder('a', 'Nature')],
+      ready: { clips: 3, at: '2026-12-30T00:00:00.000Z', version: 1 }
+    };
+    given = {
+      ...given,
+      sources: [{ teamId: space, version: 1, roots: [{ id: 'a', groups: [{ id: 'g' }] }] }]
+    } as unknown as GivenInserts;
+    const clip = (id: string, durationMs: number | null) => ({ id, durationMs });
+    vi.spyOn(api, 'readGivenClips').mockResolvedValue([
+      { clips: [clip('1', 2_999), clip('2', 3_000), clip('3', null), clip('4', 900)] }
+    ] as unknown as Awaited<ReturnType<typeof api.readGivenClips>>);
+    show();
+    expect(await screen.findByText('Shorter than 3 s: 2')).toBeTruthy();
+  });
+
   it('says so when the server refused, and is there again after it', async () => {
     vi.spyOn(api, 'readInsertsReview').mockRejectedValueOnce(new Error('offline'));
     show();
@@ -279,6 +327,91 @@ describe('a run that waits for the next day', () => {
 });
 
 describe('the team of a space', () => {
+  const joined = (gives: 'off' | 'on') =>
+    ({
+      role: 'joined',
+      head: 'Roman',
+      home: 'Goor',
+      gives,
+      clips: 0,
+      spaces: 3,
+      bySoty: false,
+      since: '2026-12-30T10:00:00Z'
+    }) as Crew;
+
+  it('says who sees the inserts until the team takes them', async () => {
+    crew = joined('off');
+    review = { ...NOTHING, roots: [folder('a', 'Nature')] };
+    show();
+    expect(await screen.findByText('Only your space sees them')).toBeTruthy();
+    crew = joined('on');
+    await crewStore.refresh(space);
+    await waitFor(() => expect(screen.queryByText('Only your space sees them')).toBeNull());
+  });
+
+  it('says before leaving what the space goes back to', async () => {
+    crew = joined('off');
+    const leaving = async (ownDaysLeft: number | null) => {
+      const access = {
+        teams: [{ teamId: space, tariff: { onTeam: { home: 'Goor', stands: true, ownDaysLeft } } }]
+      };
+      const view = render(
+        <SpaceAccessContext.Provider
+          value={{ access: access as never, status: 'ready', recheck: async () => undefined }}
+        >
+          <ToastProvider>
+            <TeamInsertsTab teamId={space} client={client} />
+          </ToastProvider>
+        </SpaceAccessContext.Provider>
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Leave the team' }));
+      const words = (await screen.findByRole('dialog')).textContent;
+      view.unmount();
+      return words;
+    };
+    expect(await leaving(12)).toContain('The space goes back to its own plan: 12 days.');
+    expect(await leaving(null)).toContain('The space stops until it has a plan of its own.');
+  });
+
+  it('asks nobody by a broken email, nor the head by their own', async () => {
+    const row = {
+      id: space,
+      name: 'Head',
+      owner: 'Ann',
+      own: true,
+      people: [],
+      usedBytes: 0,
+      capacityBytes: 1,
+      lapsed: false,
+      gives: 'on',
+      clips: 0,
+      total: null
+    };
+    crew = { role: 'head', spaces: [row], asks: [] } as unknown as Crew;
+    const invite = vi.spyOn(api.crewApi, 'ask').mockResolvedValue(undefined as never);
+    const auth = adminAuthStub({ user: { email: 'Ann@example.test' } as never });
+    render(
+      <AuthContextOverride value={auth}>
+        <ToastProvider>
+          <TeamInsertsTab teamId={space} client={client} />
+        </ToastProvider>
+      </AuthContextOverride>
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Invite a space' }));
+    const field = screen.getByRole('textbox', { name: 'Email of the space owner' });
+    await user.type(field, 'bob@mail{Enter}');
+    expect(await screen.findByText(/^Check the email/u)).toBeTruthy();
+    await user.clear(field);
+    expect(screen.queryByText(/^Check the email/u)).toBeNull();
+    await user.type(field, 'ann@example.test{Enter}');
+    expect(await screen.findByText(/^This is your own email\./u)).toBeTruthy();
+    expect(invite).not.toHaveBeenCalled();
+    await user.clear(field);
+    await user.type(field, 'bob@example.test{Enter}');
+    await waitFor(() => expect(invite).toHaveBeenCalledTimes(1));
+  });
+
   it('lets a space leave, and reads the team anew', async () => {
     crew = {
       role: 'joined',

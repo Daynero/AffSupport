@@ -525,6 +525,7 @@ describe('team Realtime invalidation', () => {
       await result.current.refreshTeams();
     });
     expect(result.current.membershipLostTeamId).toBe(team.id);
+    expect(result.current.membershipLostName).toBe('Team');
     expect(result.current.activeTeam).toBeNull();
   });
 });
