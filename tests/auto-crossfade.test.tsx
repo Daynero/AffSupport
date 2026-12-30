@@ -315,6 +315,28 @@ describe('auto crossfade (058)', () => {
     expect(ghost()).toBeNull();
   });
 
+  it('honours an opt-out in the menu opened from it', () => {
+    render(
+      <>
+        <div className="page-viewport">
+          <main>
+            <div data-crossfade="off">
+              <button aria-haspopup="menu">Order</button>
+            </div>
+          </main>
+        </div>
+        <div className="ui-menu">
+          <button role="menuitemradio" aria-checked="false">
+            By name
+          </button>
+        </div>
+      </>
+    );
+    fireEvent.click(screen.getByText('Order'));
+    fireEvent.click(screen.getByText('By name'));
+    expect(ghost()).toBeNull();
+  });
+
   describe('one part of a screen', () => {
     function Explorer() {
       const [folder, setFolder] = useState('st');

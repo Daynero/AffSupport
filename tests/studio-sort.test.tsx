@@ -165,7 +165,7 @@ const kinds = () =>
     .map(one => one.textContent);
 const show = (name: RegExp) => userEvent.click(screen.getByRole('radio', { name }));
 const order = async (from: string, to: string) => {
-  await userEvent.click(screen.getByRole('button', { name: from }));
+  await userEvent.click(screen.getByRole('button', { name: `Sort by: ${from}` }));
   await userEvent.click(await screen.findByRole('menuitemradio', { name: to }));
 };
 const selected = () =>
@@ -208,7 +208,7 @@ describe('the view of the Studio’s home', () => {
   it('does not ask which kind when there is one', () => {
     home([project('a', 1), project('b', 2)]);
     expect(screen.queryByRole('radiogroup', { name: 'What to show' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Recent' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sort by: Recent' })).toBeTruthy();
   });
 
   it('groups by the moment of the order, and by name has no groups', async () => {
@@ -302,9 +302,15 @@ describe('the view of the Studio’s home', () => {
     const asked = () => new Set(tile.mock.calls.map(([key]) => key));
     expect(asked().has('cover-p0')).toBe(true);
     expect(asked().has('cover-p59')).toBe(false);
-    const last = screen.getByRole('link', { name: 'p59' }).closest('li')!;
+    const last = screen.getByText('p59').closest('li')!;
     React.act(() => near([{ isIntersecting: true, target: last }]));
     expect(asked().has('cover-p59')).toBe(true);
     expect(asked().has('cover-p58')).toBe(false);
+    expect(screen.getByRole('link', { name: 'p59' })).toBeTruthy();
+    // Gone far again, it is a frame and a name, still in its place and still selectable by ⌘A.
+    const whole = screen.getByRole('link', { name: 'p59' }).closest('li')!;
+    React.act(() => near([{ isIntersecting: false, target: whole }]));
+    expect(screen.queryByRole('link', { name: 'p59' })).toBeNull();
+    expect(screen.getByText('p59').closest('li')!.dataset.projectId).toBe('inserts-p59');
   });
 });

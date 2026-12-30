@@ -48,7 +48,8 @@ import { useNear } from './use-near';
 
 /**
  * The cards of the Studio's home: a project, a landing, a finished video. A card far from the
- * window is a frame and a name; its picture and its buttons come when it is near (use-near.ts).
+ * window is a frame and a name; its picture and its buttons are there while it is near
+ * (use-near.ts).
  * They are memoized, and what they do is one object that stays the same: a rectangle drawn over
  * hundreds of them redraws only those it touches.
  */
@@ -62,15 +63,32 @@ export interface CardActs {
   bulkItems: () => MenuEntry[];
 }
 
-/** Where the card stands, and whether it is near enough to be drawn whole. */
+/** Where a card stands among the others. */
 interface Place {
-  node: RefObject<HTMLLIElement | null>;
-  near: boolean;
+  /** Among the first ones: drawn whole from the start. */
+  early: boolean;
+  /** The home was drawn already when this card came. */
+  arrived: RefObject<boolean>;
 }
 
-function usePlace(early = true): Place {
-  const node = useRef<HTMLLIElement>(null);
-  return { node, near: useNear(node, early) };
+/**
+ * Hundreds of cards are this most of the time: as tall as a card, drawn by one element and its
+ * name, for every change of the home is worked out over all of them.
+ */
+function FarCard({
+  node,
+  id,
+  name
+}: {
+  node: RefObject<HTMLLIElement | null>;
+  id?: string;
+  name: string;
+}) {
+  return (
+    <li ref={node} className="studio-project" data-far="" data-project-id={id}>
+      <span className="studio-name">{name}</span>
+    </li>
+  );
 }
 
 interface CardSelection {
@@ -95,14 +113,14 @@ function Card({
   selection,
   selectLabel,
   kind,
-  place,
+  node,
   arrived
 }: {
-  place: Place;
+  node?: RefObject<HTMLLIElement | null>;
   /** A landing's picture is a page: it is shown from its top. */
   kind?: 'landing';
-  /** The home was drawn already when this card came. */
-  arrived?: RefObject<boolean>;
+  /** It came after the home was drawn. */
+  arrived?: boolean;
   picture: string | null;
   fallback: ReactNode;
   length: number | null;
@@ -118,9 +136,8 @@ function Card({
   selection?: CardSelection;
   selectLabel?: string;
 }) {
-  const { node, near } = place;
   // Said once, as it is first drawn: a card that is here does not arrive again.
-  const [came] = useState(() => arrived?.current);
+  const [came] = useState(arrived);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const anchor = useRef<HTMLDivElement>(null);
@@ -168,7 +185,7 @@ function Card({
         {picture ? <img src={picture} alt="" draggable={false} /> : fallback}
         {length !== null && <span className="montage-tile-length">{formatTimelineMs(length)}</span>}
       </div>
-      {selection && near && (
+      {selection && (
         <Checkbox
           className="studio-project-select team-task-card-select"
           checked={selection.selected}
@@ -180,7 +197,7 @@ function Card({
         {main}
         <span className="studio-project-meta">{meta}</span>
       </div>
-      {near && items && menuLabel && (
+      {items && menuLabel && (
         <div ref={anchor} className="studio-project-actions">
           <IconButton
             size="sm"
@@ -213,12 +230,7 @@ function Card({
 }
 
 /** The name drawn as the card's link: two lines, and the end of it always in view. */
-const cardName = (name: string, near: boolean) =>
-  near ? (
-    <FileName name={name} lines={2} className="studio-name" />
-  ) : (
-    <span className="studio-name">{name}</span>
-  );
+const cardName = (name: string) => <FileName name={name} lines={2} className="studio-name" />;
 
 /** A name being edited in place: Enter and leaving keep it, Escape does not. */
 function RenameField({
@@ -280,16 +292,16 @@ export const RecentLandingCard = memo(function RecentLandingCard({
   /** The moment the card stands by. */
   at: number;
   href: string;
-  early: boolean;
-  arrived: RefObject<boolean>;
-}) {
+} & Place) {
   const { t, language } = useI18n();
-  const place = usePlace(early);
+  const node = useRef<HTMLLIElement>(null);
+  const near = useNear(node, early);
+  if (!near) return <FarCard node={node} name={landing.name} />;
   return (
     <Card
       kind="landing"
-      place={place}
-      arrived={arrived}
+      node={node}
+      arrived={early && arrived.current}
       picture={landing.picture}
       fallback={<PenLine size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
       length={null}
@@ -300,7 +312,7 @@ export const RecentLandingCard = memo(function RecentLandingCard({
           href={href}
           onClick={event => internalLink(event, href)}
         >
-          {cardName(landing.name, place.near)}
+          {cardName(landing.name)}
         </Link>
       }
       meta={`${t('studioLanding')} · ${formatMoment(at, language)}`}
@@ -308,28 +320,11 @@ export const RecentLandingCard = memo(function RecentLandingCard({
   );
 });
 
-export const ProjectCard = memo(function ProjectCard({
-  project,
-  tool,
-  media,
-  working,
-  percent,
-  href,
-  at,
-  acts,
-  canCreateTask,
-  early,
-  arrived,
-  selected,
-  selecting,
-  bulk
-}: {
+interface ProjectCardProps {
   /** The moment the card stands by. */
   at: number;
   acts: CardActs;
   canCreateTask: boolean;
-  early: boolean;
-  arrived: RefObject<boolean>;
   selected: boolean;
   /** Something is selected on the shelf. */
   selecting: boolean;
@@ -342,17 +337,47 @@ export const ProjectCard = memo(function ProjectCard({
   /** How far an export of it is; null when nothing that can say is running. */
   percent: number | null;
   href: string;
-}) {
+}
+
+export const ProjectCard = memo(function ProjectCard({
+  early,
+  arrived,
+  ...card
+}: ProjectCardProps & Place) {
+  const node = useRef<HTMLLIElement>(null);
+  const { id, name } = card.project;
+  return useNear(node, early) ? (
+    <WholeProjectCard {...card} node={node} arrived={early && arrived.current} />
+  ) : (
+    <FarCard node={node} id={id} name={name} />
+  );
+});
+
+const WholeProjectCard = memo(function WholeProjectCard({
+  node,
+  project,
+  tool,
+  media,
+  working,
+  percent,
+  href,
+  at,
+  acts,
+  canCreateTask,
+  arrived,
+  selected,
+  selecting,
+  bulk
+}: ProjectCardProps & { node: RefObject<HTMLLIElement | null>; arrived: boolean }) {
   const { t, language } = useI18n();
-  const place = usePlace(early);
-  const picture = useTile(media, place.near ? project.cover : null);
+  const picture = useTile(media, project.cover);
   const [renaming, setRenaming] = useState(false);
   const Icon = tool?.icon ?? Film;
   const label = t('studioProjectMenu', { name: project.name });
 
   return (
     <Card
-      place={place}
+      node={node}
       arrived={arrived}
       selection={{
         id: project.id,
@@ -387,7 +412,7 @@ export const ProjectCard = memo(function ProjectCard({
               askToUnlock('studio', () => navigateTo(href));
             }}
           >
-            {cardName(project.name, place.near)}
+            {cardName(project.name)}
           </Link>
         )
       }
@@ -452,7 +477,6 @@ export function ReadyCard({
 }) {
   const { t, language } = useI18n();
   const { can } = useTeam();
-  const place = usePlace();
   const picture = useTile(media, video.id);
   const length = useFacts(media, video.id)?.durationMs || null;
   const inFolder = (open: boolean) =>
@@ -464,7 +488,6 @@ export function ReadyCard({
 
   return (
     <Card
-      place={place}
       picture={picture}
       fallback={<Film size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
       length={length}
@@ -480,7 +503,7 @@ export function ReadyCard({
             onOpen();
           }}
         >
-          {cardName(video.name, true)}
+          {cardName(video.name)}
         </Link>
       }
       meta={formatMoment(video.at, language)}

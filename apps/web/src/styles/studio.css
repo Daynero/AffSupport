@@ -36,17 +36,11 @@
   min-width: 0;
 }
 
-/* What is shown, and in which order: under the title, over the cards. */
-.studio-home-view {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-/* On a phone the kinds are wider than the row: they scroll under a finger, the order stays. */
+/* On a phone the kinds are wider than the row: they scroll under a finger. */
 .studio-kinds {
-  min-width: 0;
+  max-width: 100%;
+  align-self: flex-start;
+  justify-content: flex-start;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -62,7 +56,13 @@
 
 .studio-home-order {
   flex: none;
-  margin-inline-start: auto;
+}
+
+/* On a phone the search needs the room; the button keeps its icon and its spoken name. */
+@media (max-width: 640px) {
+  .studio-home-order-name {
+    display: none;
+  }
 }
 
 .studio-shelf {
@@ -207,6 +207,26 @@
   gap: var(--space-1);
   padding: var(--space-2);
   font-size: var(--text-label);
+}
+
+/* A card far from the window: the frame, the name and the line of the date, as tall as they are. */
+.studio-project[data-far]::before {
+  aspect-ratio: 1;
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  background: var(--color-surface-muted);
+  content: '';
+}
+
+.studio-project[data-far] .studio-name {
+  margin: var(--space-2) var(--space-2) 0;
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.studio-project[data-far]::after {
+  margin: var(--space-1) var(--space-2) var(--space-2);
+  font-size: var(--text-caption);
+  content: '\00a0';
 }
 
 /* The link is the card: its box is stretched over it, under the menu. */

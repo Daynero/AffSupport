@@ -12,6 +12,7 @@ import {
   Trash2
 } from 'lucide-react';
 import {
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -79,8 +80,9 @@ export const SEARCH_FROM = 9;
 export type Shelf = 'projects' | 'ready';
 const NO_LANDINGS: readonly LandingCard[] = [];
 const NOTHING: ReadonlySet<string> = new Set();
-/** Cards that fill the first screen, drawn whole at once; the rest as they come near. */
-const EARLY = 48;
+/** Cards that fill the window, drawn whole at once; the rest as they come near. */
+const CARD_AREA = 60_000;
+const firstScreen = () => Math.ceil((window.innerWidth * window.innerHeight) / CARD_AREA);
 /** What a card or a heading is found by when it travels to its new place. */
 const MOVERS = '.studio-project, .studio-group';
 const EVERY_KIND = 'all';
@@ -185,6 +187,7 @@ export function StudioHome({
   const toolsAnchor = useRef<HTMLDivElement>(null);
 
   const recent = landings?.items ?? NO_LANDINGS;
+  const root = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLUListElement>(null);
   // Whatever moves the cards (Soty's answer, a new order, a search), they travel to their places.
   useLayoutEffect(() => {
@@ -280,10 +283,19 @@ export function StudioHome({
     }
     return made;
   }, [shown, order, today, t, language]);
+  const early = firstScreen();
+  // A press is answered with what is in sight; the hundreds below it follow in the next frames.
+  const view = [order, kind, query].join('\n');
+  const drawn = useDeferredValue(view) === view ? shown : shown.slice(0, early * 2);
   const partAt = new Map(parts.map(part => [part.from, part]));
+  // On a phone the kinds scroll: the one that is on is brought into sight.
+  useLayoutEffect(() => {
+    const row = root.current?.querySelector('.studio-kinds');
+    const on = row?.querySelector<HTMLElement>('.is-selected');
+    if (row && on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+  }, [kind, kinds.length]);
   // Selecting many, the way launches are selected. A landing has nothing that is done to it here,
   // so it is not selected. Only what is on screen counts: a search lets go of what it hides.
-  const root = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState(NOTHING);
   const [asking, setAsking] = useState<readonly StudioProjectSummary[] | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -506,6 +518,9 @@ export function StudioHome({
                 clearLabel={t('teamSearchClear')}
               />
             )}
+            {current === 'projects' && entries.length > 1 && (
+              <OrderMenu order={order} onChange={setOrder} />
+            )}
             {newButton}
           </div>
         </div>
@@ -574,33 +589,28 @@ export function StudioHome({
           }
         />
       </div>
-      {current === 'projects' && (!projects || entries.length > 1) && (
-        <div className="studio-home-view">
-          {kinds.length > 1 && (
-            <SegmentedControl
-              size="sm"
-              className="studio-kinds"
-              label={t('studioKinds')}
-              value={kind}
-              options={[{ id: EVERY_KIND, title: 'historyAreaAll' as const }, ...kinds].map(
-                one => ({
-                  value: one.id,
-                  label: (
-                    <>
-                      <span>{t(one.title)}</span>
-                      <span className="studio-kind-count">{countOf(one.id)}</span>
-                    </>
-                  )
-                })
-              )}
-              onChange={next => {
-                // What the new view does not show is not kept selected behind it.
-                setPicked(NOTHING);
-                setKind(next);
-              }}
-            />
-          )}
-          <OrderMenu order={order} onChange={setOrder} />
+      {current === 'projects' && kinds.length > 1 && (
+        // The cards travel themselves: no copy of all of them is laid over the page.
+        <div className="studio-kinds" data-crossfade="off">
+          <SegmentedControl
+            size="sm"
+            label={t('studioKinds')}
+            value={kind}
+            options={[{ id: EVERY_KIND, title: 'historyAreaAll' as const }, ...kinds].map(one => ({
+              value: one.id,
+              label: (
+                <>
+                  <span>{t(one.title)}</span>
+                  <span className="studio-kind-count">{countOf(one.id)}</span>
+                </>
+              )
+            }))}
+            onChange={next => {
+              // What the new view does not show is not kept selected behind it.
+              setPicked(NOTHING);
+              setKind(next);
+            }}
+          />
         </div>
       )}
       {!projects ? (
@@ -629,7 +639,7 @@ export function StudioHome({
         <div className="studio-shelf">
           {parts.length > 0 && <StudioGroupLine grid={grid} parts={parts} />}
           <ul ref={grid} className="studio-projects" data-selecting={selecting || undefined}>
-            {shown.map((entry, index) => {
+            {drawn.map((entry, index) => {
               const part = partAt.get(index);
               const card = entry.landing ? (
                 <RecentLandingCard
@@ -637,7 +647,7 @@ export function StudioHome({
                   landing={entry.landing}
                   at={momentOf(entry, order)}
                   href={landings!.href(entry.id)}
-                  early={index < EARLY}
+                  early={index < early}
                   arrived={opened}
                 />
               ) : (
@@ -652,7 +662,7 @@ export function StudioHome({
                   at={momentOf(entry, order)}
                   acts={cardActs}
                   canCreateTask={Boolean(onCreateTask)}
-                  early={index < EARLY}
+                  early={index < early}
                   arrived={opened}
                   selected={selected.has(entry.id)}
                   selecting={selecting}
@@ -722,7 +732,7 @@ function OrderMenu({
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return (
-    <div className="studio-home-order">
+    <div className="studio-home-order" data-crossfade="off">
       <Button
         ref={trigger}
         variant="outline"
@@ -731,9 +741,10 @@ function OrderMenu({
         aria-expanded={open}
         leading={<ArrowDownWideNarrow {...ICON} />}
         trailing={<ChevronDown {...ICON} />}
+        aria-label={`${t('teamExplorerSortBy')}: ${t(ORDER_LABEL[order])}`}
         onClick={() => setOpen(value => !value)}
       >
-        {t(ORDER_LABEL[order])}
+        <span className="studio-home-order-name">{t(ORDER_LABEL[order])}</span>
       </Button>
       <DropdownMenu
         open={open}
