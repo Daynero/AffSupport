@@ -30,7 +30,7 @@ export interface RestitchScreensDeps {
   capable: () => Promise<'yes' | 'too-old' | 'unreachable'>;
 }
 
-const defaultDeps: RestitchScreensDeps = {
+export const restitchScreensDeps: RestitchScreensDeps = {
   refusals: (teamId, scope) => getRestitchScreenRefusals(teamId, scope),
   draw: (teamId, options) => teamApi.drawRestitchScreens(teamId, options),
   grant: (teamId, materialId, consumer) => teamApi.requestDownload(teamId, materialId, consumer),
@@ -38,7 +38,7 @@ const defaultDeps: RestitchScreensDeps = {
 };
 /** For a job frozen with an end of its own, whatever the person's settings end on today. */
 export const restitchScreensFor = (end: 'image' | 'video'): RestitchScreensDeps => ({
-  ...defaultDeps,
+  ...restitchScreensDeps,
   draw: (teamId, options) => teamApi.drawRestitchScreens(teamId, { ...options, end })
 });
 
@@ -52,7 +52,7 @@ function codeOf(error: unknown): string {
 export async function prepareRestitchScreens(
   teamId: string,
   known: TeamRestitchDefaults,
-  deps: RestitchScreensDeps = defaultDeps
+  deps: RestitchScreensDeps = restitchScreensDeps
 ): Promise<RestitchScreensOutcome> {
   if (known.sourceMode !== 'drive') return { kind: 'legacy' };
   if ((await deps.capable()) !== 'yes') return { kind: 'too-old' };

@@ -1,0 +1,157 @@
+/**
+ * Stitching a finished video of the Studio with the space's own re-stitch: its pictures, its
+ * lengths, its «Restitched» folder and its name. There is no second stitch here. The clean video
+ * stays where it was saved, so a stitch that failed is made again without the render.
+ */
+
+import {
+  RESTITCH_BUILTIN_SCREENS,
+  type RestitchScreen,
+  type TeamRestitchDefaults
+} from '@video-compressor/shared';
+import { startTeamAgentProcess } from '../../api/client';
+import { teamApi } from '../../api/team';
+import type { FinalDuration } from '../../components/ui/index';
+import { teamErrorCodeOf } from '../../team/errors';
+import { prepareCatalogRestitch } from '../../team/product-catalog/catalog-orchestration';
+import {
+  prepareRestitchScreens,
+  restitchScreensDeps,
+  restitchScreensFor
+} from '../../team/restitch/screens';
+import { durationOf, formOf } from '../../team/workspace/restitch/restitch-form';
+
+/** A video of the space that is stitched. */
+export interface StitchSource {
+  id: string;
+  name: string;
+}
+
+/** What is asked for: minutes of the last picture, or null for what the space has set. */
+export interface StitchAsk {
+  duration: FinalDuration | null;
+}
+
+/** The pictures the videos made one after another have had: each of them gets its own. */
+export type DrawnPictures = Record<RestitchScreen['slot'], Set<string>>;
+export const noPictures = (): DrawnPictures => ({ start: new Set(), end: new Set() });
+
+const isPoolEmpty = (error: unknown) => teamErrorCodeOf(error) === 'RESTITCH_POOL_EMPTY';
+
+type Draw = ReturnType<typeof restitchScreensFor>['draw'];
+
+/**
+ * Draws pictures no earlier video had. When a slot has no new one left it begins again, and the
+ * other slot still does not repeat: a space with one first frame and thirty last pictures gives
+ * thirty different videos.
+ */
+export function drawUnused(draw: Draw, had: DrawnPictures): Draw {
+  return async (teamId, options) => {
+    const refused = options?.exclude ?? [];
+    const tries = [[...had.start, ...had.end], [...had.end], [...had.start], []];
+    for (const [at, used] of tries.entries()) {
+      try {
+        const exclude = [...new Set([...refused, ...used])];
+        return await draw(teamId, exclude.length ? { ...options, exclude } : options);
+      } catch (error) {
+        if (at === tries.length - 1 || !isPoolEmpty(error)) throw error;
+      }
+    }
+    throw new Error('RESTITCH_POOL_EMPTY');
+  };
+}
+
+/**
+ * The pictures of one video, and the settings they go with. A space may end its videos with a
+ * video (086), but only a job the server gives out carries one: what a page starts ends with a
+ * picture, as a re-stitch from the Explorer does — the space's own, or else Soty's standard one.
+ */
+async function drawFor(teamId: string, settings: TeamRestitchDefaults, had: DrawnPictures) {
+  const videoEnd = settings.endKind === 'video';
+  const deps = videoEnd ? restitchScreensFor('image') : restitchScreensDeps;
+  const screens = await prepareRestitchScreens(teamId, settings, {
+    ...deps,
+    draw: drawUnused(deps.draw, had)
+  });
+  if (screens.kind === 'ready')
+    for (const { slot, materialId } of screens.screens) {
+      // A slot that had to begin again counts from here.
+      if (had[slot].has(materialId)) had[slot].clear();
+      had[slot].add(materialId);
+    }
+  if (!videoEnd) return { defaults: settings, screens };
+  const { endKind: _video, ...rest } = settings;
+  const wanted = formOf(settings).endEnabled;
+  const own = screens.kind === 'ready' && screens.screens.some(screen => screen.slot === 'end');
+  return {
+    defaults: {
+      ...rest,
+      endEnabled: wanted && own,
+      builtin: {
+        version: RESTITCH_BUILTIN_SCREENS.version,
+        start: rest.builtin?.start === true,
+        end: wanted && !own
+      }
+    } satisfies TeamRestitchDefaults,
+    screens
+  };
+}
+
+/** The settings are off in this space: both the first frame and the last picture. */
+export const STITCH_OFF = 'RESTITCH_NOT_CONFIGURED';
+
+export interface StitchRequest {
+  teamId: string;
+  source: StitchSource;
+  ask: StitchAsk;
+  /** The idempotency key: one press is one operation, however often it is sent. */
+  key: string;
+  had: DrawnPictures;
+  /** The space has the operation: from here its end is told by the operation itself. */
+  started(operationId: string): void;
+  signal: AbortSignal;
+}
+
+/**
+ * Hands the video to Soty and waits for the end. Rejects with what went wrong; an operation that
+ * was started is then closed, but only after the caller was told why (`failed`).
+ */
+export async function stitchVideo(
+  { teamId, source, ask, key, had, started, signal }: StitchRequest,
+  failed: (error: unknown) => void
+): Promise<void> {
+  let operation: string | null = null;
+  try {
+    const settings: TeamRestitchDefaults | null = await teamApi.getRestitchDefaults(teamId);
+    if (!settings) throw new Error(STITCH_OFF);
+    const { defaults, screens } = await drawFor(teamId, settings, had);
+    signal.throwIfAborted();
+    const minutes = ask.duration ?? durationOf(formOf(defaults));
+    const exact = minutes.low === minutes.high;
+    await prepareCatalogRestitch({
+      teamId,
+      video: source,
+      defaults,
+      durationMode: exact ? 'custom' : 'random-centered',
+      customSeconds: Math.round((minutes.low + minutes.high) / 2) * 60,
+      ...(exact ? {} : { durationRangeSeconds: [minutes.low * 60, minutes.high * 60] as const }),
+      catalogKey: key,
+      processKey: key,
+      onOperationStarted: id => {
+        operation = id;
+        // Stopped while the pictures were being drawn: nothing is handed over.
+        signal.throwIfAborted();
+        started(id);
+      },
+      client: {
+        prepareRestitchScreens: () => Promise.resolve(screens),
+        runAgentProcess: startTeamAgentProcess,
+        // Closed below, once the caller knows the reason: the space only knows «canceled».
+        cancelOperation: () => Promise.resolve() as never
+      }
+    });
+  } catch (error) {
+    failed(error);
+    if (operation) await teamApi.cancelOperation(teamId, operation).catch(() => undefined);
+  }
+}

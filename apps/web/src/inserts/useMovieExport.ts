@@ -14,11 +14,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { BurnedCaptions } from '@video-compressor/shared';
+import type { BurnedCaptions, TeamErrorCode } from '@video-compressor/shared';
 import { request, requestBody } from '../api/client';
 import { isLinkBreak, OVER_LINK_WAIT_MS, overLink } from '../api/over-link';
 import { spaceStorageApi } from '../api/space-storage';
-import { teamApi } from '../api/team';
+import { teamApi, TeamApiError } from '../api/team';
 import { useToasts } from '../components/toast';
 import { useI18n } from '../i18n';
 import type {
@@ -29,7 +29,7 @@ import type {
   MovieOutcome,
   MovieRecord
 } from '../studio/export/types';
-import { neverBack, overallPercent } from '../studio/export/progress';
+import { chainedPercent, neverBack, overallPercent } from '../studio/export/progress';
 import {
   chooseExportFolder,
   exportFolder,
@@ -38,10 +38,18 @@ import {
   showMovie
 } from '../studio/export/thisComputer';
 import { useMovieProgress } from '../studio/export/useMovieProgress';
+import { rememberStitch } from '../studio/stitch/remember';
+import {
+  noPictures,
+  stitchVideo,
+  STITCH_OFF,
+  type StitchAsk,
+  type StitchSource
+} from '../studio/stitch/stitch';
 import type { MontageHandle } from '../studio/montage/useMontage';
 import type { MediaLibrary, MontageDoc, Picked } from '../studio/montage/types';
 import { buildTeamRoute } from '../team/routes';
-import { teamErrorCodeOf } from '../team/errors';
+import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
 import { studioDevice } from '../studio/device';
 import { studioAttempt } from '../studio/diagnostics';
 import type { VoiceoverAnalysis } from './api';
@@ -85,6 +93,10 @@ export interface MovieExportOptions {
   reinsert?: { fps: number; captions: BurnedCaptions | null } | null;
   /** The space is told that its files changed. */
   notifyStateChanged(): void;
+  /** What is made is stitched too, like this; null: only made. */
+  stitch?: StitchAsk | null;
+  /** A stitch has ended, well or not. */
+  onStitchEnd?(source: StitchSource): void;
   flow?: string;
 }
 
@@ -141,16 +153,27 @@ function orStopped(work: Promise<unknown>, signal: AbortSignal): Promise<void> {
   });
 }
 
-interface Waiting {
+interface WaitingStitch {
+  variation: number;
+  source: NonNullable<MovieJob['source']>;
+}
+
+interface WaitingRender {
   variation: number;
   doc: MontageDoc;
   /** How many variations the montage had, for the file's name. */
   count: number;
   target: 'space' | 'local';
+  stitch: StitchAsk | null;
 }
+
+type Waiting = WaitingRender | WaitingStitch;
 
 interface Preparing {
   variation: number;
+  /** What it is a part of: null for a render with nothing after it. */
+  part: 'render' | 'stitch' | null;
+  stitching: boolean;
   target: 'space' | 'local';
   controller: AbortController;
   count: number;
@@ -183,8 +206,18 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   /** A job stopped while Soty was away: the app makes one at a time, so the next waits for it. */
   const letGo = useRef<Promise<unknown>>(Promise.resolve());
   const trace = useRef<ReturnType<typeof studioAttempt> | null>(null);
+  /** The pictures given out already: the videos of one montage do not repeat them. */
+  const pictures = useRef(noPictures());
   /** What a running export will leave in the journal, by job: written when it ends well. */
   const uses = useRef(new Map<string, ReturnType<typeof exportUses>>());
+
+  const stitchFailure = useCallback((error: unknown) => {
+    const now = live.current;
+    const code = teamErrorCodeOf(error) ?? (error instanceof Error ? error.message : '');
+    if (code === STITCH_OFF) return now.t('teamRestitchToastNotConfigured');
+    if (code === 'AGENT_UPDATE_REQUIRED') return now.t('teamRestitchAgentTooOld');
+    return teamErrorMessageFor(new TeamApiError(code as TeamErrorCode, false), now.t);
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -250,6 +283,15 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     }));
   }, []);
 
+  const queueStitch = useCallback(
+    (variation: number, source: NonNullable<MovieJob['source']>, first: boolean) => {
+      const item: WaitingStitch = { variation, source };
+      queue.current = first ? [item, ...queue.current] : [...queue.current, item];
+      setWaiting(queue.current.map(entry => entry.variation));
+    },
+    []
+  );
+
   // `pump` and `finish` call each other: a job's end starts the next variation.
   const pumpRef = useRef<() => void>(() => undefined);
 
@@ -286,15 +328,28 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           final.state === 'done' ? 'success' : final.state === 'canceled' ? 'cancelled' : 'failed',
           active.id
         );
+        // The stitch goes before the variations that wait: one export is finished, then the next.
+        if (active.stitch && final.state === 'done' && final.materialId)
+          queueStitch(
+            active.index,
+            {
+              id: final.materialId,
+              name: final.name || now.voice?.name || now.t('insertsOutputLabel'),
+              ask: active.stitch,
+              chained: true
+            },
+            true
+          );
         // Let go of the job before the project says so: a draw in between must not take it back.
         activeJob.current = null;
         record(active, final, true);
+        if (active.source) now.onStitchEnd?.(active.source);
       } finally {
         finishing.current = false;
       }
       pumpRef.current();
     },
-    [record]
+    [record, queueStitch]
   );
 
   /** A job the agent or the space has accepted: from here the observer owns its end. */
@@ -316,7 +371,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   // ------------------------------------------------------------ one variation, up to its job
 
   /** Prepares one variation and hands it over; the end of the job is the observer's. */
-  const prepare = async (item: Waiting) => {
+  const prepare = async (item: WaitingRender) => {
     const now = live.current;
     const { voice, analysis } = now;
     const destination = now.destination ?? { id: 'root', name: now.t('studioRoot') };
@@ -326,7 +381,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       target: item.target,
       started: Date.now(),
       folderId: destination.id === 'root' ? null : destination.id,
-      device: studioDevice()
+      device: studioDevice(),
+      ...(item.stitch ? { stitch: item.stitch } : {})
     };
     const failed = (caught: unknown) => {
       const code = teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');
@@ -341,6 +397,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     const mine: Preparing = {
       variation: item.variation,
       target: item.target,
+      part: item.stitch ? 'render' : null,
+      stitching: false,
       controller,
       count: 0,
       total: 0,
@@ -488,8 +546,76 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     }
   };
 
-  const preparer = useRef(prepare);
-  preparer.current = prepare;
+  /** Draws the pictures and hands the finished video over; the end is the observer's, as above. */
+  const stitchOne = async ({ variation, source }: WaitingStitch) => {
+    const now = live.current;
+    const attempt: MovieJob = {
+      id: crypto.randomUUID(),
+      index: variation,
+      target: 'space',
+      started: Date.now(),
+      folderId: null,
+      device: studioDevice(),
+      source
+    };
+    const controller = new AbortController();
+    const mine: Preparing = {
+      variation,
+      target: 'space',
+      part: source.chained ? 'stitch' : null,
+      stitching: true,
+      controller,
+      count: 0,
+      total: 0,
+      stopping: false
+    };
+    preparingNow.current = mine;
+    setPreparing(mine);
+    trace.current = studioAttempt('stitch', flow, attempt.id);
+    controller.signal.addEventListener(
+      'abort',
+      () => {
+        if (preparingNow.current !== mine || !mounted.current) return;
+        mine.stopping = true;
+        setPreparing({ ...mine });
+      },
+      { once: true }
+    );
+    let active: MovieJob | null = null;
+    await stitchVideo(
+      {
+        teamId: now.teamId,
+        source,
+        ask: source.ask,
+        key: attempt.id,
+        had: pictures.current,
+        signal: controller.signal,
+        started: id => {
+          active = { ...attempt, id };
+          accepted(active);
+        }
+      },
+      caught => {
+        const code = teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');
+        const outcome: MovieOutcome = { state: 'failed', code, message: stitchFailure(caught) };
+        if (active) {
+          // «It did not succeed» says nothing: the operation itself says whether it was stopped.
+          if (code !== 'PROCESS_FAILED') void finish(active, outcome);
+          return;
+        }
+        preparingNow.current = null;
+        if (mounted.current) setPreparing(null);
+        const stopped = controller.signal.aborted;
+        trace.current?.(stopped ? 'cancelled' : 'failed', stopped ? 'cancelled' : 'failed');
+        record(attempt, stopped ? { state: 'canceled' } : outcome, false);
+        now.onStitchEnd?.(source);
+        pumpRef.current();
+      }
+    );
+  };
+
+  const preparer = useRef((item: Waiting) => ('source' in item ? stitchOne(item) : prepare(item)));
+  preparer.current = item => ('source' in item ? stitchOne(item) : prepare(item));
 
   /** Starts the next waiting variation, but only when nothing is being prepared or running. */
   const pump = useCallback(() => {
@@ -505,6 +631,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const now = live.current;
       const docs = now.montage.snapshot();
       rememberTarget(now.target);
+      rememberStitch(Boolean(now.stitch));
       for (const variation of variations) {
         const doc = docs[variation];
         // One that is waiting, being made or accepted already is not queued again.
@@ -520,13 +647,37 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           variation,
           doc,
           count: now.montage.docs.length,
-          target: now.target
+          target: now.target,
+          stitch: now.stitch ?? null
         });
       }
       setWaiting(queue.current.map(item => item.variation));
       pump();
     },
     [pump]
+  );
+
+  const stitch = useCallback(
+    (source: StitchSource, ask?: StitchAsk) => {
+      const now = live.current;
+      const same = (job: MovieJob | null) => job?.source?.id === source.id;
+      if (
+        same(activeJob.current) ||
+        same(now.ledger.job) ||
+        queue.current.some(item => 'source' in item && item.source.id === source.id)
+      )
+        return;
+      const made = now.ledger.results.find(
+        ({ result }) => result.state === 'done' && result.materialId === source.id
+      );
+      queueStitch(
+        made?.index ?? 0,
+        { id: source.id, name: source.name, ask: ask ?? now.stitch ?? { duration: null } },
+        false
+      );
+      pump();
+    },
+    [pump, queueStitch]
   );
 
   // ------------------------------------------------------------ what the screen sees
@@ -539,25 +690,39 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   });
 
   const running = useMemo<ExportRun | null>(() => {
-    if (job)
+    if (job) {
+      // An accepted job goes on from where its preparation ended: the number never goes back.
+      const percent = neverBack(overallPercent('preparing', 100, false), progress.percent);
+      const part = job.stitch ? 'render' : job.source?.chained ? 'stitch' : null;
       return {
         variation: job.index,
         target: job.target,
         label: progress.label,
-        // An accepted job goes on from where its preparation ended: the number never goes back.
-        percent: neverBack(overallPercent('preparing', 100, false), progress.percent),
-        leftSeconds: progress.leftSeconds,
+        percent: part ? chainedPercent(percent, part) : percent,
+        // The render's time left is not the export's when the stitch is still to come.
+        leftSeconds: job.stitch ? null : progress.leftSeconds,
         stopping: progress.stopping,
         cancel: progress.cancel
       };
+    }
     if (preparing) {
       const share = preparing.total ? (preparing.count / preparing.total) * 100 : 0;
       const percent = overallPercent('preparing', share, preparing.target === 'local');
       return {
         variation: preparing.variation,
         target: preparing.target,
-        label: preparing.stopping ? t('studioStopping') : t('studioPrepare'),
-        percent: percent === null ? null : Math.round(percent),
+        label: t(
+          preparing.stopping
+            ? 'studioStopping'
+            : preparing.stitching
+              ? 'studioStitch'
+              : 'studioPrepare'
+        ),
+        percent: preparing.part
+          ? chainedPercent(percent, preparing.part)
+          : percent === null
+            ? null
+            : Math.round(percent),
         leftSeconds: null,
         stopping: preparing.stopping,
         cancel: preparing.stopping ? null : () => preparing.controller.abort()
@@ -566,41 +731,55 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     return null;
   }, [job, preparing, progress, t]);
 
-  const results = useMemo<ExportResult[]>(
-    () =>
-      ledger.results.map(record => {
-        const { result } = record;
-        const text =
-          result.state === 'done'
-            ? result.name || t('studioPending')
-            : result.state === 'canceled'
-              ? t('studioCanceled')
-              : (result.message ??
-                t(
-                  RUN_ERROR_KEYS[result.code ?? ''] ??
-                    (result.code === 'destination' ? 'studioCannotSave' : 'studioFailed')
-                ));
-        return {
-          id: record.id,
-          variation: record.index,
-          target: record.target,
-          state: result.state,
-          text,
-          at: record.finishedAt ?? record.started,
-          materialId: result.state === 'done' ? (result.materialId ?? null) : null,
-          href: linkFor(record),
-          // The list is on every computer of its author, the file only where it was made.
-          show:
-            result.state === 'done' && record.target === 'local' && record.device === studioDevice()
-              ? () =>
-                  void showMovie(record.id).catch(() =>
-                    push({ tone: 'error', text: t('errorFileUnavailable') })
-                  )
-              : null
-        };
-      }),
-    [ledger.results, linkFor, push, t]
-  );
+  const results = useMemo<ExportResult[]>(() => {
+    const stitched = new Set(
+      ledger.results.flatMap(({ source, result }) =>
+        source && result.state === 'done' ? [source.id] : []
+      )
+    );
+    return ledger.results.map(record => {
+      const { result, source } = record;
+      // What did not come out is stitched again from the same video, and so is a finished one
+      // that never was; a stitched video is not stitched a second time.
+      const again: MovieJob['source'] | null = source
+        ? result.state === 'done'
+          ? null
+          : source
+        : result.state === 'done' && result.materialId && !stitched.has(result.materialId)
+          ? { id: result.materialId, name: result.name, ask: { duration: null } }
+          : null;
+      const text =
+        result.state === 'done'
+          ? result.name || t('studioPending')
+          : result.state === 'canceled'
+            ? t('studioCanceled')
+            : (result.message ??
+              (source ? stitchFailure(new Error(result.code ?? '')) : null) ??
+              t(
+                RUN_ERROR_KEYS[result.code ?? ''] ??
+                  (result.code === 'destination' ? 'studioCannotSave' : 'studioFailed')
+              ));
+      return {
+        id: record.id,
+        variation: record.index,
+        target: record.target,
+        state: result.state,
+        text,
+        at: record.finishedAt ?? record.started,
+        materialId: result.state === 'done' ? (result.materialId ?? null) : null,
+        href: linkFor(record),
+        // The list is on every computer of its author, the file only where it was made.
+        show:
+          result.state === 'done' && record.target === 'local' && record.device === studioDevice()
+            ? () =>
+                void showMovie(record.id).catch(() =>
+                  push({ tone: 'error', text: t('errorFileUnavailable') })
+                )
+            : null,
+        stitch: again ? () => stitch(again, source ? again.ask : undefined) : null
+      };
+    });
+  }, [ledger.results, linkFor, push, stitch, stitchFailure, t]);
 
   const [folder, setFolder] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -640,6 +819,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     running,
     waiting,
     drop,
+    stitch,
     results
   };
 }

@@ -70,3 +70,12 @@ export function neverBack(before: number | null, next: number | null): number | 
   if (next === null) return before;
   return before === null ? next : Math.max(before, next);
 }
+
+/** How much of an export with a stitch after it is the render. */
+const RENDER_PART = 0.75;
+
+/** One number for a render and the stitch that follows it, out of what each says of itself. */
+export function chainedPercent(percent: number | null, part: 'render' | 'stitch'): number | null {
+  if (part === 'stitch') return Math.round(100 * RENDER_PART + (percent ?? 0) * (1 - RENDER_PART));
+  return percent === null ? null : Math.round(percent * RENDER_PART);
+}

@@ -4,6 +4,7 @@
  */
 
 import type { Picked } from '../montage/types';
+import type { StitchAsk, StitchSource } from '../stitch/stitch';
 
 export interface ExportRun {
   variation: number;
@@ -32,6 +33,8 @@ export interface ExportResult {
   href: string | null;
   /** Shows it in its folder on this computer; null when it was not saved here. */
   show: (() => void) | null;
+  /** Stitches it, or stitches again what did not come out; null when there is nothing to. */
+  stitch: (() => void) | null;
 }
 
 export interface ExportModel {
@@ -51,6 +54,8 @@ export interface ExportModel {
   waiting: readonly number[];
   /** Takes a waiting variation out. */
   drop(variation: number): void;
+  /** Stitches a finished video of the space; a second press while it waits changes nothing. */
+  stitch(source: StitchSource, ask?: StitchAsk): void;
   /** Newest first. */
   results: readonly ExportResult[];
 }
@@ -68,6 +73,14 @@ export interface MovieJob {
    * person's other computers too. Absent in a job from before that.
    */
   device?: string;
+  /** The render's: the finished video is stitched next, like this. */
+  stitch?: StitchAsk;
+  /** The stitch's: the finished video it is made from, and how. Absent in a render. */
+  source?: StitchSource & {
+    ask: StitchAsk;
+    /** It goes on from a render: the two are one export with one number. */
+    chained?: boolean;
+  };
 }
 
 export type MovieOutcome =
