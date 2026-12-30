@@ -4,7 +4,8 @@ import {
   RESTITCH_CONTRACT_VERSION,
   RESTITCH_TAIL_VIDEO_CAPABILITY,
   restitchEndKind,
-  type TeamAgentProcessRequest
+  type TeamAgentProcessRequest,
+  type TeamRestitchDefaults
 } from '@video-compressor/shared';
 import { onAgentLinked } from '../../api/agent-link';
 import { analytics } from '../../analytics/service';
@@ -18,7 +19,12 @@ import { rememberSpaceRun } from '../../api/space-operations';
 import { spaceStorageApi, type SpaceCatalogVariantRun } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
 import { ensureRestitchImages } from '../restitch/images';
-import { prepareRestitchScreens, restitchScreensFor } from '../restitch/screens';
+import {
+  prepareRestitchScreens,
+  restitchScreensFor,
+  type RestitchScreensDeps,
+  type RestitchScreensOutcome
+} from '../restitch/screens';
 
 /**
  * 057 T100 (research.md R15): the re-stitched variations of a catalog being created in an R2
@@ -51,7 +57,10 @@ export interface SpaceCatalogVariantsDeps {
   run: typeof spaceStorageApi.runCatalogVariant;
   /** What Soty on this computer can do now, and whether it takes several runs at once. */
   agent: () => Promise<SpaceVariantAgent>;
-  prepareScreens: typeof prepareRestitchScreens;
+  prepareScreens: (
+    teamId: string,
+    defaults: TeamRestitchDefaults
+  ) => Promise<RestitchScreensOutcome | { kind: 'emptied' }>;
   ensureImages: typeof ensureRestitchImages;
   process: (request: TeamAgentProcessRequest) => ReturnType<typeof startTeamAgentProcess>;
   cancel: (teamId: string, operationId: string) => Promise<unknown>;
@@ -66,7 +75,7 @@ const defaultDeps: SpaceCatalogVariantsDeps = {
   run: input => spaceStorageApi.runCatalogVariant(input),
   agent: () => spaceVariantAgent(),
   prepareScreens: (teamId, defaults) =>
-    prepareRestitchScreens(teamId, defaults, restitchScreensFor(restitchEndKind(defaults))),
+    prepareVariantScreens(teamId, defaults, restitchScreensFor(restitchEndKind(defaults))),
   ensureImages: (teamId, defaults) => ensureRestitchImages(teamId, defaults),
   process: request => startTeamAgentProcess(request),
   cancel: (teamId, operationId) => teamApi.cancelOperation(teamId, operationId),
@@ -255,6 +264,53 @@ export function resetVariantRunsForTests() {
   stoppedRuns.clear();
 }
 
+/**
+ * The page's draw of one variation's pictures. A set that emptied while the work ran is told apart
+ * from the other empty answers: only the first draw (nothing excluded) means so. A redraw that
+ * finds nothing left means this computer refused the pictures, which stays a stop, as on the server.
+ */
+export async function prepareVariantScreens(
+  teamId: string,
+  defaults: TeamRestitchDefaults,
+  screensDeps: RestitchScreensDeps
+): Promise<RestitchScreensOutcome | { kind: 'emptied' }> {
+  let emptied = false;
+  try {
+    return await prepareRestitchScreens(teamId, defaults, {
+      ...screensDeps,
+      draw: async (team, options) => {
+        try {
+          return await screensDeps.draw(team, options);
+        } catch (error) {
+          if (!options?.exclude?.length && codeOf(error) === 'RESTITCH_POOL_EMPTY') emptied = true;
+          throw error;
+        }
+      }
+    });
+  } catch (error) {
+    if (emptied) return { kind: 'emptied' };
+    throw error;
+  }
+}
+
+/** Soty's standard ending, field for field what `private.launch_restitch_draw` puts in place. */
+function standardEnding(settings: TeamRestitchDefaults): TeamRestitchDefaults {
+  return {
+    ...settings,
+    startEnabled: false,
+    endEnabled: true,
+    automaticEndFrame: true,
+    sourceMode: 'drive',
+    startImageIds: [],
+    endImageIds: [],
+    builtin: {
+      version: 1,
+      start: settings.startEnabled !== false || settings.builtin?.start === true,
+      end: settings.endEnabled !== false || settings.builtin?.end === true
+    }
+  };
+}
+
 async function makeOne(
   teamId: string,
   answer: Extract<SpaceCatalogVariantRun, { state: 'run' }>,
@@ -268,15 +324,18 @@ async function makeOne(
       : await deps.prepareScreens(teamId, answer.defaults);
   if (drawn.kind === 'too-old') throw new Error('AGENT_UPDATE_REQUIRED');
   if (drawn.kind === 'legacy') await deps.ensureImages(teamId, answer.defaults);
+  const settings = drawn.kind === 'emptied' ? standardEnding(answer.defaults) : answer.defaults;
+  const screens =
+    drawn.kind === 'emptied' ? [] : drawn.kind === 'ready' ? drawn.screens : undefined;
   deps.remember(answer.operationId);
   const finished = await deps.process({
     operationId: answer.operationId,
     toolId: 'restitch',
     options: {
-      defaults: answer.defaults,
+      defaults: settings,
       prepared: null,
       ...(answer.tailVideos?.length ? { tailVideos: answer.tailVideos } : {}),
-      ...(drawn.kind === 'ready' ? { screens: drawn.screens, teamId } : {})
+      ...(screens ? { screens, teamId } : {})
     },
     sourceGrant: answer.sourceGrant,
     finalizeGrant: answer.finalizeGrant

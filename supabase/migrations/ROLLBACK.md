@@ -1,5 +1,23 @@
 # Rollback notes
 
+## 20270424120000 — the levels of a re-stitch: the team's files, the space's, one's own
+
+The web and the edge function `space-storage` of before go out first: the new ones ask for functions
+that this takes away.
+
+To take it out: `supabase/rollback/20270424120000_team_restitch_pools.sql` with
+`psql -v ON_ERROR_STOP=1`, **before** 20270423110000, 20270423100000, 20270422120000 and 20270422110000:
+it was laid on functions of theirs. The team's lists, what each person chose («only mine», «with the
+shared», «only the shared») and what they switched off are deleted with their tables; the files themselves,
+the lists of the spaces and of the people stay. Everybody draws again by their settings alone: their own
+settings, their own files; the owner's settings, the space's files. Launches and catalogs made ready with a
+picture of the team keep it. One that has drawn such a picture and has not fetched it is refused the file,
+so let the queue of re-stitches run dry first. A catalog whose files are others after it is made over at its
+next round.
+
+The file stops, changing nothing, if a line of its own is gone from one of the functions. The migration can
+be applied again after it, and starts with no team list and no choice.
+
 ## 20270421130000 — the watchdog asks the author's program
 
 One function of the recovery watchdog changed and one added, no data. To take it back, run

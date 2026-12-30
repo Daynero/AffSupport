@@ -15,6 +15,8 @@ vi.mock('../apps/web/src/lib/supabase', () => ({
 }));
 
 const { teamApi, TeamApiError } = await import('../apps/web/src/api/team');
+const { readRestitchPools } = await import('../apps/web/src/api/team-restitch-pools');
+const { spaceBackendOf } = await import('../apps/web/src/api/space-storage');
 
 const TEAM = '30000000-0000-4000-8000-0000000000aa';
 const listing = {
@@ -104,11 +106,15 @@ describe('the pools over the wire', () => {
       error: null
     });
     const drawn = await teamApi.drawRestitchScreens(TEAM, { exclude: ['m9'] });
-    expect(rpc).toHaveBeenCalledWith('draw_restitch_screens', { p_team: TEAM, p_exclude: ['m9'] });
+    expect(rpc).toHaveBeenCalledWith('draw_restitch_pool_screens', {
+      p_team: TEAM,
+      p_exclude: ['m9'],
+      p_end: null
+    });
     expect(drawn.screens[0]?.materialId).toBe('m1');
     // For a job frozen with an end of its own.
     await teamApi.drawRestitchScreens(TEAM, { end: 'video' });
-    expect(rpc).toHaveBeenLastCalledWith('draw_restitch_screens_for_end', {
+    expect(rpc).toHaveBeenLastCalledWith('draw_restitch_pool_screens', {
       p_team: TEAM,
       p_exclude: [],
       p_end: 'video'
@@ -117,5 +123,91 @@ describe('the pools over the wire', () => {
     await expect(teamApi.drawRestitchScreens(TEAM)).rejects.toMatchObject({
       code: 'INVALID_RESPONSE'
     });
+  });
+
+  it('asks an older server the older way', async () => {
+    rpc.mockImplementation(async (name: string) =>
+      name === 'draw_restitch_pool_screens'
+        ? { data: null, error: { message: 'no such function', code: 'PGRST202' } }
+        : { data: { sourceMode: 'drive', pool: {}, screens: [] }, error: null }
+    );
+    await teamApi.drawRestitchScreens(TEAM, { exclude: ['m9'] });
+    expect(rpc).toHaveBeenLastCalledWith('draw_restitch_screens', {
+      p_team: TEAM,
+      p_exclude: ['m9']
+    });
+    await teamApi.drawRestitchScreens(TEAM, { end: 'video' });
+    expect(rpc).toHaveBeenLastCalledWith('draw_restitch_screens_for_end', {
+      p_team: TEAM,
+      p_exclude: [],
+      p_end: 'video'
+    });
+    rpc.mockReset();
+  });
+
+  it('knows the space of a picture of the team for one on Soty storage', async () => {
+    const home = '30000000-0000-4000-8000-0000000000bb';
+    rpc.mockResolvedValue({
+      data: {
+        sourceMode: 'drive',
+        pool: { start: 'ready', end: 'ready' },
+        screens: [
+          {
+            slot: 'end',
+            materialId: 'm1',
+            checksum: 'abc',
+            mimeType: 'image/png',
+            fileName: 'a.png',
+            sizeBytes: 10,
+            teamId: home
+          }
+        ]
+      },
+      error: null
+    });
+    const drawn = await teamApi.drawRestitchScreens(TEAM);
+    expect(drawn.screens[0]?.teamId).toBe(home);
+    expect(spaceBackendOf(home)).toBe('r2');
+  });
+});
+
+describe('the levels of the pools (102)', () => {
+  const slot = {
+    mode: 'both',
+    canChoose: true,
+    groups: [
+      { level: 'space', images: 8, videos: 0, takenImages: 8, takenVideos: 0 },
+      { level: 'crew', images: 16, videos: 4, imagesOff: 2, videosOff: 0, takenImages: 14 }
+    ]
+  };
+  const answer = {
+    owner: true,
+    settings: 'space',
+    endKind: 'image',
+    home: null,
+    start: slot,
+    end: slot
+  };
+
+  it('reads them, and is null on an older server', async () => {
+    rpc.mockResolvedValue({ data: answer, error: null });
+    const pools = await readRestitchPools(TEAM);
+    expect(pools).toMatchObject({ owner: true, startOn: true, endOn: true, manages: false });
+    expect(pools?.start.groups[1]).toEqual({
+      level: 'crew',
+      images: 16,
+      videos: 4,
+      imagesOff: 2,
+      videosOff: 0,
+      takenImages: 14,
+      takenVideos: 0
+    });
+    rpc.mockResolvedValue({ data: null, error: { message: 'none', code: 'PGRST202' } });
+    await expect(readRestitchPools(TEAM)).resolves.toBeNull();
+  });
+
+  it('refuses an answer without a choice rather than guess one', async () => {
+    rpc.mockResolvedValue({ data: { ...answer, end: {} }, error: null });
+    await expect(readRestitchPools(TEAM)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   });
 });

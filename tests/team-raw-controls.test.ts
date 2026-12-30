@@ -49,6 +49,18 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   'apps/web/src/team/tasks/TaskNoteEditor.tsx': {
     count: 1,
     reason: "an inline address chip as tall as the brief's text line (089)"
+  },
+  // A picture of a shared level, pressed anywhere to be opened (102): the button is the tile,
+  // cropped picture and all, and as tall as the grid makes it. Its switch is the inventory's.
+  'apps/web/src/team/workspace/restitch/RestitchLevelGroups.tsx': {
+    count: 1,
+    reason: 'a tile that is its picture, opened by a press anywhere on it (102)'
+  },
+  // The same dnd-kit case as the name-template block above: the tile is dragged by its picture,
+  // from that element's own pointerdown (102).
+  'apps/web/src/team/workspace/restitch/SortableTiles.tsx': {
+    count: 1,
+    reason: 'a sortable picture tile dragged by dnd-kit (102)'
   }
 };
 

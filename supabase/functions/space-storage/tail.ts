@@ -113,19 +113,34 @@ const finiteNumber = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 
 /**
- * The candidates of one claim: the space's own first, then the shared pool, each with a ticket.
+ * Whose files a draw is of: the person a set of variations, or a catalog, is made for; without it,
+ * whoever's computer does the work.
+ */
+export type DrawnFor = { set: string } | { catalog: string };
+
+/** The space a drawn file lies in: the head's, for one of the team's (20270424120000). */
+export const spaceOf = (entry: Record<string, unknown>, teamId: string): string =>
+  isSpaceUuid(entry.teamId) ? entry.teamId : teamId;
+
+/**
+ * The candidates of one claim: the person's own files first, then Soty's pool, each with a ticket.
  * An exception never leaves here: what could not be drawn or granted is counted in `failures`.
  */
-export async function drawTailVideos(deps: TailDeps, teamId: string): Promise<TailDraw> {
+export async function drawTailVideos(
+  deps: TailDeps,
+  teamId: string,
+  from?: DrawnFor
+): Promise<TailDraw> {
   const videos: TailVideoCandidate[] = [];
   let failures = 0;
   let drawn: unknown;
   try {
-    drawn = await call(deps, 'service_draw_restitch_tail_videos', {
-      p_team: teamId,
-      p_actor: deps.actorId,
-      p_exclude: []
-    });
+    const draw = { p_team: teamId, p_exclude: [] };
+    drawn = !from
+      ? await call(deps, 'service_draw_restitch_tail_videos', { ...draw, p_actor: deps.actorId })
+      : 'set' in from
+        ? await call(deps, 'service_draw_space_variant_tails', { ...draw, p_set: from.set })
+        : await call(deps, 'service_draw_catalog_tails', { ...draw, p_catalog: from.catalog });
   } catch {
     return { videos, failures: 1 };
   }
@@ -144,7 +159,10 @@ export async function drawTailVideos(deps: TailDeps, teamId: string): Promise<Ta
       continue;
     }
     try {
-      const granted = await issueAgentDownloadGrant({ teamId, materialId: entry.materialId }, deps);
+      const granted = await issueAgentDownloadGrant(
+        { teamId: spaceOf(entry, teamId), materialId: entry.materialId },
+        deps
+      );
       videos.push({
         source: 'space',
         id: entry.materialId,

@@ -1227,11 +1227,13 @@ function build(): Record<string, CodeLocation> {
       files: [
         'supabase/functions/drive-ops/restitch-root.ts',
         'supabase/migrations/20261207158000_restitch_pool_admission.sql',
+        'supabase/migrations/20270424120000_team_restitch_pools.sql',
         'apps/web/src/team/restitch/useRestitchDelivery.ts',
+        'apps/web/src/team/restitch/screens.ts',
         'supabase/functions/drive-ops/updater-restitch.ts'
       ],
       check:
-        'The accepted settings or requested preparation are invalid. Confirm source mode, enabled slots and the immutable recipe; this refusal is not proof that every image is broken.'
+        'The accepted settings or requested preparation are invalid. Confirm source mode, enabled slots and the immutable recipe; this refusal is not proof that every image is broken. In an R2 space the pictures come from three levels (102): private.restitch_pool says what a person draws from, and a file of the team is read in the head space through private.reads_pool.'
     };
   map['restitch:selection:accounting'] = {
     files: [

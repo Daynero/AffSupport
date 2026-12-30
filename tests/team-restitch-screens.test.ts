@@ -94,6 +94,21 @@ describe('preparing the screens', () => {
     expect(result.screens[0]).not.toHaveProperty('driveVersion');
   });
 
+  it('asks for a picture of the team in the space it lies in', async () => {
+    const d = deps({
+      draw: vi.fn().mockResolvedValue({
+        sourceMode: 'drive',
+        pool: { start: 'ready', end: 'ready' },
+        screens: [{ ...drawn('m1'), teamId: 'home' }, drawn('m2', 'end')]
+      })
+    });
+    const outcome = await prepareRestitchScreens(TEAM, defaults('drive'), d);
+    expect(d.grant).toHaveBeenCalledWith('home', 'm1', 'agent');
+    expect(d.grant).toHaveBeenCalledWith(TEAM, 'm2', 'agent');
+    // The agent is told of a picture, not of whose it is.
+    expect((outcome as { screens: object[] }).screens[0]).not.toHaveProperty('teamId');
+  });
+
   it('draws once more without a picture whose grant was refused, then names the refusal', async () => {
     const draw = vi
       .fn()

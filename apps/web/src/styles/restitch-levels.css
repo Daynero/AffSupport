@@ -1,0 +1,290 @@
+/*
+ * The team's, the space's and one's own re-stitch files (102). A level is a line and its tiles;
+ * what is not taken steps back, and what is switched off goes grey where it stands.
+ */
+
+.restitch-takes,
+.restitch-overruled {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-neutral-text);
+  font-size: var(--text-label);
+}
+.restitch-takes > span:first-child {
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+}
+.restitch-overruled {
+  justify-content: space-between;
+}
+
+.restitch-levels {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.restitch-level {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  container-type: inline-size;
+}
+.restitch-level + .restitch-level {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-neutral-border);
+}
+.restitch-level-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: calc(var(--space-4) * 2);
+}
+.restitch-level-count {
+  flex: 1 1 auto;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.restitch-level-fold svg {
+  transition: transform var(--motion-base) var(--ease-out-curve);
+}
+.restitch-level-fold[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.restitch-level[data-idle] .restitch-level-files,
+.restitch-level[data-idle] .restitch-level-head > .ui-badge {
+  opacity: 0.6;
+}
+
+.restitch-level-files {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@container (max-width: 420px) {
+  .restitch-level-files {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.restitch-level-more {
+  margin-top: var(--space-2);
+}
+.restitch-file {
+  position: relative;
+  min-width: 0;
+}
+.restitch-file-open {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface-muted);
+  color: var(--color-neutral-text-muted);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-out-curve);
+}
+.restitch-file-open:hover {
+  border-color: var(--color-neutral-border-strong);
+}
+.restitch-file-open:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+.restitch-file-open img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition:
+    filter var(--motion-base) var(--ease-out-curve),
+    opacity var(--motion-base) var(--ease-out-curve);
+}
+.restitch-file[data-off] .restitch-file-open img,
+.restitch-viewer-stage[data-off] img {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+.restitch-file-length {
+  position: absolute;
+  bottom: var(--space-1);
+  left: var(--space-1);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--color-overlay-backdrop);
+  color: var(--color-white);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The press is wider than what is drawn of the switch. */
+/* The inventory's switch, drawn small in the corner; the press reaches a finger's width around it.
+   The size is the caption's: that is the part a press is taken from, not the field around it. */
+.restitch-file-switch {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.restitch-file-switch .ui-switch-label {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  width: calc(var(--space-5) * 2);
+  height: calc(var(--space-4) * 2);
+  padding: var(--space-1);
+}
+.restitch-file .ui-switch-track {
+  box-sizing: border-box;
+  width: calc(var(--space-5) * 1.4);
+  height: var(--space-4);
+  padding: var(--space-px);
+  border: 1px solid var(--color-neutral-border-strong);
+  background: var(--color-neutral-surface);
+  box-shadow: var(--shadow-sm);
+}
+.restitch-file .ui-switch-thumb {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+  margin-inline-start: 0;
+}
+.restitch-file .ui-switch[data-selected='true'] .ui-switch-track {
+  border-color: var(--color-secondary-solid);
+  background: var(--color-secondary-solid);
+}
+.restitch-file .ui-switch[data-selected='true'] .ui-switch-thumb {
+  margin-inline-start: 0;
+  transform: translateX(var(--space-3));
+}
+
+.restitch-viewer .ui-modal-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.restitch-viewer-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--space-6) * 10);
+}
+.restitch-viewer-stage > img {
+  max-width: 100%;
+  max-height: 60vh;
+  border-radius: var(--radius-md);
+  object-fit: contain;
+  transition:
+    filter var(--motion-base) var(--ease-out-curve),
+    opacity var(--motion-base) var(--ease-out-curve);
+}
+.restitch-viewer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+}
+
+/* The team's own files, in the settings of its head. */
+.crew-restitch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+.crew-restitch-part {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-neutral-surface-subtle);
+}
+.crew-restitch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.crew-restitch-head h3 {
+  margin: 0;
+  color: var(--color-neutral-text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-label);
+}
+.team-space-settings .team-restitch-tile.is-movable .team-restitch-tile-picture {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  cursor: grab;
+  touch-action: manipulation;
+  transition:
+    border-color var(--motion-fast) var(--ease-out-curve),
+    box-shadow var(--motion-fast) var(--ease-out-curve);
+}
+.team-space-settings .team-restitch-tile.is-movable .team-restitch-tile-picture:hover {
+  border-color: var(--color-neutral-border-strong);
+}
+.team-space-settings .team-restitch-tile.is-movable .team-restitch-tile-picture:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+.team-space-settings .team-restitch-tile[data-dragging] .team-restitch-tile-picture {
+  box-shadow: var(--shadow-lg);
+  cursor: grabbing;
+}
+.crew-restitch-count,
+.crew-restitch-taking {
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .restitch-level-mode {
+    flex: 1 0 100%;
+  }
+  /* The arrow keeps its place at the end of the first line; what does not fit goes under it. */
+  .restitch-level-fold {
+    order: 1;
+  }
+  .restitch-level-manage {
+    order: 2;
+    margin-inline-start: auto;
+  }
+  .restitch-level-files {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  /* As wide as a finger, and short of the middle of the tile: that is where the file is opened. */
+  .restitch-file-switch .ui-switch-label {
+    width: calc(var(--space-6) + var(--space-5));
+    height: calc(var(--space-6) + var(--space-2));
+  }
+  .crew-restitch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .crew-restitch-part {
+    padding: var(--space-3);
+  }
+  .ui-modal.restitch-viewer {
+    --ui-modal-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+}

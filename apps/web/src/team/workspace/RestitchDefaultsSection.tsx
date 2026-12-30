@@ -72,6 +72,9 @@ import {
 import { useRestitchClips } from './restitch/useRestitchClips';
 import { useRestitchTimelineLabels } from './restitch/useRestitchTimelineLabels';
 import { useRefusedPools, type RefusedPoolsClient } from './restitch/useRefusedPools';
+import { useRestitchLevels } from './restitch/useRestitchLevels';
+import { followSpaceRestitch, saveMyRestitchSources } from '../../api/team-restitch-pools';
+import { restitchPoolsStore, takenOf } from '../restitch/restitchPools';
 
 export interface RestitchDefaultsClient extends RefusedPoolsClient {
   getRestitchDefaults: (teamId: string) => Promise<TeamRestitchDefaults | null>;
@@ -119,10 +122,13 @@ const zero = () => 0;
 export function RestitchDefaultsSection({
   teamId,
   client,
-  readRow
+  readRow,
+  onManageCrew
 }: {
   teamId: string;
   client: RestitchDefaultsClient;
+  /** Opens the place where the team's files are kept (102), for the head of the team. */
+  onManageCrew?: () => void;
   /**
    * The space's own row, as saved (071, `restitch/restitch-row.ts`). The space settings pass it;
    * without it the screen reads the effective settings and rebuilds the switches from their
@@ -152,8 +158,15 @@ export function RestitchDefaultsSection({
   );
   const [saving, setSaving] = useState(false);
   const saveState = useSaveState();
-  const [loaded, setLoaded] = useState(Boolean(cached));
-  const [loadFailed, setLoadFailed] = useState(false);
+  // The levels of files (102); null in a space without them, which keeps the panel as it was.
+  const { levels, failed: levelsFailed } = useRestitchLevels(teamId, error =>
+    push({ tone: 'error', text: teamErrorMessageFor(error, t, activeTeam?.storageBackend) })
+  );
+  const leveled = Boolean(levels);
+  const [settingsRead, setLoaded] = useState(Boolean(cached));
+  const loaded = settingsRead && levels !== undefined;
+  const [settingsFailed, setLoadFailed] = useState(false);
+  const loadFailed = settingsFailed || levelsFailed;
   const [attempt, setAttempt] = useState(0);
   const [useOwner, setUseOwner] = useState(cached?.inherits ?? true);
   /** The form as last read, so a refresh underneath never overwrites what the person changed. */
@@ -176,7 +189,7 @@ export function RestitchDefaultsSection({
       : `${preparation.state.phase}:${preparation.state.done}`,
     spaceRevision
   );
-  const scope: 'owner' | 'self' = isOwner || useOwner ? 'owner' : 'self';
+  const scope: 'owner' | 'self' = isOwner || (useOwner && !leveled) ? 'owner' : 'self';
   // What the end's pool holds in videos. Read quietly: a backend without the call just draws no count.
   const [videos, setVideos] = useState<RestitchPoolVideos | null>(null);
   useEffect(() => {
@@ -190,9 +203,21 @@ export function RestitchDefaultsSection({
       live = false;
     };
   }, [loaded, listing, client, teamId, scope]);
-  const poolsEditable = editable && (isOwner || !useOwner) && !saving;
+  const poolsEditable = editable && (isOwner || !useOwner || leveled) && !saving;
   // A pool whose every picture Soty on this computer refused gives no video (20261231943000).
-  const refusedPools = useRefusedPools(teamId, scope, listing, connected, client);
+  const refusedPools = useRefusedPools(
+    teamId,
+    scope,
+    listing,
+    connected,
+    client,
+    levels
+      ? {
+          start: takenOf(levels.pools, levels.pools.start, false).total,
+          end: takenOf(levels.pools, levels.pools.end, false).total
+        }
+      : undefined
+  );
 
   /** What this person edits: the space's row when the space's answer is theirs, else their own. */
   const settingsFor = useCallback(
@@ -264,20 +289,26 @@ export function RestitchDefaultsSection({
       .then(pools => {
         setListing(pools);
         reading.succeed();
+        if (leveled) void restitchPoolsStore.refresh(teamId);
       })
       .catch(() => reading.fail())
       .finally(() => {
         refreshing.current = false;
       });
-  }, [revision, freshness, loaded, client, teamId, scope, read]);
+  }, [revision, freshness, loaded, client, teamId, scope, read, leveled]);
 
   const changePool = async (slot: RestitchSlot, items: RestitchSourceInput[]) => {
-    const write = isOwner ? client.setRestitchSources : client.setMemberRestitchSources;
+    const write = leveled
+      ? saveMyRestitchSources
+      : isOwner
+        ? client.setRestitchSources
+        : client.setMemberRestitchSources;
     if (!write) return;
     setSaving(true);
     saveState.setState('saving');
     try {
       setListing(await write(teamId, slot, items));
+      if (leveled) void restitchPoolsStore.refresh(teamId);
       // The first pool a space gets also makes its settings row; the panel learns that here.
       if (!defaults) setDefaults(await client.getRestitchDefaults(teamId));
       analytics.track('setting_changed', {
@@ -313,6 +344,7 @@ export function RestitchDefaultsSection({
         ? client.setRestitchDefaults(teamId, chosen)
         : client.setMemberRestitchDefaults!(teamId, chosen));
       setDefaults(stored);
+      if (leveled) void restitchPoolsStore.refresh(teamId);
       if (client.listRestitchSources) setListing(await client.listRestitchSources(teamId, scope));
       // Which operation a space settles on, and how many pictures it draws from — no ids, no
       // names, nothing about the space itself.
@@ -335,16 +367,20 @@ export function RestitchDefaultsSection({
   };
 
   const toggleOwner = async (checked: boolean) => {
-    if (!client.setMemberRestitchUseOwner) return;
+    const follow = leveled ? followSpaceRestitch : client.setMemberRestitchUseOwner;
+    if (!follow) return;
     setSwitching(true);
     try {
-      await client.setMemberRestitchUseOwner(teamId, checked);
+      await follow(teamId, checked);
+      if (leveled) void restitchPoolsStore.refresh(teamId);
       setUseOwner(checked);
       const effective = await settingsFor(checked);
       setDefaults(effective);
       setForm(formOf(effective));
       if (client.listRestitchSources) {
-        setListing(await client.listRestitchSources(teamId, checked ? 'owner' : 'self'));
+        setListing(
+          await client.listRestitchSources(teamId, checked && !leveled ? 'owner' : 'self')
+        );
       }
     } catch (error) {
       push({ tone: 'error', text: teamErrorMessageFor(error, t, activeTeam?.storageBackend) });
@@ -366,6 +402,7 @@ export function RestitchDefaultsSection({
     client,
     listing,
     videos,
+    levels: levels ?? null,
     form
   });
   const startClip = clipOf('start');
@@ -475,7 +512,14 @@ export function RestitchDefaultsSection({
       {!loaded && loadFailed && (
         <Alert className="team-inline-note" color="error" variant="soft" role="alert">
           {t('teamRestitchLoadFailed')}
-          <Button type="button" variant="ghost" onClick={() => setAttempt(value => value + 1)}>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setAttempt(value => value + 1);
+              if (levelsFailed) void restitchPoolsStore.refresh(teamId);
+            }}
+          >
             {t('teamRestitchLoadRetry')}
           </Button>
         </Alert>
@@ -590,6 +634,11 @@ export function RestitchDefaultsSection({
             allRefused={refusedPools.has(slot)}
             videos={slot === 'end' ? videos : null}
             loading={!loaded}
+            levels={levels}
+            onOwnSettings={inherits && !switching ? () => void toggleOwner(false) : undefined}
+            onManageCrew={
+              levels?.pools.manages && levels.pools.home === teamId ? onManageCrew : undefined
+            }
           />
         ))}
       </div>

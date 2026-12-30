@@ -106,6 +106,12 @@ export function createSpaceStore<T>(read: (teamId: string) => Promise<T | null>)
 
   return {
     refresh,
+    /** What a change answered with; a reading that began before it is made again. */
+    accept(teamId: string, value: T) {
+      const entry = entryOf(teamId);
+      put(entry, { value, error: null });
+      if (entry.reading) entry.again = true;
+    },
     /** What is known now, for work that no component does. */
     peek: (teamId: string) => entryOf(teamId).answer.value,
     /** `null` for a space that is not asked about. */

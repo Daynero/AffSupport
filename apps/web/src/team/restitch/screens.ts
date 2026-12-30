@@ -87,7 +87,8 @@ export async function prepareRestitchScreens(
       drawn.screens.map(async screen => {
         const previous = accepted.get(screen.slot);
         if (previous) return previous;
-        const grant = await deps.grant(teamId, screen.materialId, 'agent');
+        // A picture of the team's lies in the space of its head.
+        const grant = await deps.grant(screen.teamId ?? teamId, screen.materialId, 'agent');
         if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
         return {
           slot: screen.slot,

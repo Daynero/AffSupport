@@ -3,131 +3,31 @@
  * and for whoever says beforehand how a video will be stitched (the Studio's export).
  */
 
-import { useCallback, useMemo } from 'react';
-import type {
-  CatalogMaterialItem,
-  RestitchSlot,
-  RestitchSourcesListing
-} from '@video-compressor/shared';
+import type { RestitchSlot, RestitchSourcesListing } from '@video-compressor/shared';
 import type { RestitchPoolVideos } from '../../../api/team';
 import type { RestitchTimelineSlot } from '../../../components/ui/index';
-import { r2ResultPicture, useR2ResultFacts } from '../../explorer/r2ResultPictures';
-import {
-  useThumbnailSession,
-  type ThumbnailSessionClient
-} from '../../explorer/useThumbnailSession';
-import type { RestitchDefaultsClient } from '../RestitchDefaultsSection';
+import { ownLevel, takenOf } from '../../restitch/restitchPools';
 import { BUILTIN_PICTURES, builtinSlot, type RestitchForm } from './restitch-form';
-import { useRefusedPictureRetry } from './useRefusedPictureRetry';
-import { useRestitchFolderCovers } from './useRestitchFolderCovers';
-
-const NO_THUMBNAILS: ThumbnailSessionClient = {
-  mintThumbnailSession: () => Promise.reject(new Error('NO_THUMBNAILS')),
-  thumbnailUrl: () => ''
-};
+import type { RestitchLevels } from './useRestitchLevels';
+import { useRestitchTiles, type RestitchTilesClient } from './useRestitchTiles';
 
 export function useRestitchClips({
   teamId,
   client,
   listing,
   videos,
+  levels,
   form
 }: {
   teamId: string;
-  client: Pick<RestitchDefaultsClient, 'mintThumbnailSession' | 'thumbnailUrl' | 'listMaterials'>;
+  client: RestitchTilesClient;
   listing: RestitchSourcesListing | null;
   videos: RestitchPoolVideos | null;
+  /** The team's files, the space's and one's own (102); null where files have no levels. */
+  levels: RestitchLevels | null;
   form: Pick<RestitchForm, 'startEnabled' | 'endEnabled' | 'endKind'>;
 }) {
-  /*
-   * Thumbnails come from the explorer's one session per space, so the pictures a slot draws
-   * from are seen, not only counted. Without a session the tiles keep their glyphs.
-   */
-  const thumbnails = useMemo<ThumbnailSessionClient | null>(
-    () =>
-      client.mintThumbnailSession && client.thumbnailUrl
-        ? { mintThumbnailSession: client.mintThumbnailSession, thumbnailUrl: client.thumbnailUrl }
-        : null,
-    [client.mintThumbnailSession, client.thumbnailUrl]
-  );
-  const session = useThumbnailSession({
-    teamId,
-    client: thumbnails ?? NO_THUMBNAILS,
-    enabled: Boolean(thumbnails && listing)
-  });
-  /*
-   * A folder's face is its first picture (owner 2026-12-07): the folder is listed the way the
-   * explorer lists it, and the picture shown is the explorer's thumbnail of it — never the file.
-   */
-  const folderCovers = useRestitchFolderCovers(
-    teamId,
-    listing,
-    thumbnails ? client.listMaterials : undefined,
-    client
-  );
-  // An R2 file's tile is asked for by its content, which a settings page opened cold does not
-  // know yet: read it once for the pools' files, as the explorer's search does (086 — a video
-  // of the end showed an empty tile until the explorer had been visited).
-  const poolFileIds = [
-    ...new Set([
-      ...(['start', 'end'] as const).flatMap(slot =>
-        (listing?.pools[slot].sources ?? []).flatMap(source =>
-          source.kind === 'file' && source.materialId ? [source.materialId] : []
-        )
-      ),
-      // A folder's face is its first picture: that picture needs its content too.
-      ...[...(folderCovers?.values() ?? [])].flatMap(pictures => pictures?.slice(0, 3) ?? [])
-    ])
-  ].join(',');
-  const poolFiles = useMemo(
-    () =>
-      poolFileIds
-        ? poolFileIds
-            .split(',')
-            .map(id => ({ id, kind: 'file', category: 'image' }) as CatalogMaterialItem)
-        : [],
-    [poolFileIds]
-  );
-  const factsRead = useR2ResultFacts(session ? teamId : null, poolFiles);
-  // A refused picture is asked for once more under the current grant (see the hook).
-  const pictureRetry = useRefusedPictureRetry(teamId);
-  const { track: trackPicture, revision: pictureRevision } = pictureRetry;
-  const thumbnailFor = useCallback(
-    (materialId: string) => {
-      void pictureRevision; // a new revision means: build the address again
-      void factsRead; // so does content that has just become known
-      const url =
-        session && thumbnails
-          ? (thumbnails.thumbnailUrl(session, materialId) ??
-            // R2: a folder read knows the content, not whether the tile is made; ask by address.
-            r2ResultPicture(session, {
-              id: materialId,
-              kind: 'file',
-              category: 'image'
-            } as CatalogMaterialItem))
-          : null;
-      trackPicture(materialId, url);
-      return url;
-    },
-    // `factsRead` changes once content is known, so the tiles are asked for again.
-    [session, thumbnails, factsRead, trackPicture, pictureRevision]
-  );
-
-  /** A folder's first picture with a face; undefined while that is still being found out. */
-  const folderCoverFor = useCallback(
-    (folderId: string): string | null | undefined => {
-      const pictures = folderCovers?.get(folderId);
-      if (pictures === undefined) return folderCovers ? undefined : null;
-      if (pictures.length === 0) return null;
-      if (!session) return undefined;
-      for (const pictureId of pictures) {
-        const url = thumbnailFor(pictureId);
-        if (url) return url;
-      }
-      return null;
-    },
-    [folderCovers, session, thumbnailFor]
-  );
+  const { ready, thumbnailFor, folderCoverFor } = useRestitchTiles(teamId, listing, client);
 
   /**
    * What a clip shows: the face of its first own source — a picture, or a folder's first
@@ -135,12 +35,13 @@ export function useRestitchClips({
    */
   const clipOf = (slot: RestitchSlot): RestitchTimelineSlot => {
     const enabled = slot === 'start' ? form.startEnabled : form.endEnabled;
+    const videoEnd = slot === 'end' && form.endKind === 'video';
+    if (levels) return levelClip(levels, slot, enabled, videoEnd);
     const pool = listing?.pools[slot] ?? null;
     const builtin = builtinSlot(enabled, pool);
     let image: string | null = builtin ? BUILTIN_PICTURES[slot] : null;
     let pending = false;
-    if (!builtin && thumbnails) {
-      const videoEnd = slot === 'end' && form.endKind === 'video';
+    if (!builtin && thumbnailFor) {
       for (const source of pool?.sources ?? []) {
         if (!source.materialId) continue;
         // A video end shows one of its videos (086); a picture slot, one of its pictures.
@@ -149,10 +50,12 @@ export function useRestitchClips({
         } else if (source.availability !== 'available') continue;
         const face =
           source.kind === 'file'
-            ? session
+            ? ready
               ? thumbnailFor(source.materialId)
               : undefined
-            : folderCoverFor(source.materialId);
+            : folderCoverFor
+              ? folderCoverFor(source.materialId)
+              : null;
         if (face === undefined) {
           pending = true;
           break;
@@ -164,16 +67,42 @@ export function useRestitchClips({
       }
     }
     // A video end counts its videos, as the pool below it does (086).
-    const count =
-      slot === 'end' && form.endKind === 'video'
-        ? (videos?.count ?? 0)
-        : (pool?.eligibleCount ?? 0);
+    const count = videoEnd ? (videos?.count ?? 0) : (pool?.eligibleCount ?? 0);
     return { enabled, image, pending, count, builtin };
   };
-
-  return {
-    clipOf,
-    thumbnailFor: thumbnails ? thumbnailFor : undefined,
-    folderCoverFor: folderCovers ? folderCoverFor : undefined
+  /** The same with levels (102): all that is taken is counted, and the first of it shows its face. */
+  const levelClip = (
+    { pools, sharedFiles, tile }: RestitchLevels,
+    slot: RestitchSlot,
+    enabled: boolean,
+    videoEnd: boolean
+  ): RestitchTimelineSlot => {
+    const taken = takenOf(pools, pools[slot], videoEnd);
+    const clip = { enabled, count: taken.total, builtin: enabled && taken.total === 0 };
+    const [first] = taken.levels;
+    if (!first)
+      return { ...clip, image: clip.builtin ? BUILTIN_PICTURES[slot] : null, pending: false };
+    if (first.level !== ownLevel(pools)) {
+      const read = sharedFiles(slot, first.level);
+      const face = read?.files.find(file => !file.off && (file.kind === 'video') === videoEnd);
+      return { ...clip, image: face ? tile(face) : null, pending: !read };
+    }
+    const faces = (listing?.pools[slot].sources ?? []).flatMap(
+      ({ materialId, kind, availability }) => {
+        // Who does not count the videos is still not shown one as a picture.
+        if (!materialId || (!videoEnd && availability !== 'available')) return [];
+        const holdsVideo = Boolean(videos?.sources[materialId]);
+        if (kind === 'folder')
+          return videoEnd ? [] : [folderCoverFor ? folderCoverFor(materialId) : null];
+        return holdsVideo === videoEnd ? [thumbnailFor?.(materialId) ?? null] : [];
+      }
+    );
+    return {
+      ...clip,
+      image: faces.find(Boolean) ?? null,
+      pending: faces.includes(undefined)
+    };
   };
+
+  return { clipOf, thumbnailFor, folderCoverFor };
 }

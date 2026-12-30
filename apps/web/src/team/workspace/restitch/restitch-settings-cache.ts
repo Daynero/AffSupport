@@ -14,6 +14,7 @@
 
 import type { RestitchSourcesListing, TeamRestitchDefaults } from '@video-compressor/shared';
 import { privateCacheEpoch, registerPrivateCache } from '../../private-cache-scope';
+import { hasRestitchLevels } from '../../restitch/restitchPools';
 import type { RestitchDefaultsClient } from '../RestitchDefaultsSection';
 
 export interface RestitchSettingsSnapshot {
@@ -74,8 +75,10 @@ async function readSettings(
   const spaceAnswer = isOwner || inherits;
   const found =
     spaceAnswer && readRow ? await readRow(teamId) : await client.getRestitchDefaults(teamId);
+  // Where files have levels (102) a member keeps their own beside the space's, whoever's settings.
+  const theirs = !isOwner && (!inherits || (await hasRestitchLevels(teamId)));
   const pools = client.listRestitchSources
-    ? await client.listRestitchSources(teamId, spaceAnswer ? 'owner' : 'self')
+    ? await client.listRestitchSources(teamId, theirs ? 'self' : 'owner')
     : null;
   return { found, inherits, pools };
 }

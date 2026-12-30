@@ -9,7 +9,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { teamApi } from '../../api/team';
 import { Alert, Button, Modal, RestitchTimeline } from '../../components/ui/index';
+import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
+import { teamErrorMessageFor } from '../../team/errors';
+import { restitchPoolsStore } from '../../team/restitch/restitchPools';
 import { useTeam } from '../../team/TeamContext';
 import { RestitchDefaultsSection } from '../../team/workspace/RestitchDefaultsSection';
 import { durationOf, formOf, restitchOff } from '../../team/workspace/restitch/restitch-form';
@@ -21,6 +24,7 @@ import {
   type RestitchSettingsSnapshot
 } from '../../team/workspace/restitch/restitch-settings-cache';
 import { useRestitchClips } from '../../team/workspace/restitch/useRestitchClips';
+import { useRestitchLevels } from '../../team/workspace/restitch/useRestitchLevels';
 import { useRestitchTimelineLabels } from '../../team/workspace/restitch/useRestitchTimelineLabels';
 import type { StitchAsk } from './terms';
 
@@ -43,12 +47,19 @@ const offIn = ({ found, inherits }: RestitchSettingsSnapshot) =>
 
 export function StitchPlan({ teamId, ask, onAsk, onReady, settings, onSettings }: StitchPlanProps) {
   const { t } = useI18n();
+  const { push } = useToasts();
   const { activeTeam } = useTeam();
   const isOwner = activeTeam?.role === 'owner';
   const [read, setRead] = useState(() =>
     cachedRestitchSettings(teamApi, restitchSettingsKey(teamId, isOwner))
   );
-  const [failed, setFailed] = useState(false);
+  // The team's files and the space's go in beside one's own (102): the strip counts them all.
+  const { levels, failed: levelsFailed } = useRestitchLevels(teamId, error =>
+    push({ tone: 'error', text: teamErrorMessageFor(error, t, activeTeam?.storageBackend) })
+  );
+  const [readFailed, setFailed] = useState(false);
+  const known = read !== null && levels !== undefined;
+  const failed = !known && (readFailed || levelsFailed);
   const load = useCallback(() => {
     setFailed(false);
     return loadRestitchSettings(teamApi, teamId, isOwner, readRestitchRow).then(setRead, () =>
@@ -57,11 +68,16 @@ export function StitchPlan({ teamId, ask, onAsk, onReady, settings, onSettings }
   }, [teamId, isOwner]);
   useEffect(() => void load(), [load]);
 
+  const retry = () => {
+    void load();
+    if (levelsFailed) void restitchPoolsStore.refresh(teamId);
+  };
+
   const off = read !== null && offIn(read);
   useEffect(() => {
     // What cannot be read here is read again by the stitch itself, which then says what is wrong.
-    onReady(off ? 'off' : read || failed ? 'ready' : 'reading');
-  }, [off, read, failed, onReady]);
+    onReady(off ? 'off' : known || failed ? 'ready' : 'reading');
+  }, [off, known, failed, onReady]);
 
   // A page's stitch ends with a picture also where the space ends its videos with a video.
   const form = { ...formOf(read?.found ?? null), endKind: 'image' as const };
@@ -72,15 +88,16 @@ export function StitchPlan({ teamId, ask, onAsk, onReady, settings, onSettings }
     client: teamApi,
     listing: read?.pools ?? null,
     videos: null,
+    levels: levels ?? null,
     form
   });
 
   return (
     <div className="studio-stitch">
-      {failed && !read ? (
+      {failed ? (
         <Alert color="error" variant="soft" role="alert">
           {t('teamRestitchLoadFailed')}
-          <Button type="button" size="sm" variant="ghost" onClick={() => void load()}>
+          <Button type="button" size="sm" variant="ghost" onClick={retry}>
             {t('teamRestitchLoadRetry')}
           </Button>
         </Alert>
@@ -91,7 +108,7 @@ export function StitchPlan({ teamId, ask, onAsk, onReady, settings, onSettings }
             end={clipOf('end')}
             duration={duration}
             onDurationChange={next => onAsk({ duration: next })}
-            loading={!read}
+            loading={!known}
             labels={labels}
           />
         )

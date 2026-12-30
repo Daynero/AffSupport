@@ -30,6 +30,7 @@ import { dayAndMonth } from '../lobby/day-and-month';
 import { CrewShares } from '../crew/CrewShares';
 import { useStorageWords } from '../storage/useSpaceStorage';
 import { useOptionalSpaceAccess } from '../tariffs/useSpaceAccess';
+import { CrewRestitch, type CrewRestitchClient } from './CrewRestitch';
 import { CrewMembership, CrewView } from './CrewView';
 import { crewStore, insertsReview, refreshGivenInserts, useGivenInserts } from './givenStore';
 import {
@@ -370,7 +371,13 @@ function SpaceCrew({ teamId, crew }: { teamId: string; crew: Crew }) {
   );
 }
 
-export function TeamInsertsTab({ teamId, client }: { teamId: string; client: FolderPickerClient }) {
+export function TeamInsertsTab({
+  teamId,
+  client
+}: {
+  teamId: string;
+  client: FolderPickerClient & CrewRestitchClient;
+}) {
   const crew = crewStore.use(teamId).value;
   return (
     <>
@@ -385,6 +392,7 @@ export function TeamInsertsTab({ teamId, client }: { teamId: string; client: Fol
               crew.spaces.some(space => space.own && space.gives !== 'on')
         }
       />
+      {crew && crew.role !== 'joined' && <CrewRestitch home={teamId} client={client} />}
       {crew && crew.role !== 'none' && <SpaceCrew teamId={teamId} crew={crew} />}
     </>
   );

@@ -29,7 +29,13 @@ vi.mock('../apps/web/src/api/crew-shares', async load => ({
   ...(await load<typeof import('../apps/web/src/api/crew-shares')>()),
   crewSharesApi: { read: server.readShares, give: server.give }
 }));
+// The files of a re-stitch have a test of their own (crew-restitch).
+vi.mock('../apps/web/src/api/team-restitch-pools', async load => ({
+  ...(await load<typeof import('../apps/web/src/api/team-restitch-pools')>()),
+  readCrewRestitchSources: async () => null
+}));
 const { TeamInsertsTab } = await import('../apps/web/src/team/inserts/TeamInsertsTab');
+const { CrewMembership } = await import('../apps/web/src/team/inserts/CrewView');
 
 const names: Record<string, string> = { a: 'Goor', b: 'Обід', c: 'Вечеря' };
 const crew = (): Crew => {
@@ -112,11 +118,35 @@ it('has the shares of a space gone with the space', async () => {
   expect(within(await dividing()).getByText('Вечеря')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Дії: Вечеря' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Прибрати з команди' }));
+  expect(
+    await screen.findByText(/Командні картинки й відео для зашивки зникнуть одразу/u)
+  ).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: 'Прибрати з команди' }));
   await waitFor(() => expect(server.remove).toHaveBeenCalledWith('tab-remove', 'c'));
   await waitFor(() => expect(screen.queryByText('Вечеря')).toBeNull());
   expect(within(await dividing()).getByText('Обід')).toBeTruthy();
   expect(server.readShares).toHaveBeenCalledTimes(2);
+});
+
+it('says on the way out of a team that its re-stitch files stop at once', async () => {
+  render(
+    <CrewMembership
+      head="Обід"
+      asked={false}
+      gives="off"
+      clips={0}
+      spaces={0}
+      busy={false}
+      onJoin={() => undefined}
+      onDecline={() => undefined}
+      onGives={() => undefined}
+      onLeave={() => undefined}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Вийти з команди' }));
+  expect(
+    await screen.findByText(/Командні картинки й відео для зашивки зникнуть одразу/u)
+  ).toBeTruthy();
 });
 
 it('says at once how much room a space has after its share is changed', async () => {

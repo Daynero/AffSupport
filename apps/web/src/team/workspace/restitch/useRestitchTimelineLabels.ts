@@ -50,7 +50,7 @@ export function useRestitchTimelineLabels(
       value.low === value.high
         ? t(restitchMinutesKey(language, value.high), { span: value.high })
         : t('teamRestitchValueRandom', { span: spanText(value) }),
-    unit: t('minutesUnit')
+    unit: t('launchesMinutesShort')
   };
   return { labels, lengthOf, startLength };
 }

@@ -202,6 +202,9 @@ select is_empty(
           'read_linked_invitation',
           -- A helper into one's own share, or by whoever runs the pool into any (20270331110000).
           'create_helper_invitation',
+          -- A content manager (20270422100000). `create_invitation` checks the caller before
+          -- anything is written, and the duty gives no more than the inviter may give.
+          'create_content_invitation',
           'list_team_invitations', 'decline_invitation', 'revoke_invitation', 'resend_invitation',
           'get_drive_connection_status', 'request_team_catalog_resync', 'list_team_materials'
           , 'list_team_members', 'update_membership', 'remove_member',

@@ -5,6 +5,7 @@ import { teamApi } from '../../api/team';
 import { SegmentedControl } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { registerPrivateCache } from '../private-cache-scope';
+import { RestitchTakesLine } from '../restitch/RestitchTakes';
 
 /**
  * What follows a catalog's video (086), as the one three-way choice that replaces the re-stitch
@@ -136,20 +137,23 @@ export function RestitchModeControl({
 }) {
   const { t } = useI18n();
   return (
-    <SegmentedControl
-      className="restitch-mode"
-      label={label ?? t('launchesRestitch')}
-      size="sm"
-      value={value}
-      disabled={disabled}
-      options={[
-        { value: 'off', label: t('launchesRestitchOff') },
-        { value: 'image', label: t('launchesRestitchImage') },
-        ...(isR2Space(teamId)
-          ? [{ value: 'video' as const, label: t('launchesRestitchVideo') }]
-          : [])
-      ]}
-      onChange={onChange}
-    />
+    <>
+      <SegmentedControl
+        className="restitch-mode"
+        label={label ?? t('launchesRestitch')}
+        size="sm"
+        value={value}
+        disabled={disabled}
+        options={[
+          { value: 'off', label: t('launchesRestitchOff') },
+          { value: 'image', label: t('launchesRestitchImage') },
+          ...(isR2Space(teamId)
+            ? [{ value: 'video' as const, label: t('launchesRestitchVideo') }]
+            : [])
+        ]}
+        onChange={onChange}
+      />
+      <RestitchTakesLine teamId={teamId} end={value === 'off' ? null : value} />
+    </>
   );
 }

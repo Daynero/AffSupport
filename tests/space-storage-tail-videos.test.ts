@@ -107,7 +107,7 @@ function world(
     switch (name) {
       case 'service_claim_space_catalog_variant':
         return world.claimed;
-      case 'service_draw_restitch_tail_videos':
+      case 'service_draw_space_variant_tails':
         if (options.drawFails) throw new Error('database unavailable');
         return draw;
       case 'service_issue_restitch_tail_ticket':
@@ -248,9 +248,9 @@ describe('the candidates of a video end', () => {
       }
     });
     expect(options.tailDraw).toEqual({ candidates: 3, failures: 0 });
-    // The draw is after the pictures and for this claim's team and member.
-    const drew = f.calls.find(([name]) => name === 'service_draw_restitch_tail_videos')![1];
-    expect(drew).toEqual({ p_team: TEAM, p_actor: ACTOR, p_exclude: [] });
+    // The draw is after the pictures and for the person the set is made for.
+    const drew = f.calls.find(([name]) => name === 'service_draw_space_variant_tails')![1];
+    expect(drew).toEqual({ p_team: TEAM, p_set: lease().setId, p_exclude: [] });
     const issued = f.calls.find(([name]) => name === 'service_issue_restitch_tail_ticket')![1];
     expect(issued).toMatchObject({
       p_actor: ACTOR,
@@ -270,7 +270,7 @@ describe('the candidates of a video end', () => {
   it('hands an agent that never said tailVideo exactly what it was handed before', async () => {
     const f = world();
     const options = await claim(f, lease({ endKind: 'video' }));
-    expect(f.names()).not.toContain('service_draw_restitch_tail_videos');
+    expect(f.names()).not.toContain('service_draw_space_variant_tails');
     expect(options).not.toHaveProperty('tailVideos');
     expect(options).not.toHaveProperty('tailDraw');
   });
@@ -278,7 +278,7 @@ describe('the candidates of a video end', () => {
   it('a picture end is never drawn videos, whatever the agent says', async () => {
     const f = world();
     const options = await claim(f, lease(), { tailVideo: 1 });
-    expect(f.names()).not.toContain('service_draw_restitch_tail_videos');
+    expect(f.names()).not.toContain('service_draw_space_variant_tails');
     expect(options).not.toHaveProperty('tailVideos');
   });
 
@@ -572,7 +572,7 @@ describe('the candidates of a video end on the page own run', () => {
     const f = world();
     const picture = await run(f, lease({ endKind: 'image' }), { tailVideo: 1 });
     expect(picture.tailVideos).toBeUndefined();
-    expect(f.names()).not.toContain('service_draw_restitch_tail_videos');
+    expect(f.names()).not.toContain('service_draw_space_variant_tails');
     const failing = await run(world({ drawFails: true }), lease({ endKind: 'video' }), {
       tailVideo: 1
     });
@@ -590,7 +590,7 @@ describe('the candidates of a video end on the page own run', () => {
     expect(fellBack.tailVideos).toEqual([]);
     const f = world();
     const again = await run(f, lease({ endKind: 'video' }), { tailVideo: 1 });
-    expect(f.names()).toContain('service_draw_restitch_tail_videos');
+    expect(f.names()).toContain('service_draw_space_variant_tails');
     expect(again.tailVideos.map((video: any) => video.source)).toEqual([
       'space',
       'space',

@@ -293,6 +293,24 @@ export async function applyMigrationsAfter(
   return applied;
 }
 
+/**
+ * Work done with a later migration taken out by its own rollback, and put back after. An older migration
+ * that patches a function by its text can be replayed or taken out only without the ones laid on it, as
+ * ROLLBACK.md says; `file` is the name both files share.
+ */
+export async function without<T>(
+  harness: TeamTestDb,
+  file: string,
+  work: () => Promise<T>
+): Promise<T> {
+  await harness.db.exec(readFileSync(`supabase/rollback/${file}`, 'utf8'));
+  const done = await work();
+  await harness.db.exec(
+    `begin; ${portable(readFileSync(`${MIGRATIONS_DIR}/${file}`, 'utf8'))} commit;`
+  );
+  return done;
+}
+
 /** Create a confirmed account the team functions will accept as an actor. */
 export async function createUser(
   harness: TeamTestDb,

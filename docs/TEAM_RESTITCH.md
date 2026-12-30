@@ -171,9 +171,10 @@ Phone photographs stand upright: the EXIF orientation is read from the bytes and
 filter with FFmpeg's autorotation off and the display matrix cleared, so the result is the same
 on every FFmpeg build.
 
-Background copies for the catalog updater always draw the **space's** pool with the owner's
-settings, whoever's tab claims the job; a member's personal pool applies only to their own
-interactive downloads. A claim from a page that predates Drive pools is refused before any job
+Background copies for the catalog updater never depend on whose tab claims the job. For a catalog
+on Soty's storage made since feature 102 they draw for the catalog's **author**, while the author may
+still process files in the space, and for the owner after that (`private.catalog_restitch_person`).
+Older catalogs, and every catalog on Google Drive, keep the person they had. A claim from a page that predates Drive pools is refused before any job
 is taken (`RESTITCH_CLIENT_OUTDATED`); an app that predates them is told so by the page. A pool
 with nothing to give defers the job for an hour without spending an attempt, and the updater
 chip says why.
@@ -183,3 +184,30 @@ asking the owner to pick from the space or to move the old pictures into it. Mov
 from the bucket, uploads them into `Re-stitch images/<slot>` through the ordinary relay, and adds
 that folder to the slot's pool. The bucket's INSERT policy is gone; its objects wait for the
 approved list in `supabase/migrations/20261105100000_restitch_bucket_retirement.sql`.
+
+## Three levels of pictures and videos (102)
+
+In a space on Soty's storage the pools of 030, and the end videos of 086, stand on three levels: the
+team's, the space's and a person's own. The rules for people are in
+[`specs/102-team-restitch-pools/spec.md`](../specs/102-team-restitch-pools/spec.md); this is what the
+code relies on.
+
+- **One function decides.** `private.restitch_pool(team, person, pool)` returns the files a person
+  draws from, `pool` being `start`, `end` or `video`. The settings, the draws, the overview and the
+  catalog's basis all ask it. Pass a _person_, never a "pool user".
+- **The nearest level with a usable file wins**, separately for each pool. A level counts before the
+  switches: whoever switched off everything shared gets Soty's standard picture, not another level's.
+- **The team's files lie in the head's space.** They are read there with a ticket for one file, issued
+  while `private.reads_pool` says the person's space draws from it. A screen of the team carries its
+  `teamId`; the page must fetch it from that space.
+- **Nothing moved with the migration.** Without a row in `private.restitch_pool_choices` the old
+  reading stands. The first change a person makes in the new window writes that reading down
+  (`private.restitch_pool_freeze`). An end with no file under settings of one's own is Soty's standard one;
+  it is left unwritten, and stays so, until the person comes to that very end.
+- **A page opened before 102** cannot fetch the team's files. It gets `RESTITCH_CLIENT_OUTDATED` when
+  they are all there is to draw, and never sees them otherwise.
+- **The basis of a catalog** names the team's sources, not what their folders hold: a file dropped into
+  a folder re-stitches nothing. With no level in use the basis is byte for byte the old one.
+
+Explorer downloads in such a space take the ordinary path of the page. An app that does not know
+`tailVideos` there leaves the end video out: the copy gets the end picture when there is one.
