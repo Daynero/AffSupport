@@ -885,6 +885,11 @@
   box-shadow: var(--shadow-menu);
 }
 
+.montage-unspoken {
+  display: grid;
+  gap: var(--space-2);
+}
+
 .montage-inspector-head {
   display: flex;
   align-items: center;
@@ -1151,6 +1156,13 @@
   height: var(--space-5);
   margin-inline: var(--space-1);
   background: var(--color-neutral-border);
+}
+
+/* A count between two arrows is one line, however narrow the row. */
+.montage-tools-count {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .montage-tools-end {

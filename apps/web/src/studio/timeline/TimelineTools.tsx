@@ -119,7 +119,9 @@ export function TimelineTools(props: TimelineToolsProps) {
           >
             {icon(ChevronLeft)}
           </IconButton>
-          <span role="status">{t('insertsUnspokenCount', { count: props.unspoken })}</span>
+          <span className="montage-tools-count" role="status">
+            {t('insertsUnspokenCount', { count: props.unspoken })}
+          </span>
           <IconButton
             size="sm"
             label={t('insertsUnspokenNext')}

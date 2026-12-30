@@ -120,7 +120,7 @@ function Recipe({
       laid={1}
       onLay={null}
       wished={{ shares: [], apart: false, undone: '' }}
-      onWished={() => undefined}
+      onWished={() => {}}
       onPick={what => {
         if (what === 'folder') recipe.addFolder({ id: 'root-1', name: 'Вставки' });
       }}
