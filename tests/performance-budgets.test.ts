@@ -766,6 +766,14 @@ const FEATURE_STUDIO_189_LAUNCH_ALLOWANCE = 1_158;
 // the growth exactly, with no room added for a build's own spread.
 const FEATURE_STUDIO_189B_SHARED_ALLOWANCE = 23_517;
 const FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE = 181;
+// Studio 189c, over 189b (93d3d6eee): the audit of memberships (0 B), a project that comes back after it
+// was deleted (+473 B), the AI agent section of the account page (+3 952 B) and the guards of a content
+// manager (0 B, no web in it). MEASURED in CI (run 52838022114), gzip, on Windows: total
+// 2 328 048 -> 2 332 473 = +4 425 B; on Linux +4 424 B; shared/existing 2 197 705 -> 2 202 122 =
+// +4 417 B, the exclusive Launch graph 111 773 -> 111 781 = +8 B. Allowed by the orchestrator (t10k):
+// the growth exactly, with no room added for a build's own spread.
+const FEATURE_STUDIO_189C_SHARED_ALLOWANCE = 4_417;
+const FEATURE_STUDIO_189C_LAUNCH_ALLOWANCE = 8;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -1036,6 +1044,7 @@ describeRequiring(
         FEATURE_BETA_189_SHARED_ALLOWANCE +
         FEATURE_STUDIO_189_SHARED_ALLOWANCE +
         FEATURE_STUDIO_189B_SHARED_ALLOWANCE +
+        FEATURE_STUDIO_189C_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1049,6 +1058,7 @@ describeRequiring(
         FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE +
         FEATURE_STUDIO_189_LAUNCH_ALLOWANCE +
         FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE +
+        FEATURE_STUDIO_189C_LAUNCH_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
@@ -1121,7 +1131,8 @@ describeRequiring(
             FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
             FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE +
             FEATURE_STUDIO_189_LAUNCH_ALLOWANCE +
-            FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE
+            FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE +
+            FEATURE_STUDIO_189C_LAUNCH_ALLOWANCE
         );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -1158,7 +1169,8 @@ describeRequiring(
             FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
             FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE +
             FEATURE_STUDIO_189_LAUNCH_ALLOWANCE +
-            FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE
+            FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE +
+            FEATURE_STUDIO_189C_LAUNCH_ALLOWANCE
         );
       expect
         .soft(
@@ -1238,6 +1250,7 @@ describeRequiring(
             FEATURE_BETA_189_SHARED_ALLOWANCE +
             FEATURE_STUDIO_189_SHARED_ALLOWANCE +
             FEATURE_STUDIO_189B_SHARED_ALLOWANCE +
+            FEATURE_STUDIO_189C_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1341,6 +1354,7 @@ describeRequiring(
             FEATURE_BETA_189_SHARED_ALLOWANCE +
             FEATURE_STUDIO_189_SHARED_ALLOWANCE +
             FEATURE_STUDIO_189B_SHARED_ALLOWANCE +
+            FEATURE_STUDIO_189C_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1410,6 +1424,7 @@ describeRequiring(
         FEATURE_BETA_189_SHARED_ALLOWANCE +
         FEATURE_STUDIO_189_SHARED_ALLOWANCE +
         FEATURE_STUDIO_189B_SHARED_ALLOWANCE +
+        FEATURE_STUDIO_189C_SHARED_ALLOWANCE +
         RELEASE_187_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
