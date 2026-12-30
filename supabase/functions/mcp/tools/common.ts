@@ -129,15 +129,16 @@ export function findOne(
     row => row.id === wanted || names(row).some(name => same(name, wanted))
   );
   if (found.length === 1) return found[0]!;
-  const near = (found.length ? found : list)
+  const choices = (found.length ? found : list)
     .slice(0, 30)
-    .map(row => `${String(names(row)[0])} (${String(row.id)})`)
-    .join('; ');
+    .map(row => ({ id: String(row.id), name: String(names(row)[0]) }));
   throw new ToolError(
     found.length ? 'AMBIGUOUS_NAME' : 'NOT_FOUND',
     found.length
-      ? `Several match this ${what}. Use an id: ${near}`
-      : `There is no such ${what}.${near ? ` There are: ${near}` : ''}`
+      ? `Several match this ${what}. Ask the person which one, and use its id from choices.`
+      : `There is no such ${what}.${choices.length ? ' There are those in choices, up to 30.' : ''}`,
+    null,
+    choices
   );
 }
 

@@ -24,7 +24,10 @@ create table private.agent_access_keys (
   -- Null: until it is revoked.
   expires_at timestamptz,
   revoked_at timestamptz,
-  last_used_at timestamptz
+  last_used_at timestamptz,
+  -- Requests of the key since minute_at, those that reach no tool as well.
+  minute_at timestamptz not null default clock_timestamp(),
+  minute_requests integer not null default 0
 );
 create index agent_access_keys_person on private.agent_access_keys (user_id) where revoked_at is null;
 
@@ -208,14 +211,24 @@ language sql stable security definer set search_path = '' as $$
    where p_key ~ '^[0-9a-f]{64}$' and k.key_sha256 = decode(p_key, 'hex');
 $$;
 
--- Who the key is for, before any tool runs: its level and the spaces open to it now.
+-- Who the key is for, before any tool runs: its level and the spaces open to it now. Every request
+-- comes through here, so here they are counted: a list of tools or a wrong argument reaches no tool
+-- and would otherwise cost nothing. The limit lies above that of the tools, whose refusal says more.
 create function public.service_agent_access_open(p_key text) returns jsonb
-language plpgsql stable security definer set search_path = '' as $$
+language plpgsql volatile security definer set search_path = '' as $$
 declare
   k private.agent_access_keys := private.agent_access_by_key(p_key);
   refusal text := private.agent_access_refusal(k, 'read', null);
+  this_minute integer;
 begin
   if refusal is not null then return jsonb_build_object('ok', false, 'code', refusal); end if;
+  update private.agent_access_keys as one
+     set minute_requests = case when one.minute_at > clock_timestamp() - interval '1 minute'
+           then one.minute_requests + 1 else 1 end,
+         minute_at = case when one.minute_at > clock_timestamp() - interval '1 minute'
+           then one.minute_at else clock_timestamp() end
+   where one.id = k.id returning one.minute_requests into this_minute;
+  if this_minute > 300 then return jsonb_build_object('ok', false, 'code', 'RATE_LIMITED'); end if;
   return jsonb_build_object('ok', true, 'level', k.level, 'expiresAt', k.expires_at,
     'spaces', coalesce((
       select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'storage', t.storage_backend,

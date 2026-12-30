@@ -25,7 +25,7 @@ export const INSTRUCTIONS = `Soty is a workspace for media buyers: launches, cre
 
 Writing. Every write takes request_id: a new UUID for each new wish, the same one when you repeat a call that got no answer. A repeated request is not done twice.
 
-Names. Where an argument takes a name, give it exactly as Soty shows it, or give the id. If several things match, the answer lists them with ids; ask the person which one they mean.
+Names. Where an argument takes a name, give it exactly as Soty shows it, or give the id. If several things match, choices in the answer lists them; ask the person which one they mean.
 
 Pages. When an answer has cursor, there is more: send the same call with that cursor.
 

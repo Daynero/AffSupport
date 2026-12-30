@@ -394,6 +394,31 @@ describe('again and how often', () => {
     expect(await begin(busy.sha, 'save_task', 'write')).toMatchObject({ ok: true });
   });
 
+  it('counts every request of a key, those that reach no tool as well: 300 a minute', async () => {
+    const busy = await make(ANNA);
+    const calm = await make(ANNA);
+    const open = async (sha: string) =>
+      (
+        await t.root<{ v: Record<string, unknown> }>(
+          'select public.service_agent_access_open($1) as v',
+          [sha]
+        )
+      )[0]!.v;
+    for (let n = 0; n < 300; n++) expect(await open(busy.sha)).toMatchObject({ ok: true });
+    expect(await open(busy.sha)).toEqual({ ok: false, code: 'RATE_LIMITED' });
+    expect(await open(calm.sha)).toMatchObject({ ok: true });
+    await t.root(
+      `update private.agent_access_keys set minute_at = minute_at - interval '61 seconds'`
+    );
+    expect(await open(busy.sha)).toMatchObject({ ok: true });
+    // Asking is not using: the person sees a use only when a tool ran.
+    const [row] = await t.root<{ last_used_at: unknown }>(
+      'select last_used_at from private.agent_access_keys where id = $1',
+      [busy.id]
+    );
+    expect(row!.last_used_at).toBeNull();
+  });
+
   it('refusals are counted as well', async () => {
     const made = await make(ANNA, 'read');
     for (let n = 0; n < 120; n++) await begin(made.sha, 'list_tasks', 'read', OTHER);

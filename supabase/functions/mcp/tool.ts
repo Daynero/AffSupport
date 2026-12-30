@@ -117,12 +117,17 @@ export function listingOf(tool: Tool): McpToolListing {
 
 /** Which space is meant, among those the key opens and nothing else. */
 export function pickSpace(access: OpenAccess, wanted: unknown): AccessSpace {
-  const names = () => access.spaces.map(space => `${space.name} (${space.id})`).join('; ');
+  const choices = access.spaces.map(({ id, name }) => ({ id, name }));
   if (access.spaces.length === 0)
     throw new ToolError('ACCESS_SPACE_CLOSED', 'This key opens no space any more.');
   if (wanted === undefined) {
     if (access.spaces.length === 1) return access.spaces[0]!;
-    throw new ToolError('SPACE_REQUIRED', `Say which space: ${names()}`);
+    throw new ToolError(
+      'SPACE_REQUIRED',
+      'This key opens several spaces. Say which one: an id from choices.',
+      null,
+      choices
+    );
   }
   const text = String(wanted).trim();
   const found = access.spaces.filter(
@@ -133,7 +138,9 @@ export function pickSpace(access: OpenAccess, wanted: unknown): AccessSpace {
   if (found.length === 1) return found[0]!;
   throw new ToolError(
     found.length ? 'SPACE_AMBIGUOUS' : 'ACCESS_SPACE_CLOSED',
-    `This key opens: ${names()}`
+    'Use the id of a space from choices: this key opens no other.',
+    null,
+    choices
   );
 }
 
@@ -191,6 +198,7 @@ export function errorAnswer(error: ToolError): McpCallResult {
     {
       error: error.code,
       ...(hint ? { what_to_do: hint } : {}),
+      ...(error.choices.length ? { choices: error.choices } : {}),
       ...(error.retryAfter ? { retry_after_seconds: error.retryAfter } : {})
     },
     true
@@ -267,6 +275,12 @@ export async function runTool(
 
     if (preview) {
       const effect = await preview(wish, context);
+      // A client cuts what is too long, and nobody can agree to a list they did not see the end of.
+      if (JSON.stringify(effect).length > ANSWER_MAX)
+        throw new ToolError(
+          'ANSWER_TOO_LARGE',
+          'Too much would change at once to show it whole, so nothing was done. Do it in smaller parts, or the person does it in Soty.'
+        );
       const code = (
         await sha256Hex(canonical([access.key, tool.name, space?.id ?? null, wish, effect]))
       ).slice(0, 16);

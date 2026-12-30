@@ -23,12 +23,22 @@ export interface OpenAccess {
   spaces: AccessSpace[];
 }
 
-/** A refusal with a code and, when there is one, what the agent should do about it. */
+export interface Choice {
+  id: string;
+  name: string;
+}
+
+/**
+ * A refusal with a code and, when there is one, what the agent should do about it. The hint is read
+ * as an order, so it holds only our own words and the agent's: a name somebody gave a thing of the
+ * space goes into `choices`, where it is data.
+ */
 export class ToolError extends Error {
   constructor(
     readonly code: string,
     readonly hint: string | null = null,
-    readonly retryAfter: number | null = null
+    readonly retryAfter: number | null = null,
+    readonly choices: readonly Choice[] = []
   ) {
     super(code);
   }
