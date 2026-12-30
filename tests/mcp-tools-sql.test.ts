@@ -562,42 +562,6 @@ describe('files', () => {
 });
 
 describe('catalogs', () => {
-  /** A catalog as a Launch of this space makes it: its feed, linked to the video it is of. */
-  async function catalog(name: string): Promise<string> {
-    const op = (
-      await s.t.root<{ v: { operation_id: string } }>(
-        `select to_jsonb(op) as v from public.service_start_team_operation($1, $2, 'upload', $3, $3,
-           $4, $5, $6, now() + interval '1 hour', null) as op`,
-        [s.home, ANNA, `catalog:${name}`, s.video, s.root, name]
-      )
-    )[0]!.v.operation_id;
-    const feed = (
-      await s.t.root<{ v: { materialId: string } }>(
-        'select public.service_commit_space_catalog_feed($1, $2, $3, 1024) as v',
-        [op, ANNA, name]
-      )
-    )[0]!.v.materialId;
-    const feedId = createHash('md5').update(name).digest('hex');
-    await s.t.root('select public.service_link_space_catalog_feed($1, $2, $3, null, $4, $5)', [
-      s.home,
-      s.video,
-      feed,
-      JSON.stringify({
-        sourceLink: 'https://offer.test/?s=1',
-        productCount: 3,
-        sheetUrl: `https://files.test/feeds/${feedId}.csv`,
-        videoLink: 'https://files.test/video.mp4',
-        settingsSnapshot: {},
-        createdBy: ANNA,
-        variant: 1,
-        feedId,
-        feedBytes: 1024
-      }),
-      ANNA
-    ]);
-    return feed;
-  }
-
   it('lists, sets the schedule and updates now', async () => {
     expect(await ok('list_catalogs')).toEqual({ total: 0, catalogs: [] });
     const answer = await refused('update_catalogs', {
@@ -606,8 +570,8 @@ describe('catalogs', () => {
       request_id: 'no-catalog-1'
     });
     expect(answer).toMatchObject({ error: 'NOT_FOUND' });
-    const id = await catalog('TR_1_catalog');
-    await catalog('Other_catalog');
+    const id = await s.catalog('TR_1_catalog');
+    await s.catalog('Other_catalog');
     const one = async () =>
       list((await ok('list_catalogs', { search: 'tr_1', limit: 5 })).catalogs)[0]!;
     expect(await one()).toMatchObject({ id, name: 'TR_1_catalog', products: 3 });

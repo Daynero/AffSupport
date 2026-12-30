@@ -29,6 +29,7 @@ export interface AgentSpace {
   home: string;
   root: string;
   other: string;
+  otherRoot: string;
   offer: string;
   buyer: string;
   account: string;
@@ -41,7 +42,9 @@ export interface AgentSpace {
   key: (level?: 'read' | 'write', teams?: string[], person?: string) => Promise<string>;
   ask: (key: string, tool: string, args?: Json) => Promise<Answer>;
   post: (key: string | null, body: unknown, headers?: Record<string, string>) => Promise<Response>;
-  file: (name: string, folder?: string) => Promise<string>;
+  file: (name: string, folder?: string, team?: string) => Promise<string>;
+  /** A catalog as a Launch makes it: its feed, linked to the video it is of. */
+  catalog: (name: string, of?: { team: string; folder: string; video: string }) => Promise<string>;
 }
 
 /** A bucket that keeps what was signed for and says it arrived. */
@@ -148,23 +151,60 @@ export async function createAgentSpace(): Promise<AgentSpace> {
     return root;
   };
   const root = await onOwnStorage(home);
-  await onOwnStorage(other);
+  const otherRoot = await onOwnStorage(other);
 
-  const file: AgentSpace['file'] = async (name, folder = root) => {
+  const file: AgentSpace['file'] = async (name, folder = root, team = home) => {
     const [id, object] = [randomUUID(), randomUUID()];
     const content = createHash('sha256').update(id).digest('hex');
     await t.root(
       `insert into public.space_objects (id, team_id, content_id, byte_size, content_type, r2_key, state)
        values ($1, $2, $3, 1000, 'video/mp4', $4, 'committed')`,
-      [object, home, content, `t/${home}/o/${content}`]
+      [object, team, content, `t/${team}/o/${content}`]
     );
     await t.root(
       `insert into public.team_materials
          (id, team_id, parent_folder_id, name, kind, category, mime_type, size_bytes, space_object_id)
        values ($1, $2, $3, $4, 'file', 'video', 'video/mp4', 1000, $5)`,
-      [id, home, folder, name, object]
+      [id, team, folder, name, object]
     );
     return id;
+  };
+  const catalog: AgentSpace['catalog'] = async (
+    name,
+    { team, folder, video: source } = { team: home, folder: root, video }
+  ) => {
+    const op = (
+      await t.root<{ v: { operation_id: string } }>(
+        `select to_jsonb(op) as v from public.service_start_team_operation($1, $2, 'upload', $3, $3,
+           $4, $5, $6, now() + interval '1 hour', null) as op`,
+        [team, ANNA, `catalog:${name}`, source, folder, name]
+      )
+    )[0]!.v.operation_id;
+    const feed = (
+      await t.root<{ v: { materialId: string } }>(
+        'select public.service_commit_space_catalog_feed($1, $2, $3, 1024) as v',
+        [op, ANNA, name]
+      )
+    )[0]!.v.materialId;
+    const feedId = createHash('md5').update(name).digest('hex');
+    await t.root('select public.service_link_space_catalog_feed($1, $2, $3, null, $4, $5)', [
+      team,
+      source,
+      feed,
+      JSON.stringify({
+        sourceLink: 'https://offer.test/?s=1',
+        productCount: 3,
+        sheetUrl: `https://files.test/feeds/${feedId}.csv`,
+        videoLink: 'https://files.test/video.mp4',
+        settingsSnapshot: {},
+        createdBy: ANNA,
+        variant: 1,
+        feedId,
+        feedBytes: 1024
+      }),
+      ANNA
+    ]);
+    return feed;
   };
   const dictionary = async (kind: string, value: string) =>
     (
@@ -258,6 +298,7 @@ export async function createAgentSpace(): Promise<AgentSpace> {
     home,
     root,
     other,
+    otherRoot,
     offer,
     buyer,
     account,
@@ -269,6 +310,7 @@ export async function createAgentSpace(): Promise<AgentSpace> {
     key,
     ask,
     post,
-    file
+    file,
+    catalog
   };
 }
