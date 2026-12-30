@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { getAgentAccessSummary, getAgentAccessTrail } from '../scripts/analytics/agent-access';
+import { setQueryExecutor } from '../scripts/analytics/db';
 import { TOOLS } from '../supabase/functions/mcp/server';
 import {
   ANNA,
@@ -42,8 +44,13 @@ const count = async (table: string, where = 'true') =>
 
 beforeAll(async () => {
   s = await createAgentSpace();
+  // The diagnostics read the same database, through the guard that lets only a SELECT by.
+  setQueryExecutor((sql, params) => s.t.root(sql, params as unknown[]));
 }, 240_000);
-afterAll(() => s?.t.close());
+afterAll(() => {
+  setQueryExecutor(null);
+  return s?.t.close();
+});
 beforeEach(async () => {
   await s.t.root('delete from private.agent_access_keys');
   key = await s.key();
@@ -680,6 +687,67 @@ describe('the key at the door', () => {
     const answer = await s.ask(key, 'get_task', { task });
     expect(answer.data.title).toBe(order);
     expect(await count('public.team_materials', 'trashed_at is null')).toBe(before);
+  });
+});
+
+describe('what the owner of Soty can find out afterwards', () => {
+  const period = {
+    label: '7d',
+    start: new Date(Date.now() - 7 * 86_400_000).toISOString(),
+    end: new Date(Date.now() + 60_000).toISOString()
+  } as never;
+
+  it('says that a key was never used, then what was done with it and what was refused', async () => {
+    const access = (
+      await s.t.root<{ id: string }>('select id::text from private.agent_access_keys')
+    )[0]!.id;
+    const unused = await getAgentAccessTrail(access);
+    expect(unused).toMatchObject({ supported: true, last_proven_stage: 'made', calls: [] });
+    expect(unused.findings.join(' ')).toContain('no tool was ever called');
+
+    await ok('save_task', { title: 'Words nobody else reads' });
+    await refused('get_task', { task: randomUUID() });
+    const used = await getAgentAccessTrail(access);
+    expect(used.last_proven_stage).toBe('used');
+    expect(used.calls.map(row => [row.tool, row.client, row.state, row.code])).toEqual([
+      ['get_task', 'claude-code', 'refused', 'NOT_FOUND'],
+      ['save_task', 'claude-code', 'succeeded', null]
+    ]);
+    const one = await getAgentAccessTrail(used.calls[0]!.id);
+    expect(one.last_proven_stage).toBe('refused');
+    expect(one.findings.join(' ')).toContain('NOT_FOUND');
+
+    await s.t.root(
+      `update private.agent_access_calls
+          set state = 'running', finished_at = null, started_at = now() - interval '5 minutes'
+        where tool = 'save_task' and access_id = $1`,
+      [access]
+    );
+    await s.t.root('update private.agent_access_keys set revoked_at = now()');
+    const over = await getAgentAccessTrail('anna@agent.test');
+    expect(over.last_proven_stage).toBe('ended');
+    expect(over.findings.join(' ')).toMatch(/revoked or over.*never ended/u);
+    expect(JSON.stringify([used, one, over])).not.toMatch(/Words nobody|Claude"|key_/u);
+
+    const all = await getAgentAccessSummary(period);
+    expect(all).toMatchObject({
+      supported: true,
+      accesses: { made: 1, used: 1, revoked: 1, working_now: 0, people: 1 },
+      calls: {
+        total: 2,
+        by_code: [{ code: 'NOT_FOUND', count: 1 }],
+        by_client: [{ client: 'claude-code', count: 2 }]
+      }
+    });
+  });
+
+  it('keeps the views from everyone but the read-only role', async () => {
+    const readers = await s.t.root<{ role: string }>(
+      `select r.role from unnest(array['anon', 'authenticated', 'service_role']) as r(role),
+              unnest(array['public.analytics_agent_accesses', 'public.analytics_agent_access_calls']) as v(name)
+        where has_table_privilege(r.role, v.name, 'select')`
+    );
+    expect(readers).toEqual([]);
   });
 });
 

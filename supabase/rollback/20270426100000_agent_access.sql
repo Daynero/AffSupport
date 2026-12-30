@@ -13,6 +13,8 @@ begin
 end
 $cron$;
 
+drop view public.analytics_agent_access_calls;
+drop view public.analytics_agent_accesses;
 drop trigger team_audit_events_agent on public.team_audit_events;
 drop function private.mark_agent_audit();
 drop function public.service_agent_access_finish(text, uuid, text, text, jsonb);

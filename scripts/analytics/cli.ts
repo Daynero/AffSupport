@@ -15,6 +15,7 @@ import { getAcquisition, formatAcquisition } from './acquisition.js';
 import { getMaterialActions, formatMaterialActions } from './material-actions.js';
 import { getCreativeRankDiagnosis } from './creative-ranks.js';
 import { getAiUsage } from './ai-usage.js';
+import { getAgentAccessSummary, getAgentAccessTrail } from './agent-access.js';
 import { getAssistantCommand, getAssistantSummary } from './assistant.js';
 import { formatVady, getVady } from './vady.js';
 /**
@@ -173,6 +174,7 @@ Commands:
   actions             Which actions over files and folders were chosen, from which surface (090)
   creative-rank <material-id|launch-id|catalog-id|team-id>  Why a creative has its launch count and league (059)
   ai-usage            What calling Claude costs, and how transcript translation goes (063)
+  agent-access [email|access-id|call-id]  A person's own agent through an access key (soty-mcp): one trail, or keys, tools, refusals and clients for the period
   assistant [command-id]  Launch assistant (064): one command's trail, or commands, refusals and credits for the period
   vady [--approved] [--status s] [--id uuid]  Vady: what the failure detector found, its subjects and its last pass
   catalog <catalog-id|attempt-id>  Catalog update history and delivery proof
@@ -638,6 +640,13 @@ export async function executeCommand(
     }
     case 'ai-usage': {
       const data = await getAiUsage(period);
+      return done(data, JSON.stringify(data, null, 2));
+    }
+    case 'agent-access': {
+      const subject = args.positional?.[0];
+      const data = subject
+        ? await getAgentAccessTrail(subject, args.limit)
+        : await getAgentAccessSummary(period);
       return done(data, JSON.stringify(data, null, 2));
     }
     case 'assistant': {

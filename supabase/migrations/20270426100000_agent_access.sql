@@ -554,6 +554,26 @@ insert into private.agent_access_functions (name, signature, level, runs_as, tea
   ('service_reject_space_upload', 'service_reject_space_upload(uuid,uuid,uuid,text)', 'write', 'service', 'p_team', 'p_actor'),
   ('studio_projects', 'studio_projects(uuid,uuid,bigint)', 'read', 'member', 'p_team', 'p_owner');
 
+-- What the read-only analytics CLI may see (`npm run analytics -- agent-access`): ids, tools, codes
+-- and times. Not the key's name, its tail or its hash.
+create view public.analytics_agent_accesses with (security_invoker = false) as
+select k.id, k.user_id, k.level, k.created_at, k.expires_at, k.revoked_at, k.last_used_at,
+  (select count(*) from private.agent_access_spaces s where s.access_id = k.id)::integer as spaces
+from private.agent_access_keys k;
+create view public.analytics_agent_access_calls with (security_invoker = false) as
+select c.id, c.access_id, c.user_id, c.team_id, c.tool, c.level, c.client, c.state, c.code, c.steps,
+  c.audited, c.started_at, c.finished_at
+from private.agent_access_calls c;
+revoke all on public.analytics_agent_accesses, public.analytics_agent_access_calls
+  from public, anon, authenticated, service_role;
+do $analytics$
+begin
+  if exists (select 1 from pg_roles where rolname = 'wishly_analytics_ro') then
+    grant select on public.analytics_agent_accesses, public.analytics_agent_access_calls to wishly_analytics_ro;
+  end if;
+end
+$analytics$;
+
 do $list$
 declare missing text;
 begin
