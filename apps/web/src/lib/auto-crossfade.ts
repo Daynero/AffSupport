@@ -105,6 +105,8 @@ function scopeOf(control: Element): HTMLElement | null {
   // the header, a select of a dialog changes the dialog's field.
   const from = floating ? opener : control;
   if (from?.isConnected && (!from.closest('.page-viewport') || from.closest(DIALOG))) return null;
+  // A part that carries its own change says so for the menus opened from it too.
+  if (from?.closest(OPT_OUT)) return null;
   if (!floating && control.matches(MARK) && control.closest(ENTRY)) return null;
   // On the page, or in a menu over it: the section on screen, else the page.
   return (

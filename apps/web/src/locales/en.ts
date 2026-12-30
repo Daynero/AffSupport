@@ -6729,6 +6729,12 @@ export const en = {
   studioLaunch: 'Launch',
   studioReadyMenu: 'Actions with the video “{name}”',
   studioListFailed: 'Could not read the list of projects',
+  // What the Studio's home shows and in which order.
+  studioKinds: 'What to show',
+  studioOrderRecent: 'Recent',
+  studioOrderNew: 'Newest',
+  studioThisWeek: 'This week',
+  studioEarlier: 'Earlier',
   // Several projects at once on the Studio's home.
   studioCopyMany: 'Make a copy',
   studioSelectAll: 'Select all',

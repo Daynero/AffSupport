@@ -6702,6 +6702,12 @@ export const uk: Record<keyof typeof en, string> = {
   studioLaunch: 'Запустити',
   studioReadyMenu: 'Дії з відео «{name}»',
   studioListFailed: 'Не вдалося прочитати список монтажів',
+  // What the Studio's home shows and in which order.
+  studioKinds: 'Що показати',
+  studioOrderRecent: 'Останні',
+  studioOrderNew: 'Нові',
+  studioThisWeek: 'Цього тижня',
+  studioEarlier: 'Раніше',
   // Several projects at once on the Studio's home.
   studioCopyMany: 'Зробити копію',
   studioSelectAll: 'Вибрати всі',

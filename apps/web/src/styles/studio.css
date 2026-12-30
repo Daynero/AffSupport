@@ -36,6 +36,67 @@
   min-width: 0;
 }
 
+/* On a phone the kinds are wider than the row: they scroll under a finger. */
+.studio-kinds {
+  max-width: 100%;
+  align-self: flex-start;
+  justify-content: flex-start;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.studio-kinds button {
+  flex: none;
+}
+
+.studio-kind-count {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-home-order {
+  flex: none;
+}
+
+/* On a phone the search needs the room; the button keeps its icon and its spoken name. */
+@media (max-width: 640px) {
+  .studio-home-order-name,
+  .studio-home-order .ui-button-trailing {
+    display: none;
+  }
+
+  .studio-home-search input:placeholder-shown {
+    text-overflow: ellipsis;
+  }
+}
+
+.studio-shelf {
+  position: relative;
+}
+
+/* A part of the cards by time. The line that sticks is drawn as the heading it stands over. */
+.studio-group {
+  grid-column: 1 / -1;
+}
+
+.studio-group h3,
+.studio-group-line {
+  height: var(--control-height-sm);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--control-height-sm);
+}
+
+.studio-group-line {
+  position: sticky;
+  top: var(--topbar-h, 62px);
+  z-index: var(--layer-sticky);
+  margin-bottom: calc(-1 * var(--control-height-sm));
+  background: var(--color-surface);
+}
+
 .studio-home-none {
   margin: 0;
   color: var(--color-text-muted);
@@ -151,6 +212,26 @@
   gap: var(--space-1);
   padding: var(--space-2);
   font-size: var(--text-label);
+}
+
+/* A card far from the window: the frame, the name and the line of the date, as tall as they are. */
+.studio-project[data-far]::before {
+  aspect-ratio: 1;
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  background: var(--color-surface-muted);
+  content: '';
+}
+
+.studio-project[data-far] .studio-name {
+  margin: var(--space-2) var(--space-2) 0;
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.studio-project[data-far]::after {
+  margin: var(--space-1) var(--space-2) var(--space-2);
+  font-size: var(--text-caption);
+  content: '\00a0';
 }
 
 /* The link is the card: its box is stretched over it, under the menu. */

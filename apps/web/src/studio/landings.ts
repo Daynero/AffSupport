@@ -22,21 +22,36 @@ const address = (id: string) => `/landing-pictures/${encodeURIComponent(id)}`;
 /** The editor's calls, fetched only once they are needed: the home does not wait for them. */
 const api = () => import('../landing-editor/api');
 
-export interface LandingCard extends LandingRecentProject {
+interface KeptLanding extends LandingRecentProject {
+  /** Soty does not say when a landing was made: the earliest moment this browser knows of it. */
+  since?: number;
+}
+
+export interface LandingCard extends KeptLanding {
   /** Null until this browser has seen the landing open. */
   picture: string | null;
 }
 
-function kept(): LandingRecentProject[] {
+function kept(): KeptLanding[] {
   try {
-    const list = JSON.parse(localStorage.getItem(LIST_KEY) ?? '[]') as LandingRecentProject[];
+    const list = JSON.parse(localStorage.getItem(LIST_KEY) ?? '[]') as KeptLanding[];
     return Array.isArray(list) ? list : [];
   } catch {
     return [];
   }
 }
 
-function keep(list: readonly LandingRecentProject[]): void {
+/** Soty's list with what this browser remembers of each landing's beginning. */
+function dated(list: readonly LandingRecentProject[]): KeptLanding[] {
+  const before = new Map(kept().map(one => [one.id, one.since]));
+  return list.map(one => {
+    const moments = [before.get(one.id), one.savedAt, Date.parse(one.openedAt)];
+    const since = Math.min(...moments.filter((at): at is number => Number.isFinite(at)));
+    return Number.isFinite(since) ? { ...one, since } : one;
+  });
+}
+
+function keep(list: readonly KeptLanding[]): void {
   try {
     localStorage.setItem(LIST_KEY, JSON.stringify(list));
   } catch {
@@ -122,8 +137,10 @@ async function takePicture(id: string, page: string): Promise<void> {
 
 /** A landing was opened here: it goes to the front of the list, with a picture of its first page. */
 export function noteLandingOpened(view: LandingProjectView): void {
-  const entry = { id: view.id, name: view.name, openedAt: new Date().toISOString() };
-  keep([entry, ...kept().filter(one => one.id !== view.id)]);
+  // The rest of what was known of it stays: to open a landing is not to change it.
+  const before = kept().find(one => one.id === view.id);
+  const entry = { ...before, id: view.id, name: view.name, openedAt: new Date().toISOString() };
+  keep(dated([entry, ...kept().filter(one => one.id !== view.id)]));
   // Soty draws the cards itself: the home asks it, open landing or not.
   if (kept().some(one => one.savedAt)) return;
   const page = view.pages[0];
@@ -150,7 +167,8 @@ export function useRecentLandings(): readonly LandingCard[] {
     api()
       .then(calls => calls.recentProjects())
       .then(
-        found => {
+        answer => {
+          const found = dated(answer);
           keep(found);
           if (!live) return;
           setList(found);
