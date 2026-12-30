@@ -130,11 +130,15 @@
   min-width: 0;
 }
 .launch-editor-compact .launch-editor-budget {
-  gap: var(--space-1);
+  gap: var(--space-2);
+  /* A column that may wrap is as wide as its widest line: the budgets ran past a narrow panel. */
+  flex-wrap: nowrap;
   padding: 0;
   border: 0;
   background: transparent;
-  flex: 1 1 auto;
+  /* The same width asked for in every mode: by its content, the block stood beside the counts
+     in one mode and dropped under them in another. */
+  flex: 1 1 34rem;
 }
 .launch-editor-compact .launch-editor-budget > .ui-field-label {
   display: none;
@@ -152,14 +156,30 @@
   padding-inline: var(--space-1);
   background: transparent;
 }
-/* The automatic budgets take the rest of the row, one line, as many as fit; «+N» stands
-   only for those that do not (LaunchBudgetPreview measures an invisible copy). */
-.launch-editor-compact .launch-editor-budget-row > .ui-field:has(.launch-editor-auto-budget) {
-  min-width: 0;
-  flex: 1 1 auto;
+/* «Від» and «До» are one piece: they never part, the second under the mode (owner,
+   2026-12-30). */
+.launch-editor-budget-bounds {
+  display: flex;
+  flex: none;
+  gap: var(--space-3);
 }
-.launch-editor-compact .launch-editor-auto-budget {
-  flex-wrap: nowrap;
+/* A word under a bound wraps at its field instead of widening the pair. */
+.launch-editor-budget-bounds .ui-field-help {
+  width: 0;
+  min-width: 100%;
+}
+/* The budgets are the second line, held open in every mode. Automatic ones stand on one line,
+   as many as fit; «+N» stands only for those that do not (LaunchBudgetPreview measures an
+   invisible copy). */
+.launch-editor-budget-amounts {
+  --launch-budget-amounts-height: calc(var(--control-height-md) + var(--space-1) * 2);
+  display: flex;
+  min-width: 0;
+  min-height: var(--launch-budget-amounts-height);
+  align-items: flex-start;
+  /* The budgets carry their own inset, for the focus ring and the preview's plates: out by as
+     much, they start on the line of the mode above them. */
+  margin-inline-start: calc(0px - var(--space-1));
 }
 .launch-editor-compact .launch-editor-budget-fit {
   position: relative;
@@ -181,6 +201,9 @@
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
+  /* As wide as its budgets, not as the line: held to the line it never changed size, so a font
+     that landed late was not measured again and the last budget was cut. */
+  width: max-content;
   display: flex;
   gap: var(--space-1);
   visibility: hidden;
@@ -643,12 +666,6 @@
     padding: var(--space-1);
     white-space: normal;
   }
-  .launch-editor-compact .launch-editor-budget-row {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .launch-editor-budget-row > .ui-field:has(.launch-editor-auto-budget) {
-    grid-template-columns: minmax(0, 1fr);
-  }
   /* The actions, the receipt and the close on the first line; the tabs take the second. */
   .launch-detail-toolbar .launch-draft-save-status {
     order: -3;
@@ -681,13 +698,13 @@
   .launch-creative-share-row > .launch-creative-share-remove {
     grid-area: remove;
   }
-  /* The mode on its own line and the values under it: the shared sheet's rule named the
-     segmented control as the row's child, and it has sat inside a field since 021, so the mode
-     took one grid column and «Від» was drawn over «Вручну · Єдиний». */
-  .launch-editor-budget-row > .ui-field:has(.ui-segmented),
-  .launch-editor-budget-row > .ui-field:has(.launch-editor-budget-values) {
-    grid-column: 1 / -1;
-    justify-self: start;
+  /* The mode on its own line, «Від» and «До» side by side under it. «Вручну» has no such line,
+     so its budgets keep the height of it. */
+  .launch-editor-budget-amounts[data-mode='manual'] {
+    min-height: calc(
+      var(--launch-budget-amounts-height) + var(--space-6) + var(--control-height-md) +
+        var(--space-3) + 6px
+    );
   }
   /* The result on a phone: the date under the name, not beside it past the card's edge; the
      hint wraps; a copied row says so with its check alone, its word kept for the reader, so the
@@ -714,6 +731,13 @@
      to four lines beside it. */
   .launch-editor-sub-accordion .ui-accordion-aside {
     display: none;
+  }
+}
+
+/* The narrowest side panel: the three modes in Ukrainian ran past its edge. */
+@container launch (max-width: 340px) {
+  .launch-editor-compact .launch-editor-budget-row .ui-segmented button {
+    padding-inline: var(--space-2);
   }
 }
 

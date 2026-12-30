@@ -145,3 +145,56 @@ it('says when the automatic range is too narrow for one budget per campaign (nex
   fireEvent.blur(minimum);
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('keeps «From» and «To» beside the mode, and the budgets on the line under them (owner 2026-12-30)', () => {
+  function Editor() {
+    const [config, setConfig] = useState<LaunchDraft>({
+      ...newLaunchDraft(),
+      campaignCount: 3,
+      minBudget: 15,
+      maxBudget: 25
+    });
+    return (
+      <LaunchEditor
+        teamId="team"
+        config={config}
+        sources={null}
+        accounts={[]}
+        offers={[]}
+        buyers={[]}
+        disabled={false}
+        onRefreshSources={() => {}}
+        onChange={patch => setConfig(previous => ({ ...previous, ...patch }))}
+      />
+    );
+  }
+  const { container } = render(<Editor />);
+  const row = () => container.querySelector<HTMLElement>('.launch-editor-budget-row')!;
+  const amounts = () => container.querySelector<HTMLElement>('.launch-editor-budget-amounts')!;
+  const fieldsOf = (box: HTMLElement) =>
+    Array.from(box.querySelectorAll('[role="radiogroup"], input[type="number"]'), node =>
+      node.getAttribute('aria-label')
+    );
+
+  expect(row().nextElementSibling).toBe(amounts());
+  expect(fieldsOf(row())).toEqual(['Budget', 'Minimum', 'Maximum']);
+  // One piece, so «To» cannot wrap away from «From».
+  const bounds = container.querySelector('.launch-editor-budget-bounds')!;
+  expect(bounds.contains(screen.getByRole('spinbutton', { name: 'Minimum' }))).toBe(true);
+  expect(bounds.contains(screen.getByRole('spinbutton', { name: 'Maximum' }))).toBe(true);
+  expect(amounts().contains(screen.getByRole('status', { name: 'Campaign budgets' }))).toBe(true);
+  expect(fieldsOf(amounts())).toEqual([]);
+
+  fireEvent.click(screen.getByRole('radio', { name: 'Manual' }));
+  expect(fieldsOf(row())).toEqual(['Budget']);
+  expect(fieldsOf(amounts())).toEqual([
+    'Campaign budgets 1',
+    'Campaign budgets 2',
+    'Campaign budgets 3'
+  ]);
+
+  fireEvent.click(screen.getByRole('radio', { name: 'Single' }));
+  expect(fieldsOf(row())).toEqual(['Budget', 'Per campaign']);
+  // Empty, and still there: the line is kept, so nothing below it moves.
+  expect(amounts().childElementCount).toBe(0);
+});

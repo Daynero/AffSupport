@@ -76,4 +76,6 @@ it('measures in the type the budgets are drawn in (next QA 2026-11-21)', () => {
   const css = readFileSync('apps/web/src/styles/launch-settings.css', 'utf8');
   const rule = css.slice(css.indexOf('.launch-editor-budget-ruler {'));
   expect(rule.slice(0, rule.indexOf('}'))).toMatch(/font-size: var\(--text-caption\)/u);
+  // Its own width, so a late font resizes it and the observer measures again.
+  expect(rule.slice(0, rule.indexOf('}'))).toMatch(/width: max-content/u);
 });

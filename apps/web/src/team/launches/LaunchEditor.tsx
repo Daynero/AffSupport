@@ -408,8 +408,7 @@ export function LaunchEditor({
   const number = (
     key: 'campaignCount' | 'minBudget' | 'maxBudget' | 'adsCount' | 'age',
     label: TranslationKey,
-    suffix?: string,
-    trailing?: React.ReactNode
+    suffix?: string
   ) => {
     const input = (
       <Input
@@ -481,18 +480,7 @@ export function LaunchEditor({
         }}
       />
     );
-    return field(
-      key,
-      label,
-      key === 'maxBudget' ? (
-        <div className="launch-editor-auto-budget">
-          {input}
-          {trailing}
-        </div>
-      ) : (
-        input
-      )
-    );
+    return field(key, label, input);
   };
   const previewRows = launchNamingPreview(config, localSources, campaignTemplate);
   const missingSubSlots = isLaunchUrl(config.originalUrl)
@@ -879,57 +867,70 @@ export function LaunchEditor({
                       }}
                     />
                   </FormField>
-                  {config.budgetMode === 'single' ? (
-                    number('maxBudget', 'launchesBudgetPerCampaign', '$')
-                  ) : config.budgetMode !== 'manual' ? (
-                    <>
-                      {number('minBudget', 'launchesMinBudget', '$')}
-                      {number(
-                        'maxBudget',
-                        'launchesBudgetMaximum',
-                        '$',
-                        budgets.length > 0 ? (
-                          <LaunchBudgetPreview
-                            budgets={budgets}
-                            label={t('launchesBudget')}
-                            moreLabel={count => t('launchSettingsMoreBudgets', { count })}
-                          />
-                        ) : undefined
+                  {config.budgetMode !== 'manual' && (
+                    <div
+                      key={config.budgetMode ?? 'auto'}
+                      className="launch-editor-budget-bounds launch-editor-appear"
+                    >
+                      {config.budgetMode === 'single' ? (
+                        number('maxBudget', 'launchesBudgetPerCampaign', '$')
+                      ) : (
+                        <>
+                          {number('minBudget', 'launchesMinBudget', '$')}
+                          {number('maxBudget', 'launchesBudgetMaximum', '$')}
+                        </>
                       )}
-                    </>
-                  ) : (
-                    field(
-                      'budgets',
-                      'launchesBudget',
-                      <div className="launch-editor-budget-values">
-                        {budgets.map((v, i) => (
-                          <Input
-                            key={i}
-                            type="number"
-                            width="narrow"
-                            suffix="$"
-                            value={v === 0 ? '' : v}
-                            disabled={disabled}
-                            aria-label={`${t('launchesBudget')} ${i + 1}`}
-                            invalid={budgetError}
-                            aria-describedby={budgetError ? `${prefix}-budget-error` : undefined}
-                            onChange={e => {
-                              const manual = [...budgets];
-                              manual[i] = Number(e.target.value);
-                              setManualBudgetDraft(manual);
-                              changed({
-                                budgetMode: 'manual',
-                                budgets: manual,
-                                minBudget: manual[0] > 0 ? manual[0] : undefined,
-                                maxBudget: Math.max(...manual)
-                              });
-                            }}
-                          />
-                        ))}
-                      </div>
-                    )
+                    </div>
                   )}
                 </div>
+                {/* The budgets themselves, under the mode and its bounds (owner, 2026-12-30). The
+                    line is kept in every mode, so a change of mode moves nothing below it. */}
+                <div
+                  className="launch-editor-budget-amounts"
+                  data-mode={config.budgetMode ?? 'auto'}
+                >
+                  {config.budgetMode === 'manual' ? (
+                    <div
+                      className="launch-editor-budget-values launch-editor-appear"
+                      role="group"
+                      aria-label={t('launchesBudget')}
+                    >
+                      {budgets.map((v, i) => (
+                        <Input
+                          key={i}
+                          type="number"
+                          width="narrow"
+                          suffix="$"
+                          value={v === 0 ? '' : v}
+                          disabled={disabled}
+                          aria-label={`${t('launchesBudget')} ${i + 1}`}
+                          invalid={budgetError}
+                          aria-describedby={budgetError ? `${prefix}-budget-error` : undefined}
+                          onChange={e => {
+                            const manual = [...budgets];
+                            manual[i] = Number(e.target.value);
+                            setManualBudgetDraft(manual);
+                            changed({
+                              budgetMode: 'manual',
+                              budgets: manual,
+                              minBudget: manual[0] > 0 ? manual[0] : undefined,
+                              maxBudget: Math.max(...manual)
+                            });
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ) : config.budgetMode !== 'single' && budgets.length > 0 ? (
+                    <LaunchBudgetPreview
+                      budgets={budgets}
+                      label={t('launchesBudget')}
+                      moreLabel={count => t('launchSettingsMoreBudgets', { count })}
+                    />
+                  ) : null}
+                </div>
+                {config.budgetMode === 'manual' && keptFields?.has('budgets') && (
+                  <p className="ui-field-help">{t('launchesFieldKeptOverOther')}</p>
+                )}
                 {budgetError && (
                   <p
                     id={`${prefix}-budget-error`}
