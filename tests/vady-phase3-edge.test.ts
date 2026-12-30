@@ -272,6 +272,7 @@ describe('the webhook', () => {
     const r = harness();
     expect((await telegram(r, press(`v:a:${ID}`))).status).toBe(200);
     expect(r.calls).toEqual([
+      ['report', { chat: CHAT, finding: ID }],
       ['ownerAction', { chat: CHAT, finding: ID, to: 'approved' }],
       ['cardDone', { finding: ID, status: 'approved' }]
     ]);
@@ -288,6 +289,40 @@ describe('the webhook', () => {
       r.calls.filter(c => c[0] === 'ownerAction').map(c => (c[1] as { to: string }).to)
     ).toEqual(['approved', 'later', 'ignored']);
   });
+
+  it.each([
+    ['fixed', '2026-12-10T09:05:00Z', 'Вже виправлено'],
+    ['in_progress', null, 'Вже в роботі'],
+    ['in_progress', '2026-12-10T09:05:00Z', 'Вже в роботі']
+  ])(
+    '«Фіксити» on a finding that is %s (cleared %s) says «%s» and moves nothing',
+    async (status, cleared_at, text) => {
+      const r = harness({ report: { status, cleared_at } });
+      expect((await telegram(r, press(`v:a:${ID}`))).status).toBe(200);
+      expect(r.calls).toEqual([['report', { chat: CHAT, finding: ID }]]);
+      expect(r.fake.calls).toEqual([
+        { method: 'answerCallback', input: { callbackId: 'cb1', text } }
+      ]);
+      // The other two buttons are the owner's word as before.
+      await telegram(r, press(`v:i:${ID}`));
+      expect(r.calls.at(-2)).toEqual(['ownerAction', { chat: CHAT, finding: ID, to: 'ignored' }]);
+    }
+  );
+
+  it.each([
+    ['new', 1],
+    ['fixed', 0]
+  ])(
+    '«Фіксити» on a finding that is seen again (%s) takes it as before',
+    async (status, reopened_count) => {
+      const r = harness({
+        report: { status, cleared_at: null, reopened_count, fix_sha: 'abcdef1' }
+      });
+      await telegram(r, press(`v:a:${ID}`));
+      expect(r.calls[1]).toEqual(['ownerAction', { chat: CHAT, finding: ID, to: 'approved' }]);
+      expect(r.fake.calls[0]!.input.text).toBe('✅ Фіксимо');
+    }
+  );
 
   it('a foreign chat gets no answer at all', async () => {
     const r = harness();

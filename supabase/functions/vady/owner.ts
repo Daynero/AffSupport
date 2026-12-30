@@ -376,6 +376,22 @@ export async function telegramRoute(
 
   const status = BUTTON_STATUS[parsed[1] as keyof typeof BUTTON_STATUS];
 
+  if (status === 'approved' && target !== 'test') {
+    // «Фіксити» on an old card must not send finished or running work round again. A fixed finding
+    // that came back is `new` by itself, and one still seen after its fix has no `cleared_at`.
+    const now = await owner.rpc.report(chatId, target);
+    const text =
+      now.ok && now.status === 'fixed' && now.cleared_at
+        ? 'Вже виправлено'
+        : now.ok && now.status === 'in_progress'
+          ? 'Вже в роботі'
+          : null;
+    if (text) {
+      await quiet(telegram.transport.answerCallback({ callbackId: callback.id, text }));
+      return done();
+    }
+  }
+
   const answer = await owner.rpc.ownerAction(chatId, target === 'test' ? null : target, status);
   if (!answer.ok) {
     // A foreign chat is not answered at all.
