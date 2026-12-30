@@ -14,9 +14,13 @@ import {
   SyncedProjects,
   type ProjectSyncOptions
 } from '../apps/web/src/studio/project/sync';
-import { keptProjects } from '../apps/web/src/studio/project/store';
+import { keptProjects, saveAsNew } from '../apps/web/src/studio/project/store';
 import { ProjectUnreachable } from '../apps/web/src/studio/project/types';
-import { ProjectSession, type ProjectBlueprint } from '../apps/web/src/studio/project/useProject';
+import {
+  ProjectSession,
+  renameProject,
+  type ProjectBlueprint
+} from '../apps/web/src/studio/project/useProject';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
 
 /** The server as `20270111100000_studio_projects.sql` behaves; its own test is `studio-projects-db`. */
@@ -319,23 +323,24 @@ describe('a person’s projects on two computers', () => {
     expect(a.beside).toEqual([]);
   });
 
-  it('takes away on the second what was removed on the first, unless it was changed there', async () => {
+  it('takes away on the second what was removed on the first, changed there since or not', async () => {
     const [a, b] = [computer('a'), computer('b')];
     await a.store.save(project('gone', 'x'));
-    await a.store.save(project('kept', 'x'));
+    await a.store.save(project('changed', 'x'));
     await a.store.sync();
     await b.store.sync(true);
 
     await a.store.remove('gone');
-    await a.store.remove('kept');
+    await a.store.remove('changed');
     expect(await a.store.list()).toEqual([]);
-    await edit(b.store, 'kept', { text: 'still needed' });
+    await edit(b.store, 'changed', { text: 'saved too late' });
     await a.store.sync();
     await b.store.sync(true);
     await a.store.sync(true);
-    for (const { store } of [a, b]) expect(await texts(store)).toEqual({ kept: 'still needed' });
-    // What is left of the removed one says nothing of it.
-    expect(cloud.rows.get('gone')).toMatchObject({ removed: true, summary: '{}', data: '{}' });
+    for (const { store } of [a, b]) expect(await texts(store)).toEqual({});
+    // What is left of a removed one says nothing of it.
+    for (const id of ['gone', 'changed'])
+      expect(cloud.rows.get(id)).toMatchObject({ removed: true, summary: '{}', data: '{}' });
   });
 
   it('sends again what the server has no word of', async () => {
@@ -530,57 +535,116 @@ describe('a project that is open while another computer changes it', () => {
     expect(heard).toHaveBeenCalledWith('p');
   });
 
-  it('is made again by the next change when it was removed there', async () => {
-    const { a, b, session } = await both();
+  /** What the second window did when the walk of 30.12 brought a removed montage back. */
+  const removedThere = async (b: { store: SyncedProjects }) => {
     await b.store.remove('p');
     await b.store.sync();
-    await a.store.sync(true);
-    expect(await a.store.list()).toEqual([]);
-    expect(textOf(session)).toBe('first');
-    session.update({ data: { text: 'needed after all' } });
+  };
+  const settledDown = async (session: ProjectSession<Work>) => {
     session.flush();
     await vi.waitFor(() => expect(session.atRest).toBe(true));
-    expect(session.get().saved).toBe('saved');
+  };
+
+  it('stays removed when this window, which has not heard of it, saves by itself', async () => {
+    const { a, b, session } = await both();
+    await removedThere(b);
+    // Nobody looks at this window; files of the space went, and the page reads its folders again.
+    await vi.advanceTimersByTimeAsync(60_000);
+    session.update({ data: { seen: 1 } });
+    await settledDown(session);
     await a.store.sync();
+    await vi.waitFor(() => expect(session.get().removed).toBe(true));
+    expect(session.get().saved).toBe('saved');
+    expect(cloud.rows.get('p')).toMatchObject({ removed: true });
+    await a.store.sync(true);
     await b.store.sync(true);
-    expect(await texts(b.store)).toEqual({ p: 'needed after all' });
+    for (const { store } of [a, b]) expect(await store.list()).toEqual([]);
   });
 
-  it('stays removed when only an export had something to add to it here', async () => {
+  it('stays removed when a change here had not been sent yet', async () => {
+    const { a, b, session } = await both();
+    session.update({ data: { text: 'not sent yet' } });
+    await settledDown(session);
+    await removedThere(b);
+    await a.store.sync(true);
+    await vi.waitFor(() => expect(session.get().removed).toBe(true));
+    expect(cloud.rows.get('p')).toMatchObject({ removed: true });
+    expect(await a.store.list()).toEqual([]);
+    expect(textOf(session)).toBe('not sent yet');
+  });
+
+  it('is told of the removal with nothing changed here, and writes nothing after it', async () => {
+    const { a, b, session } = await both();
+    await removedThere(b);
+    await a.store.sync(true);
+    await vi.waitFor(() => expect(session.get().removed).toBe(true));
+    const { saves } = cloud;
+    session.update({ data: { text: 'done after it' } });
+    session.retry();
+    await settledDown(session);
+    expect(await renameProject(a.store, 'p', 'Another name')).toBe('failed');
+    await a.store.sync(true);
+    expect(cloud.saves).toBe(saves);
+    expect(await a.store.list()).toEqual([]);
+    expect(textOf(session)).toBe('done after it');
+  });
+
+  it('is kept as a new one with all that was done here, and the old one stays removed', async () => {
+    const { a, b, session } = await both();
+    await removedThere(b);
+    await a.store.sync(true);
+    await vi.waitFor(() => expect(session.get().removed).toBe(true));
+    session.update({ data: { text: 'done after it' } });
+    const id = await saveAsNew(a.store, session.get().project!);
+    expect(id).not.toBe('p');
+    session.dispose();
+    await a.store.sync();
+    await b.store.sync(true);
+    for (const { store } of [a, b]) expect(await texts(store)).toEqual({ p: 'done after it' });
+    expect(cloud.rows.get('p')).toMatchObject({ removed: true });
+    expect((await open(a.store, id)).get().removed).toBe(false);
+  });
+
+  it('stays removed when it was taken away in another tab of this browser', async () => {
+    const { a, session } = await both();
+    await a.reload().remove('p');
+    session.update({ data: { text: 'too late' } });
+    await settledDown(session);
+    await vi.waitFor(() => expect(session.get().removed).toBe(true));
+    await a.store.sync(true);
+    expect(cloud.rows.get('p')).toMatchObject({ removed: true });
+    expect(await a.store.list()).toEqual([]);
+  });
+
+  it('is not taken for a removed one while it is only being made', async () => {
+    const a = computer('a');
+    const session = await open(a.store, a.store.begin());
+    keptProjects('a').announce(session.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.get().removed).toBe(false);
+    session.update({ data: { text: 'made' } });
+    await settledDown(session);
+    expect(await a.store.list()).toHaveLength(1);
+  });
+
+  it('stays removed when an export ends in it here', async () => {
     const { a, b, session } = await both();
     // The export goes on while the other computer removes the project.
     session.update({ data: { text: 'dragging' } }, true);
     await b.store.remove('p');
     await b.store.sync();
     await a.store.sync(true);
-    session.update({ aside: true, data: { text: 'exported' } });
+    session.update({ data: { text: 'exported' } });
     session.flush();
     await vi.waitFor(() => expect(session.atRest).toBe(true));
     await a.store.sync();
     expect(await a.store.list()).toEqual([]);
     expect(cloud.rows.get('p')).toMatchObject({ removed: true });
     // Nor by what the export adds after that.
-    session.update({ aside: true, data: { text: 'exported twice' } });
+    session.update({ data: { text: 'exported twice' } });
     session.flush();
     await a.store.sync();
     expect(await a.store.list()).toEqual([]);
-  });
-
-  it('is made again when the person had changed it here before the export added to it', async () => {
-    const { a, b, session } = await both();
-    await b.store.remove('p');
-    await b.store.sync();
-    for (const patch of [
-      { data: { text: 'mine' } },
-      { aside: true, data: { text: 'mine, made' } }
-    ]) {
-      session.update(patch);
-      session.flush();
-      await vi.waitFor(() => expect(session.atRest).toBe(true));
-    }
-    await a.store.sync();
-    await b.store.sync(true);
-    expect(await texts(b.store)).toEqual({ p: 'mine, made' });
   });
 
   it('is not taken for a new one when it cannot be reached, and opens on “Repeat”', async () => {

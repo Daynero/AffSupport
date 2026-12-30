@@ -92,6 +92,15 @@
   animation: ui-fade-in var(--motion-base) var(--ease-fade);
 }
 
+/* A few words and one button, in one line at any width: the picture stays in sight. */
+.montage-removed {
+  align-items: center;
+}
+
+.montage-removed .ui-alert-body {
+  flex: 0 1 auto;
+}
+
 /* How far a file from this computer has gone into the space. */
 .montage-clip-upload {
   position: absolute;

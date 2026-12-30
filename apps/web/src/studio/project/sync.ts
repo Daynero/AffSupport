@@ -14,8 +14,8 @@
  *   person is looking at, goes on;
  * - what arrives never lands on a change that was not sent yet, nor on a project that is being
  *   changed in this tab or is making something;
- * - a project removed on another computer goes from here too, unless the person changed it here
- *   since: an export that ended meanwhile does not bring it back.
+ * - a project removed on another computer goes from here too, and no save made after that brings
+ *   it back. One that is open stays on its screen, and can be kept as another (useProject.ts).
  */
 
 import {
@@ -202,8 +202,8 @@ export class SyncedProjects implements ProjectStore {
     return this.#here.open<Data>(id);
   }
 
-  async save<Data>(project: Omit<StudioProject<Data>, 'updatedAt'>, how?: { aside?: boolean }) {
-    const result = await this.#here.save(project, how);
+  async save<Data>(project: Omit<StudioProject<Data>, 'updatedAt'>) {
+    const result = await this.#here.save(project);
     if (result.state === 'saved') {
       const since = Date.now() - (this.#sentAt.get(project.id) ?? 0);
       // Behind another tab or on the way out there may be no later.
@@ -401,15 +401,15 @@ export class SyncedProjects implements ProjectStore {
       if (!found && removed) return undefined;
       if (found?.removed || revision <= Math.max(found?.base ?? 0, found?.newer ?? 0))
         return undefined;
-      // This browser's own save, whose answer was lost: what waits is made from it.
-      if (found && device === this.#options.device) return { ...found, base: revision };
-      // Changed here too: settled when it is sent.
-      if (found && unsent(found)) return undefined;
       if (found && removed) {
         gone = atRest(id);
         // What goes on in it here ends first: then it is asked for, and is not there (`#read`).
         return gone ? null : { ...found, newer: revision };
       }
+      // This browser's own save, whose answer was lost: what waits is made from it.
+      if (found && device === this.#options.device) return { ...found, base: revision };
+      // Changed here too: settled when it is sent.
+      if (found && unsent(found)) return undefined;
       news = true;
       return {
         ...(found ?? { id, tool, revision: 0 }),
@@ -464,18 +464,14 @@ export class SyncedProjects implements ProjectStore {
         });
         return;
       }
-      if (answer.removed && ours.aside) {
-        // Removed there, and nothing here is the person's: it goes, unless it was changed since.
-        let gone = false;
-        await this.#kept.change(id, found => {
-          gone = found?.revision === revision && !found.removed;
-          return gone ? null : undefined;
-        });
-        if (!gone) continue;
+      if (answer.removed) {
+        // Removed there: it goes here too, whatever was added to it since. A screen it is open on
+        // keeps what it shows, and offers to keep it as another project.
+        await this.#kept.change(id, found => (found && !found.removed ? null : undefined));
         this.#kept.announce(id);
         return;
       }
-      if (answer.device === this.#options.device || answer.removed)
+      if (answer.device === this.#options.device)
         await this.#kept.change(id, found => found && { ...found, base: answer.revision });
       else if (!(await this.#settle(ours))) return;
     }

@@ -130,6 +130,8 @@ export interface MontageEditorProps {
   saved: ProjectSaveState;
   /** Saving went wrong and the person asks for it again. */
   onRetry(): void;
+  /** What is said over the whole montage; a question about files stands before it. */
+  notice?: ReactNode;
   shown: boolean;
   /**
    * Where the playhead stands, kept outside the editor: one made again for the same project (it
@@ -185,6 +187,7 @@ export function MontageEditor({
   nameRef,
   saved,
   onRetry,
+  notice,
   shown,
   place,
   covered,
@@ -476,8 +479,10 @@ export function MontageEditor({
       label={name}
       shown={shown}
       question={
-        outside.question && (
+        outside.question ? (
           <LazyUploadVideoQuestion key={outside.question.id} question={outside.question} />
+        ) : (
+          notice
         )
       }
       bar={

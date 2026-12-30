@@ -54,12 +54,10 @@ export interface ProjectStore {
   open<Data>(id: string): Promise<StudioProject<Data> | null>;
   /**
    * `project.revision` is the one it was opened or last saved with; 0 for a new one. `stale`:
-   * the project was saved elsewhere since, and nothing was written. `aside`: nothing in it is
-   * the person's own change, so a removal on another computer is not undone by it.
+   * the project was saved or removed elsewhere since, and nothing was written.
    */
   save<Data>(
-    project: Omit<StudioProject<Data>, 'updatedAt'>,
-    how?: { aside?: boolean }
+    project: Omit<StudioProject<Data>, 'updatedAt'>
   ): Promise<{ state: ProjectSaveState | 'stale'; revision: number }>;
   /**
    * Keeps another version of a project beside it, as a project of its own. Null when that very

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { TeamTaskSummary } from '@video-compressor/shared';
 import { useI18n } from '../../i18n';
 import { useToasts } from '../../components/toast';
+import { windowOpen } from '../../lib/layerHost';
 import { teamErrorMessageFor } from '../errors';
 import { trackTaskCreated } from './taskAnalytics';
 
@@ -133,7 +134,7 @@ export function useTaskClipboard({
     const blocked = (event: ClipboardEvent) =>
       Boolean(anchor && (!anchor.current || anchor.current.closest('[hidden]'))) ||
       editing(event.target) ||
-      Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
+      windowOpen('[role="dialog"][aria-modal="true"]');
     const copy = (event: ClipboardEvent) => {
       if (blocked(event) || !event.clipboardData || selected.length === 0) return;
       if (window.getSelection()?.toString()) return;

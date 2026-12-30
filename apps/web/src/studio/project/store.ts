@@ -26,8 +26,6 @@ export interface KeptProject extends Omit<StudioProject, 'data'> {
   sent?: number;
   /** The project as it was then, kept while this one is ahead of it: what was changed since. */
   was?: { name: string; data: unknown };
-  /** All that waits to be sent was added by work that went on by itself, not by the person. */
-  aside?: boolean;
   /** The server has come to this revision, which was not read yet. */
   newer?: number;
   /** Taken away here; the server is still to be told. */
@@ -199,6 +197,28 @@ export async function putBeside(
   return summaryOf(copy);
 }
 
+/**
+ * Keeps `project` as a new one: how what is on the screen outlives the project it was opened
+ * from. The name is its own unless another project has it by now. The new project's id.
+ */
+export async function saveAsNew(
+  store: ProjectStore,
+  project: StudioProject,
+  copy?: (data: unknown) => unknown
+): Promise<string> {
+  const id = store.begin();
+  const { state } = await store.save({
+    ...project,
+    id,
+    name: await freeProjectName(store, project.name, project.id),
+    revision: 0,
+    createdAt: Date.now(),
+    data: copy ? await copy(project.data) : project.data
+  });
+  if (state !== 'saved') throw new Error('NOT_SAVED');
+  return id;
+}
+
 /** A finished video with the project that made it. */
 export interface ReadyEntry extends ReadyVideo {
   project: StudioProjectSummary;
@@ -235,10 +255,7 @@ export function projectStore(scope: string, kept = keptProjects(scope)): Project
         : null;
     },
 
-    async save<Data>(
-      project: Omit<StudioProject<Data>, 'updatedAt'>,
-      { aside = false }: { aside?: boolean } = {}
-    ) {
+    async save<Data>(project: Omit<StudioProject<Data>, 'updatedAt'>) {
       let state = 'saved' as 'saved' | 'stale';
       const revision = project.revision + 1;
       try {
@@ -256,8 +273,6 @@ export function projectStore(scope: string, kept = keptProjects(scope)): Project
             updatedAt: Date.now(),
             base: found?.base,
             sent: current?.sent,
-            // The person's own change that is not sent yet stays one, whatever is added to it.
-            ...(aside && (level || current?.aside) ? { aside } : {}),
             was: level ? { name: current.name, data: current.data } : current?.was
           };
         });

@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { windowOpen } from '../../lib/layerHost';
 import { retainAccountFocusAnchor, scheduleAccountFocusReveal } from './accountFocusAnchor';
 
 /** Keep headings available while bounding expensive offscreen row controls.
@@ -45,7 +46,7 @@ export function useDeferredAccountRows({
       queueMicrotask(() => {
         if (!node.isConnected) return;
         // Menus/dialogs may be portaled outside their originating row.
-        if (document.querySelector('[role="menu"], [role="dialog"]')) return;
+        if (windowOpen('[role="menu"], [role="dialog"]')) return;
         setFocused(Boolean(section?.contains(document.activeElement)));
       });
     };
