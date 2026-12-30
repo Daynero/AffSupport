@@ -756,7 +756,7 @@ describe('useFreeChanges', () => {
     });
 
     it('turn to «auto» and back for nothing, around what the person made their own', () => {
-      const own = { ...placement(1), byHand: true };
+      const own = { ...placement(1), byHand: true as const };
       const { result } = harness([{ ...laid(), placements: [own] }], null, { answer, at: 1 });
       const auto: InsertsSetup = {
         ...INITIAL_SETUP,
@@ -1018,14 +1018,14 @@ describe('usePlan', () => {
     const auto: InsertsSetup = { ...setup, timing: { ...setup.timing, mode: 'auto' } };
     const { result } = harness(vi.fn(), [], auto);
     // Before the words are matched there is nothing to say, and nothing to draw.
-    expect(result.current.plan).toMatchObject({ state: 'ready', problem: null, places: [] });
+    expect(result.current.plan).toMatchObject({ state: 'ready', unmatched: false, places: [] });
     act(() => result.current.plan.run());
     await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
     expect(result.current.montage.doc.placements).toEqual([]);
-    expect(result.current.plan.problem).toBe('no-match');
+    expect(result.current.plan.unmatched).toBe(true);
     const own = { ...blankDoc(), placements: [placement(1)] };
     act(() => result.current.montage.replace([own, own]));
-    expect(result.current.plan.problem).toBeNull();
+    expect(result.current.plan.unmatched).toBe(false);
   });
 
   it('says nothing of a lane the person emptied', async () => {
@@ -1043,7 +1043,7 @@ describe('usePlan', () => {
     await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
     expect(result.current.montage.doc.placements.length).toBeGreaterThan(0);
     act(() => result.current.montage.replace([blankDoc(), blankDoc()]));
-    expect(result.current.plan.problem).toBeNull();
+    expect(result.current.plan.unmatched).toBe(false);
   });
 
   it('changes only the inserts: the hook, its volume and the music that stand stay, in one step to undo', async () => {

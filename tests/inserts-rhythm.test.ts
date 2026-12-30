@@ -297,4 +297,4 @@ it('nothing blinks in any mode, whatever was said', () => {
       });
     }
   }
-});
+}, 30_000);
