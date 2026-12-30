@@ -50,7 +50,7 @@ import { studioDevice } from '../studio/device';
 import { studioAttempt } from '../studio/diagnostics';
 import type { VoiceoverAnalysis } from './api';
 import { appendJournal, exportOutputName, exportUses } from './job';
-import { forgetKeptMovies } from './kept';
+import { forgetKeptMovies } from '../studio/export/kept';
 import { exportFailure, RUN_ERROR_KEYS } from './plan';
 import { RESULTS_LIMIT } from './project';
 import { assertAppBlurs, handOverRender, renderRunOf, startSpaceRender } from './render';
@@ -112,14 +112,12 @@ const agentHas = async (url: string) => {
 const madeAs = ({ id, target, result }: MovieRecord): string | null =>
   result.state !== 'done' ? null : target === 'local' ? id : (result.materialId ?? null);
 
-/** A short print of a value (FNV-1a, twice): it tells an edited montage, and guards nothing. */
+/** A short print of a value (FNV-1a): it tells an edited montage, and guards nothing. */
 function printOf(value: unknown): string {
-  let [left, right] = [0x811c9dc5, 0x1000193];
-  for (const char of JSON.stringify(value)) {
-    left = Math.imul(left ^ char.codePointAt(0)!, 0x01000193);
-    right = Math.imul(right ^ left ^ char.codePointAt(0)!, 0x01000193);
-  }
-  return [left, right].map(half => (half >>> 0).toString(36)).join('.');
+  let hash = 0x811c9dc5;
+  for (const char of JSON.stringify(value))
+    hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0;
+  return hash.toString(36);
 }
 
 /** How long the space is asked how a run ended that the app says failed. */
@@ -457,6 +455,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
    */
   const settleEarlier = async (
     item: WaitingRender,
+    outputName: string,
     made: string,
     signal: AbortSignal
   ): Promise<boolean> => {
@@ -478,12 +477,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       if (operation?.state !== 'succeeded' || !operation.resultMaterialId) continue;
       const outcome = {
         state: 'done',
-        name: exportOutputName(
-          now.voice?.name ?? '',
-          run.index,
-          item.count,
-          now.t('insertsOutputLabel')
-        ),
+        name: outputName,
         materialId: operation.resultMaterialId
       } as const;
       if (now.projectId) forgetKeptMovies(now.projectId, run.index);
@@ -610,7 +604,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           : destination.id;
       if (!destinationId) throw new Error('INSERTS_DESTINATION_MISSING');
       const made = printOf([voice.id, item.doc]);
-      if (await settleEarlier(item, made, controller.signal)) return;
+      if (await settleEarlier(item, outputName, made, controller.signal)) return;
       const started = await startSpaceRender({
         teamId: now.teamId,
         videoId: voice.id,

@@ -185,7 +185,7 @@ export async function renderRunOf(input: RenderRunInput): Promise<RenderRun> {
     musicVolume: doc.tracks.musicMuted ? 0 : doc.musicVolume,
     captionsId,
     transfers,
-    ...(input.montage ? { montage: input.montage } : {}),
+    montage: input.montage,
     ...(reinsert ? { reinsert, crf: REINSERT_EXPORT_CRF } : {})
   });
   const again = async () => (handCaptions ? { ...run, captionsId: await handCaptions() } : run);

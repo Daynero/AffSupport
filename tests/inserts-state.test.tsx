@@ -1357,11 +1357,11 @@ describe('useMovieExport', () => {
 
     it('still makes a montage edited since, after the page was opened anew too', async () => {
       const first = await failedOnce();
-      const { results } = first.result.current.ledger;
+      const results = [...first.result.current.ledger.results];
       first.unmount();
       mocks.cancelOperation.mockResolvedValue(ended('succeeded', 'm1'));
-      const edited = twoDocs();
-      edited[0]!.placements.push(placement(5));
+      const [voiced, other] = twoDocs();
+      const edited = [{ ...voiced!, placements: [...voiced!.placements, placement(5)] }, other!];
       const view = harness(null, results, { projectId: 'project-1' }, edited);
       await press(view, 2);
       expect(states(view)).toContainEqual(['op-1', 'done']);

@@ -163,7 +163,7 @@ export function useTeamOperation(input: {
       setLocalProgress({
         stage: local.stage,
         progress: local.progress,
-        ...(local.waiting === true ? { waiting: true } : {})
+        waiting: local.waiting
       });
       if (local.state !== 'running') void refetch();
     }

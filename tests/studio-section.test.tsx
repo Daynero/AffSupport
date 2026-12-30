@@ -48,7 +48,7 @@ vi.mock('../apps/web/src/team/TeamContext', () => ({
 }));
 
 const forgetKeptMovies = vi.hoisted(() => vi.fn());
-vi.mock('../apps/web/src/inserts/kept', () => ({ forgetKeptMovies }));
+vi.mock('../apps/web/src/studio/export/kept', () => ({ forgetKeptMovies }));
 
 const mounts: string[] = [];
 

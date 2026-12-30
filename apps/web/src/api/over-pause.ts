@@ -14,33 +14,23 @@ export const OVER_PAUSE_STEPS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_00
 const isPause = (error: unknown) =>
   error instanceof TeamApiError && error.code === 'TEAM_TRANSPORT_UNAVAILABLE';
 
-function wait(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason);
-    const stop = () => {
-      clearTimeout(timer);
-      reject(signal?.reason);
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', stop);
-      resolve();
-    }, ms);
-    signal?.addEventListener('abort', stop, { once: true });
+const wait = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
-}
 
 export async function overPause<T>(
   read: () => Promise<T>,
-  options: { signal?: AbortSignal; steps?: readonly number[] } = {}
+  { signal, steps = OVER_PAUSE_STEPS_MS }: { signal?: AbortSignal; steps?: readonly number[] } = {}
 ): Promise<T> {
-  const steps = options.steps ?? OVER_PAUSE_STEPS_MS;
   for (let tries = 0; ; tries += 1) {
     try {
       return await read();
     } catch (error) {
       const ms = steps[tries];
-      if (ms === undefined || !isPause(error) || options.signal?.aborted) throw error;
-      await wait(ms, options.signal);
+      if (ms === undefined || !isPause(error) || signal?.aborted) throw error;
+      await wait(ms, signal);
     }
   }
 }

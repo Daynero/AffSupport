@@ -351,7 +351,7 @@ export function exportRunOptions(input: {
     crf: input.crf ?? INSERTS_EXPORT_CRF,
     captionsId: input.captionsId,
     ...(input.reinsert ? { reinsert: input.reinsert } : {}),
-    ...(input.montage ? { montage: input.montage } : {})
+    montage: input.montage
   };
   const parsed = parseInsertsRunOptions(candidate);
   if (!parsed) throw new Error('INSERTS_OPTIONS_INVALID');

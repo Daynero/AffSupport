@@ -31,7 +31,7 @@ import type { ProjectStore, StudioProjectSummary } from './project/types';
 import { renameProject } from './project/useProject';
 import { studioAvailable } from './availability';
 import { useRecentLandings, type LandingCard } from './landings';
-import { forgetKeptMovies } from '../inserts/kept';
+import { forgetKeptMovies } from './export/kept';
 import { takeStudioSeed } from './seed';
 import { StudioHome, type PanelPress, type VideoViewer } from './StudioHome';
 import { ProjectGone } from './useProjectBatch';
