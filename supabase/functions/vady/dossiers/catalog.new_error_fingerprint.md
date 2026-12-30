@@ -45,6 +45,11 @@
   `action_identifier` = причина (`no_audio_stream`, `input_moov_missing`, `input_invalid_data`,
   `input_not_found`, `input_access_denied`, `input_io_error`, `decoder_unsupported`, `exit_nonzero`…).
   Шукай причину за ними; це введення користувача, не дефект.
+- 30.12: `team:library:AGENT_REQUIRED` — справжня вада агента 1.8.5, виправлена з 1.8.6 (9f706f1fb). Одна людина,
+  25 відмов «Оновити» за 24 хв, хоча Soty була запущена. Після «Вийти» і повторного входу агент не міг
+  підтвердити на сервері відкликання старого дозволу фонової роботи й тримав простір у `retiring`, тож
+  сторінка не налаштовувала його знову. Ознака в журналі агента: `recovery_retirement` зі `stage=pending_server`
+  без `local_complete`. Не «новий» код: та сама помилка була 02–03.12, перевірка дивиться лише 14 днів назад.
 - `workspace:receipt` — не окрема помилка: це діагностика масового видалення й відновлення
   (`operationAnalytics.ts`). Крок і код — у `source_kind` та `error_code` події; дивись
   `catalog.trash_operation_stuck`.
