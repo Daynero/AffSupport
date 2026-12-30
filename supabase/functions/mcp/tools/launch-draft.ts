@@ -18,6 +18,7 @@ import {
 import { withVariationCount } from '../../../../packages/shared/dist/team/launches/creative-patch.js';
 // @deno-types="../../../../packages/shared/dist/team/launches/defaults-merge.d.ts"
 import {
+  builtinLaunchCatalogConfig,
   newDraftFromDefaults,
   type LaunchDefaultsProfile
 } from '../../../../packages/shared/dist/team/launches/defaults-merge.js';
@@ -256,7 +257,8 @@ export async function changedDraft(
   const refs = await refsOf(args, context);
   let draft: LaunchDraft = structuredClone(before);
   if (args.timezone !== undefined) draft.timezone = timezone;
-  if (args.method !== undefined) draft.method = args.method as LaunchDraft['method'];
+  if (args.method !== undefined && args.method !== draft.method)
+    draft = withMethod(draft, args.method as NonNullable<LaunchDraft['method']>);
   for (const [argument, path] of CHANGES) {
     const value = args[argument];
     if (value === undefined) continue;
@@ -267,6 +269,12 @@ export async function changedDraft(
     );
     if (!applied.ok) return refuse(argument, WHY[applied.code] ?? applied.code);
     draft = applied.draft;
+  }
+  // As the form: sums said one by one carry the limits with them.
+  if (args.budgets !== undefined) {
+    const sums = args.budgets as number[];
+    draft.minBudget = sums[0]!;
+    draft.maxBudget = Math.max(...sums);
   }
   if (args.age !== undefined) draft.age = args.age as number;
   if (args.gender !== undefined) draft.gender = args.gender as LaunchDraft['gender'];
@@ -283,9 +291,23 @@ export async function changedDraft(
   }
   if (args.note !== undefined) draft.notes = await withNote(draft, args.note as string, context);
   draft = await withOwnEnd(draft, context);
-  const parsed = parseLaunchDraft({ schemaVersion: 1, ...draft });
+  if (draft.method === 'other' && (args.creatives as string[] | undefined)?.[1])
+    refuse('creatives', 'method=other takes one file');
+  // Through JSON, as the form saves it: a field that was taken off is absent, not undefined.
+  const parsed = parseLaunchDraft(JSON.parse(JSON.stringify({ schemaVersion: 1, ...draft })));
   if (!parsed) throw new ToolError('INVALID_INPUT');
   return parsed;
+}
+
+/** As the form does when a person switches it. */
+function withMethod(draft: LaunchDraft, method: NonNullable<LaunchDraft['method']>): LaunchDraft {
+  if (method === 'catalog')
+    return { ...draft, method, catalog: draft.catalog ?? builtinLaunchCatalogConfig() };
+  const other = { ...draft, method };
+  delete other.creatives;
+  delete other.creativeKind;
+  delete other.creativeLabel;
+  return other;
 }
 
 const AGENT_NOTE = 'Agent';

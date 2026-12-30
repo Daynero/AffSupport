@@ -22,7 +22,7 @@ const listAccounts: Tool = {
   name: 'list_accounts',
   title: 'Accounts',
   description:
-    'Social accounts of the space with their ad accounts: ids, labels, notes and whether an ad account is free or busy.',
+    'Social accounts of the space with their ad accounts: ids, labels and whether an ad account is free or busy.',
   level: 'read',
   spaced: true,
   properties: { search: words('Part of an account name or of an ad account number.') },
@@ -40,7 +40,7 @@ const listAccounts: Tool = {
         accounts: list.map(account => ({
           ...pick(account, { id: 'id', name: 'name', tasks: 'task_count' }),
           ad_accounts: rows(account.agents).map(agent => ({
-            ...pick(agent, { id: 'id', agent_id: 'agent_id', note: 'note' }),
+            ...pick(agent, { id: 'id', agent_id: 'agent_id' }),
             ...(isRow(agent.availability) ? { state: agent.availability.status } : {}),
             ...(rows(agent.labels).length
               ? { labels: rows(agent.labels).map(label => label.name) }
@@ -257,7 +257,6 @@ const saveAccount: Tool = {
     ad_account: words('Ad account to archive or restore: id or name. To restore, its id.'),
     name: words('Name, for create and rename.', 160),
     agent_id: words('Number of the new ad account.', 100),
-    note: words('Note of the new ad account.', 1000),
     timezone: TIMEZONE
   },
   required: ['action'],
@@ -302,7 +301,7 @@ const saveAccount: Tool = {
         p_team: team,
         p_account: account.id,
         p_agent_id: args.agent_id,
-        p_note: args.note ?? null,
+        p_note: null,
         p_timezone: timezoneOf(args)
       });
       return {

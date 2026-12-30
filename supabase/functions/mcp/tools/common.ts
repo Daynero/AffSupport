@@ -109,9 +109,14 @@ export function requireSotyStorage(context: ToolContext): void {
   if (context.space.storage !== 'r2') throw new ToolError('STORAGE_BACKEND_MISMATCH');
 }
 
-const same = (a: unknown, b: string) =>
-  typeof a === 'string' &&
-  a.normalize('NFC').trim().toLocaleLowerCase() === b.normalize('NFC').trim().toLocaleLowerCase();
+/** As people say a name: a buyer «Olena K» is kept as «Olena_K». */
+const spoken = (name: string) =>
+  name
+    .normalize('NFC')
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/[\s_]+/gu, ' ');
+const same = (a: unknown, b: string) => typeof a === 'string' && spoken(a) === spoken(b);
 
 /** One row by its id or by one of its names, and never a guess between two. */
 export function findOne(

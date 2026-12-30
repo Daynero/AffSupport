@@ -206,7 +206,12 @@ const getFileLink: Tool = {
     const deps = storageDeps(context);
     const link = await issueShareLink(
       { teamId: context.space.id, materialId: String(file.id) },
-      { ...deps, userRpc: deps.rpc, config: await context.services.links() }
+      {
+        ...deps,
+        userRpc: deps.rpc,
+        config: await context.services.links(),
+        ...(context.services.pause ? { pause: context.services.pause } : {})
+      }
     );
     return {
       data:

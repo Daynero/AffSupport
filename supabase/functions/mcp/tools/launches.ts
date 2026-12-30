@@ -300,19 +300,37 @@ const getLaunch: Tool = {
   }
 };
 
+/**
+ * What the Launch is made from, as it is now. A generation starts only from a Launch saved with
+ * this, as the page saves it; something archived meanwhile leaves it unsaved, not the Launch.
+ */
+async function sourcesOf(context: ToolContext, config: LaunchDraft): Promise<Row | null> {
+  if (!config.agentRowId || !config.offerId || !config.buyerId || !config.materialId) return null;
+  try {
+    return await context.rpc<Row>('resolve_launch_selection', {
+      p_team: context.space.id,
+      p_config: config
+    });
+  } catch (cause) {
+    if (cause instanceof ToolError && cause.code === 'SOURCE_CHANGED') return null;
+    throw cause;
+  }
+}
+
 async function saveDraft(
   context: ToolContext,
   draft: LaunchDraft,
   launch: string | null,
   version: string | null
 ): Promise<{ id: string; version: string }> {
+  const config = { ...draft, schemaVersion: 1 as const };
   const saved = await context.rpc<Row>('save_launch_draft', {
     p_team: context.space.id,
     p_launch: launch,
     p_expected_version: version,
     p_request_key: await context.requestKey('draft'),
-    p_config: { ...draft, schemaVersion: 1 },
-    p_expected_sources: null
+    p_config: config,
+    p_expected_sources: await sourcesOf(context, config)
   });
   return { id: String(saved.id), version: String(saved.version) };
 }
@@ -531,6 +549,9 @@ const copyLaunch: Tool = {
   }
 };
 
+const SAVE_AGAIN =
+  'The file, offer, buyer or account changed after this Launch was saved. Check it with get_launch, give one of its settings again with update_launch, then generate.';
+
 const generateLaunches: Tool = {
   name: 'generate_launches',
   title: 'Generate Launches',
@@ -589,7 +610,8 @@ const generateLaunches: Tool = {
           launch: item.launchId,
           state: item.admission,
           ...(item.generationId ? { generation: item.generationId } : {}),
-          ...(item.errorCode ? { error: item.errorCode } : {})
+          ...(item.errorCode ? { error: item.errorCode } : {}),
+          ...(item.errorCode === 'SOURCE_CHANGED' ? { what_to_do: SAVE_AGAIN } : {})
         }))
       },
       ref: { batch: batch.id }
@@ -693,7 +715,7 @@ const editDictionary: Tool = {
       return { data: { done: true, id: made.id, name: made.value }, ref: { id: made.id } };
     }
     const entry = await entryOf(args, context);
-    await context.rpc('edit_launch_dictionary', {
+    const saved = await context.rpc<Row>('edit_launch_dictionary', {
       p_team: context.space.id,
       p_kind: list,
       p_id: entry.id,
@@ -702,7 +724,8 @@ const editDictionary: Tool = {
       p_value: action === 'rename' ? name : null,
       p_request_key: key
     });
-    return { data: { done: true, id: entry.id }, ref: { id: entry.id } };
+    // Soty may write a name in its own way: a buyer's spaces become «_».
+    return { data: { done: true, id: entry.id, name: saved.value }, ref: { id: entry.id } };
   }
 };
 

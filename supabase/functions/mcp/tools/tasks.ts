@@ -38,12 +38,13 @@ const shown = (row: Row): Row => ({
     title: 'title',
     note: 'note',
     status: 'status',
-    assignee: 'assignee_label_snapshot',
     date: 'task_date',
     created_at: 'created_at',
     done_at: 'completed_at',
     files: 'attachment_count'
   }),
+  // The name stays on the row after the person is taken off the task.
+  ...(row.assignee_id ? { assignee: row.assignee_label_snapshot } : {}),
   ...(Number(row.progress_max) > 0
     ? { progress: `${String(row.progress_value)}/${String(row.progress_max)}` }
     : {}),

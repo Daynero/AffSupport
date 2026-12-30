@@ -9,4 +9,6 @@ export interface ToolServices {
   links: () => Promise<SpaceReadGrantConfig | null>;
   journal: (entry: SpaceStorageJournalEntry) => Promise<unknown>;
   build: string;
+  /** How a tool waits for a file that is being prepared. */
+  pause?: (ms: number) => Promise<unknown>;
 }
