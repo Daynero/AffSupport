@@ -825,7 +825,8 @@ begin
 end;
 $$;
 
--- The files of a level one by one, folders opened: to look at, and to switch off when they are shared.
+-- The files of a level one by one, folders opened: to look at, and to switch off when they are shared. In
+-- the order whoever keeps them put the files and the folders in.
 create function public.restitch_pool_files(p_team uuid, p_level text, p_slot text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -841,17 +842,29 @@ begin
   whose := case p_level when 'mine' then member when 'crew' then private.crew_pool_user() end;
   if source is null then return jsonb_build_object('files', '[]'::jsonb, 'total', 0); end if;
   return (
-    with files as materialized (
-      select 'image' as kind, l.* from private.restitch_level(source, whose, p_slot) as l
-      union all
-      select 'video', l.* from private.restitch_level(source, whose, 'video') as l where p_slot = 'end'
+    with recursive placed (id, place) as (
+      select s.material_id::text, s.sort_order from private.restitch_sources_all as s
+       where s.team_id = source and s.user_id is not distinct from whose and s.slot = p_slot
+      union
+      select child.id::text, placed.place from public.team_materials as child
+        join placed on child.parent_folder_id = placed.id
+       where child.team_id = source and child.kind = 'folder' and child.lifecycle = 'active'
+    ), files as materialized (
+      select f.*, (select min(placed.place) from placed
+                    where placed.id in (f.material_id::text, m.parent_folder_id)) as place
+        from (
+          select 'image' as kind, l.* from private.restitch_level(source, whose, p_slot) as l
+          union all
+          select 'video', l.* from private.restitch_level(source, whose, 'video') as l where p_slot = 'end'
+        ) as f join public.team_materials as m on m.id = f.material_id
     )
     select jsonb_build_object('total', (select count(*) from files), 'files', coalesce(jsonb_agg(jsonb_build_object(
         'id', shown.material_id, 'teamId', source, 'kind', shown.kind, 'name', shown.name,
         'content', shown.checksum, 'contentId', o.content_id, 'mimeType', m.mime_type, 'sizeBytes', shown.size_bytes,
         'width', o.width, 'height', o.height, 'durationMs', o.duration_ms, 'spriteSpanMs', o.sprite_span_ms,
-        'off', offs.content is not null) order by shown.kind, lower(shown.name), shown.material_id), '[]'::jsonb))
-      from (select f.* from files as f order by f.kind, lower(f.name), f.material_id limit 1000) as shown
+        'off', offs.content is not null)
+        order by shown.kind, shown.place, lower(shown.name), shown.material_id), '[]'::jsonb))
+      from (select f.* from files as f order by f.kind, f.place, lower(f.name), f.material_id limit 1000) as shown
       join public.team_materials as m on m.id = shown.material_id
       join public.space_objects as o on o.id = m.space_object_id
       left join private.restitch_pool_offs as offs

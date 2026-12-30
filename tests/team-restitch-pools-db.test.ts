@@ -581,6 +581,18 @@ describe('the files of a level', () => {
     await expect(look(BUYER, buyer, 'mine', 'start')).rejects.toThrow('RESTITCH_INVALID');
     expect(await look(STRANGER, alone, 'crew', 'start')).toEqual({ files: [], total: 0 });
   });
+
+  it('stand in the order their keeper put them in, a folder with all it holds', async () => {
+    const names = async () =>
+      (await look(LONER, buyer, 'crew', 'start')).files.map(one => one.name);
+    await file(home, 'b0.png');
+    await crewSet(DESIGNER, 'start', 'Shared', 'b0.png');
+    expect(await names()).toEqual(['c1.png', 'c2.png', 'b0.png']);
+    await crewSet(DESIGNER, 'start', 'b0.png', 'Shared');
+    expect(await names()).toEqual(['b0.png', 'c1.png', 'c2.png']);
+    await crewSet(DESIGNER, 'start', 'Shared');
+    expect(await names()).toEqual(['c1.png', 'c2.png']);
+  });
 });
 
 describe('the way into the head’s space', () => {
