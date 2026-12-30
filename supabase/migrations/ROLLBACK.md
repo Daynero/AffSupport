@@ -1,5 +1,12 @@
 # Rollback notes
 
+## 20270421120000 — a dropped line is not a failure
+
+One check of Vady changed, no data. To take it back, run
+`supabase/rollback/20270421120000_vady_a_dropped_line_is_not_a_failure.sql` with
+`psql -v ON_ERROR_STOP=1`: the lost reads of the task board are counted by events once more. The edge
+function `vady` works with either.
+
 ## 20270423110000 — the shares of a team
 
 To let the days of the joined spaces go by, and not stand, leave the database:

@@ -7,7 +7,13 @@ import { applyMigrationsAfter, createTeamTestDb, type TeamTestDb } from './suppo
  * laid, so it meets them in another order than a new database does. Both orders have to end in the
  * same functions; 20270411210000 rewrites one that 20270411110000 has rewritten before it.
  */
-const FIRST = ['20270411200000', '20270411210000', '20270421100000', '20270421110000'];
+const FIRST = [
+  '20270411200000',
+  '20270411210000',
+  '20270421100000',
+  '20270421110000',
+  '20270421120000'
+];
 const LAID = '20270411110000_zzz';
 
 let byNumber: TeamTestDb;
