@@ -47,6 +47,8 @@ export interface ExportPopoverProps {
   quiet?: boolean;
   /** Stands in place of the button while a video cannot be made here; null when it can. */
   agent?: ReactNode;
+  /** The same, while videos are stitched on this computer: null when the app here can do it. */
+  stitchAgent?: ReactNode;
   onPickFolder(): void;
   /** The montage is on screen; a window left open behind it does not count as looking. */
   shown?: boolean;
@@ -64,6 +66,7 @@ export function ExportPopover({
   held = null,
   quiet = false,
   agent = null,
+  stitchAgent = null,
   onPickFolder,
   shown = true,
   cover = null
@@ -80,7 +83,7 @@ export function ExportPopover({
 
   const onSpace = model.target === 'space';
   // Stitching is asked for and switched off in the space: its settings come before the export.
-  const settle = onSpace && stitching.on && stitchReady === 'off';
+  const settle = stitching.on && stitchReady === 'off';
   const selected = (chosen ?? [current]).filter(at => at < variations);
   const percent = running ? Math.round(running.percent ?? 0) : 0;
   const longest = t('montageExporting', { percent: 100 });
@@ -170,20 +173,18 @@ export function ExportPopover({
                     : t('studioDownloads')}
               </Button>
             </li>
-            {onSpace && (
-              <StitchField
-                teamId={teamId}
-                on={stitching.on}
-                onChange={stitching.setOn}
-                ask={stitching.ask}
-                onAsk={stitching.setAsk}
-                onReady={setStitchReady}
-                settings={settings}
-                onSettings={setSettings}
-              />
-            )}
+            <StitchField
+              teamId={teamId}
+              on={stitching.on}
+              onChange={stitching.setOn}
+              ask={stitching.ask}
+              onAsk={stitching.setAsk}
+              onReady={setStitchReady}
+              settings={settings}
+              onSettings={setSettings}
+            />
           </ul>
-          {agent ?? (
+          {agent ?? (!onSpace && stitching.on ? stitchAgent : null) ?? (
             <Button
               block
               color="primary"

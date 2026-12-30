@@ -33,7 +33,7 @@ export interface ExportResult {
   href: string | null;
   /** Shows it in its folder on this computer; null when it was not saved here. */
   show: (() => void) | null;
-  /** The clean video it was stitched from; null for a video that is a montage's own. */
+  /** The clean video it was stitched from: its `materialId`, or the `id` of one of this computer. */
   from: string | null;
   /** Stitches it, or stitches again what did not come out; null when there is nothing to. */
   stitch: (() => void) | null;
@@ -71,7 +71,7 @@ export interface ExportModel {
     setOn(on: boolean): void;
     setAsk(ask: StitchAsk): void;
   };
-  /** Stitches a finished video of the space; a second press while it waits changes nothing. */
+  /** Stitches a finished video; a second press while it waits changes nothing. */
   stitch(source: StitchSource): void;
   /** Newest first. */
   results: readonly ExportResult[];

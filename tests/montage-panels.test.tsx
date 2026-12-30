@@ -800,7 +800,7 @@ describe('ExportPopover with stitching', () => {
     ask: { duration: null },
     setAsk: vi.fn()
   });
-  const show = (over: Partial<ExportModel>) =>
+  const show = (over: Partial<ExportModel>, stitchAgent: React.ReactNode = null) =>
     renderExport(
       <ExportPopover
         teamId="space"
@@ -809,22 +809,37 @@ describe('ExportPopover with stitching', () => {
         current={0}
         library={library}
         disabled={false}
+        stitchAgent={stitchAgent}
         onPickFolder={vi.fn()}
       />
     );
   const open = () => userEvent.click(screen.getByRole('button', { name: /^Export/ }));
 
-  it('is switched in the window, and is not offered for this computer', async () => {
+  it('is switched in the window', async () => {
     const setOn = vi.fn();
-    const { unmount } = show({ stitching: stitching(false, setOn) });
+    show({ stitching: stitching(false, setOn) });
     await open();
     await userEvent.click(screen.getByRole('switch', { name: 'Stitching', hidden: true }));
     expect(setOn).toHaveBeenCalledWith(true);
     expect(screen.queryByText('strip')).toBeNull();
-    unmount();
-    show({ target: 'local', stitching: stitching(true) });
-    await open();
-    expect(screen.queryByRole('switch', { name: 'Stitching', hidden: true })).toBeNull();
+  });
+
+  it('asks for a newer app only where that app is the one to stitch', async () => {
+    const cases = [
+      ['local', true, true],
+      ['local', false, false],
+      ['space', true, false]
+    ] as const;
+    for (const [target, on, asked] of cases) {
+      const { unmount } = show({ target, stitching: stitching(on) }, <p>old app</p>);
+      await open();
+      expect(Boolean(screen.queryByText('old app'))).toBe(asked);
+      // The button in the window; the one that opens it is there always.
+      expect(screen.getAllByRole('button', { name: 'Export', hidden: true })).toHaveLength(
+        asked ? 1 : 2
+      );
+      unmount();
+    }
   });
 
   it('leads to the settings when the space has none, and exports nothing', async () => {

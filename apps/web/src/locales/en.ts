@@ -6648,6 +6648,7 @@ export const en = {
   studioRender: 'Rendering',
   studioStitch: 'Stitching',
   studioStitchSettle: 'Set up stitching',
+  studioStitchUpdate: 'Update Soty to stitch on this computer.',
   studioUpload: 'Uploading',
   studioVerify: 'Verifying file',
   studioStopping: 'Stopping…',

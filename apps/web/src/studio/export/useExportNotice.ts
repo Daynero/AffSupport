@@ -28,7 +28,7 @@ export function useExportNotice(model: ExportModel, looking: boolean): void {
     // A video and its stitched one are one piece of work: the stitched one is the news.
     const stitched = new Set(fresh.map(result => result.state === 'done' && result.from));
     const [done, ...more] = fresh.filter(
-      result => result.state === 'done' && !stitched.has(result.materialId ?? '')
+      result => result.state === 'done' && !stitched.has(result.materialId ?? result.id)
     );
     if (done) {
       const { href, show } = done;

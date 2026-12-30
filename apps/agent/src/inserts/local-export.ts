@@ -112,7 +112,7 @@ export class LocalMovieExports {
         ? sanitizeFileName(row.name.replace(/\.mp4$/iu, ''))
         : '';
     if (!source || !options || !name) return null;
-    return this.begin(id, {
+    return this.begin(id, 'downloading', {
       name: () => name,
       folder: async () => {
         // A chosen folder that is gone (a drive that was taken out) is said, not replaced.
@@ -161,7 +161,7 @@ export class LocalMovieExports {
     if (this.jobs.has(id)) return this.status(id);
     if (this.current || !parseRestitchOptions(options)) return null;
     let clean = '';
-    return this.begin(id, {
+    return this.begin(id, 'processing', {
       name: () => `${path.basename(clean, path.extname(clean))} restitched`,
       folder: async () => {
         clean = (await this.deps.saved.file(of)) ?? '';
@@ -186,13 +186,14 @@ export class LocalMovieExports {
   }
   private begin(
     id: string,
+    stage: 'downloading' | 'processing',
     { name, folder, make }: { name(): string; folder(): Promise<string | null>; make: Make }
   ) {
     const controller = new AbortController();
     const { signal } = controller;
     const job: { actor: string | null; status: State } = {
       actor: this.deps.actor(),
-      status: { state: 'running', stage: 'downloading', progress: 0 }
+      status: { state: 'running', stage, progress: 0 }
     };
     if (this.jobs.size >= 32) this.jobs.delete(this.jobs.keys().next().value!);
     this.jobs.set(id, job);

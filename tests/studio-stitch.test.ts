@@ -6,9 +6,14 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(async () => undefined),
   folder: vi.fn(async () => ({ folderId: 'drive', materialId: 'folder' })),
   screens: vi.fn(),
-  prepare: vi.fn()
+  prepare: vi.fn(),
+  health: vi.fn()
 }));
-vi.mock('../apps/web/src/api/client', () => ({ startTeamAgentProcess: vi.fn() }));
+vi.mock('../apps/web/src/api/client', () => ({
+  startTeamAgentProcess: vi.fn(),
+  request: mocks.health
+}));
+vi.mock('../apps/web/src/team/restitch/images', () => ({ ensureRestitchImages: vi.fn() }));
 vi.mock('../apps/web/src/api/team', () => ({
   teamApi: {
     getRestitchDefaults: mocks.defaults,
@@ -28,7 +33,12 @@ vi.mock('../apps/web/src/team/restitch/screens', () => ({
   restitchScreensFor: () => ({ draw: vi.fn() })
 }));
 
-import { drawUnused, noPictures, stitchVideo } from '../apps/web/src/studio/stitch/stitch';
+import {
+  drawUnused,
+  noPictures,
+  stitchOptions,
+  stitchVideo
+} from '../apps/web/src/studio/stitch/stitch';
 import { askStitch, endStitch, takeStitches } from '../apps/web/src/studio/stitch/asks';
 
 const empty = Object.assign(new Error('empty'), { code: 'RESTITCH_POOL_EMPTY' });
@@ -129,6 +139,30 @@ describe('stitchVideo', () => {
     await stitchVideo(request(), failed);
     expect(failed).toHaveBeenCalledTimes(1);
     expect(mocks.cancel).toHaveBeenCalledWith('space', 'op');
+  });
+});
+
+describe('stitchOptions', () => {
+  it('is what a re-stitch of the space is told, with one exact length', async () => {
+    mocks.health.mockResolvedValue({ toolContracts: { localStitch: 1 } });
+    const options = (await stitchOptions(
+      request({ ask: { duration: { low: 10, high: 12 } } })
+    )) as { defaults: { customFinalDurationSeconds: number } };
+    expect(options).toMatchObject({
+      defaults: { operation: 'restitch', finalDurationMode: 'custom', startEnabled: true },
+      prepared: null,
+      screens: [{ slot: 'start' }, { slot: 'end' }],
+      teamId: 'space'
+    });
+    const { customFinalDurationSeconds: length } = options.defaults;
+    expect(length).toBeGreaterThanOrEqual(600);
+    expect(length).toBeLessThanOrEqual(720);
+  });
+
+  it('does not draw a picture for an app that cannot stitch here', async () => {
+    mocks.health.mockResolvedValue({ toolContracts: { inserts: 9 } });
+    await expect(stitchOptions(request())).rejects.toThrow('AGENT_UPDATE_REQUIRED');
+    expect(mocks.screens).not.toHaveBeenCalled();
   });
 });
 

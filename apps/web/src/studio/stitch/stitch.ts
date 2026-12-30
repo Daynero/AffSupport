@@ -5,15 +5,18 @@
  */
 
 import {
+  localStitchSupported,
   RESTITCH_BUILTIN_SCREENS,
+  type HealthResponse,
   type RestitchScreen,
   type TeamRestitchDefaults
 } from '@video-compressor/shared';
-import { startTeamAgentProcess } from '../../api/client';
+import { request, startTeamAgentProcess } from '../../api/client';
 import { teamApi } from '../../api/team';
 import type { FinalDuration } from '../../components/ui/index';
 import { teamErrorCodeOf } from '../../team/errors';
 import { prepareCatalogRestitch } from '../../team/product-catalog/catalog-orchestration';
+import { ensureRestitchImages } from '../../team/restitch/images';
 import {
   prepareRestitchScreens,
   restitchScreensDeps,
@@ -21,10 +24,13 @@ import {
 } from '../../team/restitch/screens';
 import { durationOf, formOf } from '../../team/workspace/restitch/restitch-form';
 
-/** A video of the space that is stitched. */
+/** A video that is stitched: a file of the space, or one an export made on this computer. */
 export interface StitchSource {
+  /** The file's id in the space, or the number of the export that made it here. */
   id: string;
   name: string;
+  /** Absent: the space, as in everything written down before this computer could stitch. */
+  target?: 'space' | 'local';
 }
 
 /** What is asked for: minutes of the last picture, or null for what the space has set. */
@@ -101,6 +107,44 @@ async function drawFor(teamId: string, settings: TeamRestitchDefaults, had: Draw
 /** The settings are off in this space: both the first frame and the last picture. */
 export const STITCH_OFF = 'RESTITCH_NOT_CONFIGURED';
 
+/** What one video is stitched with: the space's settings as they are now, and its pictures. */
+async function planFor(teamId: string, ask: StitchAsk, had: DrawnPictures, signal: AbortSignal) {
+  const settings: TeamRestitchDefaults | null = await teamApi.getRestitchDefaults(teamId);
+  if (!settings) throw new Error(STITCH_OFF);
+  const { defaults, screens } = await drawFor(teamId, settings, had);
+  signal.throwIfAborted();
+  return { defaults, screens, minutes: ask.duration ?? durationOf(formOf(defaults)) };
+}
+
+/**
+ * What Soty is told to stitch a video of this computer with. Drawn anew each time it is sent: the
+ * permits of the pictures do not outlive a long break in the link.
+ */
+export async function stitchOptions({
+  teamId,
+  ask,
+  had,
+  signal
+}: Pick<StitchRequest, 'teamId' | 'ask' | 'had' | 'signal'>): Promise<object> {
+  // Asked of the app that is there now, and before a picture is spent on it.
+  const health = await request<Partial<HealthResponse>>('/api/health', 'GET', signal);
+  if (!localStitchSupported(health.toolContracts ?? {})) throw new Error('AGENT_UPDATE_REQUIRED');
+  const { defaults, screens, minutes } = await planFor(teamId, ask, had, signal);
+  if (screens.kind === 'too-old') throw new Error('AGENT_UPDATE_REQUIRED');
+  if (screens.kind === 'legacy') await ensureRestitchImages(teamId, defaults);
+  const [low, high] = [minutes.low * 60, minutes.high * 60];
+  return {
+    defaults: {
+      ...defaults,
+      operation: 'restitch',
+      finalDurationMode: 'custom',
+      customFinalDurationSeconds: low + Math.floor(Math.random() * (high - low + 1))
+    },
+    prepared: null,
+    ...(screens.kind === 'ready' ? { screens: screens.screens, teamId } : {})
+  };
+}
+
 export interface StitchRequest {
   teamId: string;
   source: StitchSource;
@@ -114,7 +158,7 @@ export interface StitchRequest {
 }
 
 /**
- * Hands the video to Soty and waits for the end. Rejects with what went wrong; an operation that
+ * Hands a video of the space to Soty and waits for the end. Rejects with what went wrong; an operation that
  * was started is then closed, but only after the caller was told why (`failed`).
  */
 export async function stitchVideo(
@@ -124,11 +168,7 @@ export async function stitchVideo(
   let operation: string | null = null;
   let folder: string | null = null;
   try {
-    const settings: TeamRestitchDefaults | null = await teamApi.getRestitchDefaults(teamId);
-    if (!settings) throw new Error(STITCH_OFF);
-    const { defaults, screens } = await drawFor(teamId, settings, had);
-    signal.throwIfAborted();
-    const minutes = ask.duration ?? durationOf(formOf(defaults));
+    const { defaults, screens, minutes } = await planFor(teamId, ask, had, signal);
     const exact = minutes.low === minutes.high;
     await prepareCatalogRestitch({
       teamId,

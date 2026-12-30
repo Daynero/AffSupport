@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   frameMs,
   insertsExportSupported,
+  localStitchSupported,
   reinsertSupported,
   type FoundInserts
 } from '@video-compressor/shared';
@@ -543,6 +544,11 @@ export function InsertsEditor({
             disabled={!(replacing || analysis) || !montage.made || (outdated && !aside)}
             quiet={!begun}
             agent={agentReady && blurReady ? null : <AgentNote />}
+            stitchAgent={
+              localStitchSupported(toolContracts) ? null : (
+                <AgentNote text={t('studioStitchUpdate')} />
+              )
+            }
             onPickFolder={() => setPicking('destination')}
           />
         }

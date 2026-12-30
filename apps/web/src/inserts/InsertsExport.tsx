@@ -20,7 +20,7 @@ import { useMovieExport, type MovieExportOptions } from './useMovieExport';
 export interface InsertsExportProps
   extends
     Omit<MovieExportOptions, 'media' | 'montage' | 'onStitchEnd'>,
-    Pick<ExportPopoverProps, 'disabled' | 'quiet' | 'agent' | 'onPickFolder'> {
+    Pick<ExportPopoverProps, 'disabled' | 'quiet' | 'agent' | 'stitchAgent' | 'onPickFolder'> {
   montage: MontageHandle;
   media: MediaLibrary;
   /** Videos from this computer: one is not exported before the space has it. */
@@ -39,6 +39,7 @@ export function InsertsExport({
   disabled,
   quiet,
   agent,
+  stitchAgent,
   onPickFolder,
   outside,
   ...options
@@ -130,6 +131,7 @@ export function InsertsExport({
       held={held && { percent: upload ?? 0, cancel: () => setHeld(null) }}
       quiet={quiet}
       agent={agent}
+      stitchAgent={stitchAgent}
       onPickFolder={onPickFolder}
       shown={shown}
     />

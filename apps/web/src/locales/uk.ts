@@ -6620,6 +6620,7 @@ export const uk: Record<keyof typeof en, string> = {
   studioRender: 'Рендер',
   studioStitch: 'Зашивка',
   studioStitchSettle: 'Налаштувати зашивку',
+  studioStitchUpdate: 'Оновіть Soty, щоб зашивати на цьому комп’ютері.',
   studioUpload: 'Завантаження в простір',
   studioVerify: 'Перевірка файлу',
   studioStopping: 'Зупиняємо…',

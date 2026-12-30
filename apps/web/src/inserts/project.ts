@@ -496,6 +496,9 @@ function job(value: unknown): value is MovieJob {
       (isObj(value.source) &&
         isStr(value.source.id) &&
         isStr(value.source.name) &&
+        (value.source.target === undefined ||
+          value.source.target === 'space' ||
+          value.source.target === 'local') &&
         stitchAsk(value.source.ask)))
   );
 }

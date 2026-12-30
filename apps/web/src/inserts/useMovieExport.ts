@@ -42,6 +42,7 @@ import { useMovieProgress } from '../studio/export/useMovieProgress';
 import { lastStitch, rememberStitch } from '../studio/stitch/remember';
 import {
   noPictures,
+  stitchOptions,
   stitchVideo,
   STITCH_OFF,
   type StitchAsk,
@@ -109,6 +110,10 @@ const agentHas = async (url: string) => {
     throw caught;
   }
 };
+
+/** What the finished video of an export goes by: its file in the space, or the export itself. */
+const madeAs = ({ id, target, result }: MovieRecord): string | null =>
+  result.state !== 'done' ? null : target === 'local' ? id : (result.materialId ?? null);
 
 /** How long a stopped job of the app may take to clear up after itself. */
 const LET_GO_MS = 15_000;
@@ -196,8 +201,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   const [waiting, setWaiting] = useState<readonly ExportWaiting[]>([]);
   const [preparing, setPreparing] = useState<Preparing | null>(null);
 
-  // Stitched with the space's settings, and only in the space: a file of this computer is not.
-  const stitchWith = stitchOn && target === 'space' ? ask : null;
+  // With the space's settings, wherever the video is saved.
+  const stitchWith = stitchOn ? ask : null;
 
   const live = useRef({ ...options, t, target, ask, stitchWith });
   live.current = { ...options, t, target, ask, stitchWith };
@@ -342,11 +347,13 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           active.id
         );
         // The stitch goes before the variations that wait: one export is finished, then the next.
-        if (active.stitch && final.state === 'done' && final.materialId)
+        const clean = madeAs({ ...active, result: final });
+        if (active.stitch && final.state === 'done' && clean)
           queueStitch(
             active.index,
             {
-              id: final.materialId,
+              id: clean,
+              target: active.target,
               name: final.name || now.voice?.name || now.t('insertsOutputLabel'),
               ask: active.stitch,
               chained: true
@@ -379,6 +386,46 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     if (activeJob.current?.id !== active.id) return true;
     const operation = await teamApi.getOperation(live.current.teamId, active.id).catch(() => null);
     return operation !== null && ['succeeded', 'failed', 'canceled'].includes(operation.state);
+  };
+
+  /**
+   * Hands a job of this computer to the app under its own id, over a break in the link; `make`
+   * gives what is sent, anew when it is sent again. Rejects when the app refused it, never got
+   * it, or the person stopped it. An answer lost on the way does not: the app may have the job,
+   * and the observer finds out.
+   */
+  const handToApp = async (
+    id: string,
+    { signal }: AbortController,
+    path: string,
+    make: (again: boolean) => Promise<object>
+  ) => {
+    const url = '/api/inserts/local/' + id;
+    let sent = false;
+    try {
+      await overLink(
+        async () => {
+          // Sent again only when the agent does not know it: a restarted agent remembers what
+          // it made, but would make it once more if it were told to.
+          if (sent && (await agentHas(url))) return;
+          const body = await make(sent);
+          signal.throwIfAborted();
+          sent = true;
+          await requestBody(path, body);
+        },
+        { signal }
+      );
+      // Stopped while it was being handed over: Soty has it, and is told to stop.
+      if (mounted.current) signal.throwIfAborted();
+    } catch (caught) {
+      if (!sent) throw caught;
+      if (signal.aborted && mounted.current) {
+        // It may have the job, also when it is away now: it is told as soon as it is there.
+        letGo.current = stopLocal(url, lifetime.current?.signal).catch(() => undefined);
+        throw caught;
+      }
+      if (!isLinkBreak(caught) && !signal.aborted) throw caught;
+    }
   };
 
   // ------------------------------------------------------------ one variation, up to its job
@@ -453,41 +500,21 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         const source = await teamApi.requestDownload(now.teamId, voice.id, 'agent');
         if (source.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
         controller.signal.throwIfAborted();
-        const url = '/api/inserts/local/' + attempt.id;
-        let sent = false;
-        try {
-          await overLink(
-            async () => {
-              // Sent again under the same id only when the agent does not know it: a restarted
-              // agent remembers what it made, but would make it once more if it were told to.
-              if (sent && (await agentHas(url))) return;
-              const options = sent ? await again() : run;
-              await assertAppBlurs(options, controller.signal);
-              controller.signal.throwIfAborted();
-              sent = true;
-              await requestBody(url, {
-                source: {
-                  contentKey: voice.id,
-                  grant: source.grant,
-                  transferUrl: source.transferUrl
-                },
-                options,
-                name: outputName
-              });
-            },
-            { signal: controller.signal }
-          );
-          // Stopped while it was being handed over: Soty has it, and is told to stop.
-          if (mounted.current) controller.signal.throwIfAborted();
-        } catch (caught) {
-          if (controller.signal.aborted && mounted.current) {
-            // It may have the job, also when it is away now: it is told as soon as it is there.
-            letGo.current = stopLocal(url, lifetime.current?.signal).catch(() => undefined);
-            throw caught;
+        const { grant, transferUrl } = source;
+        await handToApp(
+          attempt.id,
+          controller,
+          '/api/inserts/local/' + attempt.id,
+          async sentBefore => {
+            const options = sentBefore ? await again() : run;
+            await assertAppBlurs(options, controller.signal);
+            return {
+              source: { contentKey: voice.id, grant, transferUrl },
+              options,
+              name: outputName
+            };
           }
-          // The agent may have it though the answer was lost on the way: the observer finds out.
-          if (!isLinkBreak(caught) && !controller.signal.aborted) throw caught;
-        }
+        );
         uses.current.set(attempt.id, used);
         handedOver = true;
         accepted(attempt);
@@ -562,10 +589,11 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   /** Draws the pictures and hands the finished video over; the end is the observer's, as above. */
   const stitchOne = async ({ variation, source }: WaitingStitch) => {
     const now = live.current;
+    const target = source.target ?? 'space';
     const attempt: MovieJob = {
       id: crypto.randomUUID(),
       index: variation,
-      target: 'space',
+      target,
       started: Date.now(),
       folderId: null,
       device: studioDevice(),
@@ -574,7 +602,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     const controller = new AbortController();
     const mine: Preparing = {
       variation,
-      target: 'space',
+      target,
       part: source.chained ? 'stitch' : null,
       stitching: true,
       controller,
@@ -596,38 +624,51 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       { once: true }
     );
     let active: MovieJob | null = null;
-    await stitchVideo(
-      {
-        teamId: now.teamId,
-        source,
-        ask: source.ask,
-        key: attempt.id,
-        had: pictures.current,
-        signal: controller.signal,
-        started: (id, folderId) => {
-          active = { ...attempt, id, folderId };
-          drawing.current = null;
-          accepted(active);
-        }
-      },
-      caught => {
-        const code = teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');
-        const outcome: MovieOutcome = { state: 'failed', code, message: stitchFailure(caught) };
-        if (active) {
-          // «It did not succeed» says nothing: the operation itself says whether it was stopped.
-          if (code !== 'PROCESS_FAILED') void finish(active, outcome);
-          return;
-        }
-        drawing.current = null;
-        preparingNow.current = null;
-        if (mounted.current) setPreparing(null);
-        const stopped = controller.signal.aborted;
-        trace.current?.(stopped ? 'cancelled' : 'failed', stopped ? 'cancelled' : 'failed');
-        record(attempt, stopped ? { state: 'canceled' } : outcome, false);
-        now.onStitchEnd?.(source);
-        pumpRef.current();
+    const started = (id: string, folderId: string | null) => {
+      active = { ...attempt, id, folderId };
+      drawing.current = null;
+      accepted(active);
+    };
+    const failed = (caught: unknown) => {
+      const code = teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');
+      const outcome: MovieOutcome = { state: 'failed', code, message: stitchFailure(caught) };
+      if (active) {
+        // «It did not succeed» says nothing: the operation itself says whether it was stopped.
+        if (code !== 'PROCESS_FAILED') void finish(active, outcome);
+        return;
       }
-    );
+      drawing.current = null;
+      preparingNow.current = null;
+      if (mounted.current) setPreparing(null);
+      const stopped = controller.signal.aborted;
+      trace.current?.(stopped ? 'cancelled' : 'failed', stopped ? 'cancelled' : 'failed');
+      record(attempt, stopped ? { state: 'canceled' } : outcome, false);
+      now.onStitchEnd?.(source);
+      pumpRef.current();
+    };
+    const { signal } = controller;
+    const { teamId } = now;
+    const had = pictures.current;
+    if (target === 'space')
+      return stitchVideo(
+        { teamId, source, ask: source.ask, key: attempt.id, had, signal, started },
+        failed
+      );
+    try {
+      await orStopped(letGo.current, signal);
+      await handToApp(
+        attempt.id,
+        controller,
+        `/api/inserts/local/${source.id}/stitch`,
+        async () => ({
+          id: attempt.id,
+          options: await stitchOptions({ teamId, ask: source.ask, had, signal })
+        })
+      );
+    } catch (caught) {
+      return failed(caught);
+    }
+    started(attempt.id, null);
   };
 
   const preparer = useRef((item: Waiting) => ('source' in item ? stitchOne(item) : prepare(item)));
@@ -687,14 +728,9 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         queue.current.some(item => 'source' in item && item.source.id === source.id)
       )
         return;
-      const made = now.ledger.results.find(
-        ({ result }) => result.state === 'done' && result.materialId === source.id
-      );
-      queueStitch(
-        made?.index ?? 0,
-        { id: source.id, name: source.name, ask: ask ?? now.ask },
-        false
-      );
+      const made = now.ledger.results.find(entry => madeAs(entry) === source.id);
+      const { id, name, target } = source;
+      queueStitch(made?.index ?? 0, { id, name, target, ask: ask ?? now.ask }, false);
       pump();
     },
     [pump, queueStitch]
@@ -759,14 +795,17 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     );
     return ledger.results.map(record => {
       const { result, source } = record;
+      // The list is on every computer of its author, a file of this one only where it was made.
+      const here = record.target === 'local' && record.device === studioDevice();
+      const made = record.target === 'space' || here ? madeAs(record) : null;
       // What did not come out is stitched again from the same video, and so is a finished one
       // that never was; a stitched video is not stitched a second time.
       const again: MovieJob['source'] | null = source
-        ? result.state === 'done'
-          ? null
-          : source
-        : result.state === 'done' && result.materialId && !stitched.has(result.materialId)
-          ? { id: result.materialId, name: result.name, ask }
+        ? result.state !== 'done' && (record.target === 'space' || here)
+          ? source
+          : null
+        : result.state === 'done' && made && !stitched.has(made)
+          ? { id: made, target: record.target, name: result.name, ask }
           : null;
       const text =
         result.state === 'done'
@@ -774,11 +813,11 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           : result.state === 'canceled'
             ? t('studioCanceled')
             : (result.message ??
-              (source ? stitchFailure(new Error(result.code ?? '')) : null) ??
-              t(
-                RUN_ERROR_KEYS[result.code ?? ''] ??
-                  (result.code === 'destination' ? 'studioCannotSave' : 'studioFailed')
-              ));
+              (result.code === 'destination'
+                ? t('studioCannotSave')
+                : source && result.code !== 'INSERTS_DISK_FULL'
+                  ? stitchFailure(new Error(result.code ?? ''))
+                  : t(RUN_ERROR_KEYS[result.code ?? ''] ?? 'studioFailed')));
       return {
         id: record.id,
         variation: record.index,
@@ -789,9 +828,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         at: record.finishedAt ?? record.started,
         materialId: result.state === 'done' ? (result.materialId ?? null) : null,
         href: linkFor(record),
-        // The list is on every computer of its author, the file only where it was made.
         show:
-          result.state === 'done' && record.target === 'local' && record.device === studioDevice()
+          result.state === 'done' && here
             ? () =>
                 void showMovie(record.id).catch(() =>
                   push({ tone: 'error', text: t('errorFileUnavailable') })

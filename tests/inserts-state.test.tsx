@@ -13,6 +13,7 @@ import {
   type FreeChangesOptions,
   type FreeContext
 } from '../apps/web/src/inserts/useFreeChanges';
+import { studioDevice } from '../apps/web/src/studio/device';
 import { useMovieExport, type Ledger } from '../apps/web/src/inserts/useMovieExport';
 import { usePlan } from '../apps/web/src/inserts/usePlan';
 import { useReading, type ReadingHandle } from '../apps/web/src/inserts/useReading';
@@ -50,6 +51,7 @@ const mocks = vi.hoisted(() => {
     captions: vi.fn(),
     toast: vi.fn(),
     stitch: vi.fn(),
+    stitchOptions: vi.fn(),
     spaceRoot: vi.fn(),
     hooksAndMusic: { hooks: [] as unknown[], music: [] as unknown[] },
     agentPercent: { value: null as number | null },
@@ -66,7 +68,8 @@ vi.mock('../apps/web/src/i18n', () => {
 vi.mock('../apps/web/src/studio/stitch/stitch', () => ({
   STITCH_OFF: 'RESTITCH_NOT_CONFIGURED',
   noPictures: () => ({ start: new Set(), end: new Set() }),
-  stitchVideo: mocks.stitch
+  stitchVideo: mocks.stitch,
+  stitchOptions: (...args: unknown[]) => mocks.stitchOptions(...args)
 }));
 vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => vi.fn() }));
 vi.mock('../apps/web/src/components/toast', () => ({ useToasts: () => ({ push: mocks.toast }) }));
@@ -1383,14 +1386,122 @@ describe('useMovieExport', () => {
       expect(result.current.exporting.waiting).toHaveLength(1);
     });
 
-    it('does not stitch what is made for this computer', async () => {
-      mocks.local.mockImplementation(() => new Promise(() => undefined));
-      const { result } = harness();
-      act(() => result.current.exporting.stitching.setOn(true));
-      act(() => result.current.exporting.setTarget('local'));
-      act(() => result.current.exporting.start([0]));
-      await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(1), { timeout: 3000 });
-      expect(result.current.ledger.job?.stitch ?? null).toBeNull();
+    describe('on this computer', () => {
+      const sent = () => mocks.local.mock.calls.filter(([url]) => /\/stitch$/u.test(String(url)));
+      const running = (of: 'render' | 'stitch') =>
+        waitFor(
+          () => {
+            const job = result().ledger.job;
+            expect(job && (job.source ? 'stitch' : 'render')).toBe(of);
+          },
+          { timeout: 3000 }
+        );
+      let view: ReturnType<typeof harness>;
+      const result = () => view.result.current;
+
+      beforeEach(() => {
+        mocks.local.mockReset().mockResolvedValue({ state: 'running' });
+        mocks.stitchOptions.mockReset().mockResolvedValue({ defaults: 'of the space' });
+        view = harness();
+        act(() => result().exporting.stitching.setOn(true));
+        act(() => result().exporting.setTarget('local'));
+      });
+
+      it('names the clean video by the number of its export, and keeps it', async () => {
+        act(() => result().exporting.start([0, 1]));
+        await running('render');
+        const clean = result().ledger.job!.id;
+        await end({ state: 'done', name: 'a.mp4' });
+        await running('stitch');
+        const job = result().ledger.job!;
+        expect(job).toMatchObject({ target: 'local', source: { id: clean, target: 'local' } });
+        expect(sent()).toEqual([
+          [
+            `/api/inserts/local/${clean}/stitch`,
+            { id: job.id, options: { defaults: 'of the space' } }
+          ]
+        ]);
+        // Nothing of it goes through the space.
+        expect(mocks.stitch).not.toHaveBeenCalled();
+        await end({ state: 'done', name: 'a restitched.mp4' });
+        // Then the next variation, with the same drawn pictures.
+        await running('render');
+        await end({ state: 'done', name: 'b.mp4' });
+        await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 3000 });
+        const [first, second] = mocks.stitchOptions.mock.calls.map(([asked]) => asked.had);
+        expect(second).toBe(first);
+        const { results } = result().exporting;
+        expect(results.find(entry => entry.id === job.id)).toMatchObject({
+          ...{ state: 'done', from: clean, stitch: null, href: null }
+        });
+        expect(results.find(entry => entry.id === clean)!.stitch).toBeNull();
+      });
+
+      it('repeats only the stitch, and says which app it needs', async () => {
+        mocks.stitchOptions.mockRejectedValueOnce(new Error('AGENT_UPDATE_REQUIRED'));
+        act(() => result().exporting.start([0]));
+        await running('render');
+        await end({ state: 'done', name: 'a.mp4' });
+        await waitFor(() => expect(result().exporting.results).toHaveLength(2), { timeout: 3000 });
+        const failed = result().exporting.results.find(entry => entry.state === 'failed')!;
+        expect(failed.text).toBe('teamRestitchAgentTooOld');
+        expect(sent()).toEqual([]);
+        act(() => failed.stitch!());
+        await running('stitch');
+        expect(sent()).toHaveLength(1);
+        // One render, one stitch.
+        expect(mocks.local).toHaveBeenCalledTimes(2);
+      });
+
+      it('sends it again after a break in the link, with pictures drawn anew', async () => {
+        act(() => result().exporting.start([0]));
+        await running('render');
+        mocks.asked.mockImplementation(async (url: string) => {
+          if (url === '/api/inserts/folder') return { folder: null };
+          throw Object.assign(new Error('NOT_FOUND'), { status: 404 });
+        });
+        mocks.local.mockRejectedValueOnce(new Error('CONNECTION_FAILED'));
+        await end({ state: 'done', name: 'a.mp4' });
+        await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 3000 });
+        await linkBack();
+        await running('stitch');
+        expect(mocks.stitchOptions).toHaveBeenCalledTimes(2);
+        const [first, second] = sent().map(([, body]) => (body as { id: string }).id);
+        expect(second).toBe(first);
+      });
+
+      it('stopped while the pictures are drawn, gives nothing to the app', async () => {
+        mocks.stitchOptions.mockImplementation(
+          ({ signal }: { signal: AbortSignal }) =>
+            new Promise((_, reject) =>
+              signal.addEventListener('abort', () => reject(signal.reason as Error))
+            )
+        );
+        act(() => result().exporting.start([0]));
+        await running('render');
+        await end({ state: 'done', name: 'a.mp4' });
+        await waitFor(() => expect(mocks.stitchOptions).toHaveBeenCalled(), { timeout: 3000 });
+        await act(async () => result().exporting.running?.cancel?.());
+        await waitFor(() => expect(result().exporting.running).toBeNull(), { timeout: 3000 });
+        expect(mocks.local).toHaveBeenCalledTimes(1);
+        expect(
+          result()
+            .exporting.results.map(entry => entry.state)
+            .sort()
+        ).toEqual(['canceled', 'done']);
+      });
+
+      it('is offered only where the file is', () => {
+        const made = (device: string): MovieRecord => ({
+          ...{ id: device, target: 'local', index: 0, started: 1, folderId: null, device },
+          result: { state: 'done', name: 'a.mp4' }
+        });
+        const { result: list } = harness(null, [made(studioDevice()), made('another')]);
+        expect(list.current.exporting.results.map(entry => entry.stitch !== null)).toEqual([
+          true,
+          false
+        ]);
+      });
     });
   });
 
