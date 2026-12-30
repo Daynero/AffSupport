@@ -20,7 +20,11 @@ import { insertsJobPrice, translationPrice } from '../packages/shared/src/team/a
 import { TRANSLATION_UNITS_PER_MINUTE } from '../packages/shared/src/team/transcript-translation';
 import { BILLING_CATALOG } from './fixtures/billing';
 
-vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
+const auth = vi.hoisted(() => ({ session: null as object | null }));
+vi.mock('../apps/web/src/auth/AuthContext', () => ({
+  useAuth: () => auth,
+  useOptionalAuth: () => auth
+}));
 vi.mock('../apps/web/src/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
 
 // The referral surfaces follow the payment switch on the server; each case picks its state.
@@ -101,6 +105,21 @@ describe('the open pages', () => {
       )
     );
   }, 30_000);
+
+  it('sends a person who is signed in to their spaces, not to the sign-in', async () => {
+    const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
+    const guest = render(<Pricing />);
+    expect(guest.container.querySelector('header a[href="/login"]')).toBeTruthy();
+    guest.unmount();
+
+    auth.session = {};
+    onTestFinished(() => {
+      auth.session = null;
+    });
+    const { container } = render(<Pricing />);
+    expect(container.querySelector('header a[href="/login"]')).toBeNull();
+    expect(container.querySelector('header a[href="/team?all=1"]')).toBeTruthy();
+  });
 
   it('links to its own parts, and every part is there', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');

@@ -68,7 +68,7 @@ describe('create space wizard', () => {
     const user = userEvent.setup();
     renderSpace(client);
     await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
     expect(
       await screen.findByText(
         'Your current access does not allow saving this space. Check your space permissions and plan.'
@@ -84,16 +84,18 @@ describe('create space wizard', () => {
     renderSpace(client);
 
     await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
-    expect(screen.getByText('Step 1 of 1')).toBeTruthy();
+    // One step is not counted: «Step 1 of 1» with a full bar said nothing.
+    expect(screen.queryByText(/^Step \d/u)).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
     expect(screen.queryByText(/Google Drive/u)).toBeNull();
 
-    // A suggested name is there, and Continue is blocked only once it is cleared.
+    // A suggested name is there, and Create is blocked only once it is cleared.
     const field = screen.getByLabelText(/Space name/) as HTMLInputElement;
     expect(field.value).toBe('My space');
     await user.clear(field);
-    expect(screen.getByRole('button', { name: 'Continue' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Create' })).toHaveProperty('disabled', true);
     await user.type(field, 'Media buyers');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() =>
       expect(client.createR2Space).toHaveBeenCalledWith(
@@ -104,7 +106,7 @@ describe('create space wizard', () => {
     expect(screen.queryByRole('heading', { name: 'Connect a Google Drive folder' })).toBeNull();
   });
 
-  it('at the limit says so before Continue, and offers no Continue', async () => {
+  it('at the limit says so, and Create stays off', async () => {
     const client = wizardClient();
     Object.assign(client, {
       r2SpaceAllowance: vi.fn().mockResolvedValue({ maxSpaces: 1, ownedSpaces: 1 })
@@ -113,7 +115,7 @@ describe('create space wizard', () => {
     renderSpace(client);
     await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
     expect(await screen.findByText('You may have at most 1 space on Soty storage.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Continue' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Create' })).toHaveProperty('disabled', true);
     expect(client.createR2Space).not.toHaveBeenCalled();
   });
 
