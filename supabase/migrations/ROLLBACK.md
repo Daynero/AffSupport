@@ -8577,3 +8577,12 @@ receipts already written may name it.
 Adds the view `public.analytics_crew_spaces` and the column `trial` at the end of
 `public.analytics_billing_invoices`. To take it out, run
 `supabase/rollback/20270423130000_team_trial_analytics.sql`, before that of 20270423110000.
+
+## 20270426100000 — a person's own agent works in Soty through a key
+
+Adds four tables `private.agent_access_*`, the functions behind them, a trigger that marks a line of a
+space's history as an agent's, and the cron job `soty-agent-access-sweep`; no row that exists is
+rewritten. To stop every agent without taking it out:
+`update private.agent_access_keys set revoked_at = now() where revoked_at is null;`. To take it out, take
+the edge function `mcp` out first and run `supabase/rollback/20270426100000_agent_access.sql`: the keys
+and the journal of the agents are lost, what the agents made stays.
