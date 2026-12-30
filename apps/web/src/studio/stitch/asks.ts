@@ -5,7 +5,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import type { StitchSource } from './stitch';
+import type { StitchSource } from './terms';
 
 export interface StitchOnShelf {
   projectId: string;

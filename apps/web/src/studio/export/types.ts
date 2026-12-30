@@ -4,7 +4,7 @@
  */
 
 import type { Picked } from '../montage/types';
-import type { StitchAsk, StitchSource } from '../stitch/stitch';
+import type { StitchAsk, StitchSource } from '../stitch/terms';
 
 export interface ExportRun {
   variation: number;

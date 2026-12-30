@@ -40,14 +40,7 @@ import {
 } from '../studio/export/thisComputer';
 import { useMovieProgress } from '../studio/export/useMovieProgress';
 import { lastStitch, rememberStitch } from '../studio/stitch/remember';
-import {
-  noPictures,
-  stitchOptions,
-  stitchVideo,
-  STITCH_OFF,
-  type StitchAsk,
-  type StitchSource
-} from '../studio/stitch/stitch';
+import { noPictures, STITCH_OFF, type StitchAsk, type StitchSource } from '../studio/stitch/terms';
 import type { MontageHandle } from '../studio/montage/useMontage';
 import type { MediaLibrary, MontageDoc, Picked } from '../studio/montage/types';
 import { buildTeamRoute } from '../team/routes';
@@ -649,12 +642,14 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     const { signal } = controller;
     const { teamId } = now;
     const had = pictures.current;
-    if (target === 'space')
-      return stitchVideo(
-        { teamId, source, ask: source.ask, key: attempt.id, had, signal, started },
-        failed
-      );
     try {
+      const { stitchOptions, stitchVideo } = await import('../studio/stitch/stitch');
+      signal.throwIfAborted();
+      if (target === 'space')
+        return await stitchVideo(
+          { teamId, source, ask: source.ask, key: attempt.id, had, signal, started },
+          failed
+        );
       await orStopped(letGo.current, signal);
       await handToApp(
         attempt.id,

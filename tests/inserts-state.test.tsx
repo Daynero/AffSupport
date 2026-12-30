@@ -66,8 +66,6 @@ vi.mock('../apps/web/src/i18n', () => {
   return { useI18n: () => ({ t, language: 'uk' }), creditsCountKey: () => 'x' };
 });
 vi.mock('../apps/web/src/studio/stitch/stitch', () => ({
-  STITCH_OFF: 'RESTITCH_NOT_CONFIGURED',
-  noPictures: () => ({ start: new Set(), end: new Set() }),
   stitchVideo: mocks.stitch,
   stitchOptions: (...args: unknown[]) => mocks.stitchOptions(...args)
 }));

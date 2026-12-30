@@ -22,7 +22,7 @@ import {
 } from '../../team/workspace/restitch/restitch-settings-cache';
 import { useRestitchClips } from '../../team/workspace/restitch/useRestitchClips';
 import { useRestitchTimelineLabels } from '../../team/workspace/restitch/useRestitchTimelineLabels';
-import type { StitchAsk } from './stitch';
+import type { StitchAsk } from './terms';
 
 /** Whether the videos can be stitched: `off` when the space has both ends switched off. */
 export type StitchReady = 'reading' | 'ready' | 'off';

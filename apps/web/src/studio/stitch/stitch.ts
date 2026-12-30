@@ -2,18 +2,18 @@
  * Stitching a finished video of the Studio with the space's own re-stitch: its pictures, its
  * lengths, its «Restitched» folder and its name. There is no second stitch here. The clean video
  * stays where it was saved, so a stitch that failed is made again without the render.
+ *
+ * Loaded when a video is stitched, not with the montage: what the montage names is in `terms.ts`.
  */
 
 import {
   localStitchSupported,
   RESTITCH_BUILTIN_SCREENS,
   type HealthResponse,
-  type RestitchScreen,
   type TeamRestitchDefaults
 } from '@video-compressor/shared';
 import { request, startTeamAgentProcess } from '../../api/client';
 import { teamApi } from '../../api/team';
-import type { FinalDuration } from '../../components/ui/index';
 import { teamErrorCodeOf } from '../../team/errors';
 import { prepareCatalogRestitch } from '../../team/product-catalog/catalog-orchestration';
 import { ensureRestitchImages } from '../../team/restitch/images';
@@ -23,24 +23,7 @@ import {
   restitchScreensFor
 } from '../../team/restitch/screens';
 import { durationOf, formOf } from '../../team/workspace/restitch/restitch-form';
-
-/** A video that is stitched: a file of the space, or one an export made on this computer. */
-export interface StitchSource {
-  /** The file's id in the space, or the number of the export that made it here. */
-  id: string;
-  name: string;
-  /** Absent: the space, as in everything written down before this computer could stitch. */
-  target?: 'space' | 'local';
-}
-
-/** What is asked for: minutes of the last picture, or null for what the space has set. */
-export interface StitchAsk {
-  duration: FinalDuration | null;
-}
-
-/** The pictures the videos made one after another have had: each of them gets its own. */
-export type DrawnPictures = Record<RestitchScreen['slot'], Set<string>>;
-export const noPictures = (): DrawnPictures => ({ start: new Set(), end: new Set() });
+import { STITCH_OFF, type DrawnPictures, type StitchAsk, type StitchSource } from './terms';
 
 const isPoolEmpty = (error: unknown) => teamErrorCodeOf(error) === 'RESTITCH_POOL_EMPTY';
 
@@ -103,9 +86,6 @@ async function drawFor(teamId: string, settings: TeamRestitchDefaults, had: Draw
     screens
   };
 }
-
-/** The settings are off in this space: both the first frame and the last picture. */
-export const STITCH_OFF = 'RESTITCH_NOT_CONFIGURED';
 
 /** A video of the Studio is whole: Soty does not look for an old screen in its last seconds. */
 const FRESH = { fresh: true } as const;

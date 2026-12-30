@@ -34,12 +34,8 @@ vi.mock('../apps/web/src/team/restitch/screens', () => ({
   restitchScreensFor: () => ({ draw: vi.fn() })
 }));
 
-import {
-  drawUnused,
-  noPictures,
-  stitchOptions,
-  stitchVideo
-} from '../apps/web/src/studio/stitch/stitch';
+import { drawUnused, stitchOptions, stitchVideo } from '../apps/web/src/studio/stitch/stitch';
+import { noPictures } from '../apps/web/src/studio/stitch/terms';
 import { askStitch, endStitch, takeStitches } from '../apps/web/src/studio/stitch/asks';
 
 const empty = Object.assign(new Error('empty'), { code: 'RESTITCH_POOL_EMPTY' });
