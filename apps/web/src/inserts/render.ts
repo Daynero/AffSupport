@@ -85,8 +85,12 @@ export const appRendersAny = (
   !docs.length ||
   docs.some(doc => doc.tracks.insertsHidden || !runBlurs(doc));
 
-async function clipTicket(space: string, materialId: string): Promise<AgentTransfer> {
-  const grant = await teamApi.requestDownload(space, materialId, 'agent');
+async function clipTicket(
+  space: string,
+  materialId: string,
+  signal: AbortSignal
+): Promise<AgentTransfer> {
+  const grant = await teamApi.requestDownload(space, materialId, 'agent', signal);
   if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
   return { transferUrl: grant.transferUrl, grant: grant.grant };
 }
@@ -104,6 +108,8 @@ export interface RenderRunInput {
   /** What the space knows of a clip; one it no longer has cannot be rendered. */
   facts(key: string): Pick<ClipFacts, 'gone' | 'space'> | null | undefined;
   signal: AbortSignal;
+  /** Whose video it is, for the app to keep it when only its upload fails. */
+  montage?: InsertsRunOptions['montage'];
   /** How many of the clips' permits are here, of how many. */
   onGrants?(count: number, total: number): void;
 }
@@ -166,7 +172,7 @@ export async function renderRunOf(input: RenderRunInput): Promise<RenderRun> {
   await mapLimited(keys, GRANTS_AT_ONCE, async key => {
     signal.throwIfAborted();
     // A clip of the team's is taken from the space it lies in.
-    transfers.set(key, await clipTicket(input.facts(key)?.space ?? teamId, key));
+    transfers.set(key, await clipTicket(input.facts(key)?.space ?? teamId, key, signal));
     input.onGrants?.(transfers.size, keys.length);
   });
   signal.throwIfAborted();
@@ -179,6 +185,7 @@ export async function renderRunOf(input: RenderRunInput): Promise<RenderRun> {
     musicVolume: doc.tracks.musicMuted ? 0 : doc.musicVolume,
     captionsId,
     transfers,
+    ...(input.montage ? { montage: input.montage } : {}),
     ...(reinsert ? { reinsert, crf: REINSERT_EXPORT_CRF } : {})
   });
   const again = async () => (handCaptions ? { ...run, captionsId: await handCaptions() } : run);

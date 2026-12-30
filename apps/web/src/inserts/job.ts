@@ -332,6 +332,7 @@ export function exportRunOptions(input: {
   crf?: number;
   /** Replace-inserts mode (088): the finished video's frame rate and burned captions. */
   reinsert?: NonNullable<InsertsRunOptions['reinsert']>;
+  montage?: InsertsRunOptions['montage'];
 }): InsertsRunOptions {
   const keys = clipsOfExport(input);
   const clips = keys.map(key => {
@@ -349,7 +350,8 @@ export function exportRunOptions(input: {
     musicVolume: input.musicVolume,
     crf: input.crf ?? INSERTS_EXPORT_CRF,
     captionsId: input.captionsId,
-    ...(input.reinsert ? { reinsert: input.reinsert } : {})
+    ...(input.reinsert ? { reinsert: input.reinsert } : {}),
+    ...(input.montage ? { montage: input.montage } : {})
   };
   const parsed = parseInsertsRunOptions(candidate);
   if (!parsed) throw new Error('INSERTS_OPTIONS_INVALID');

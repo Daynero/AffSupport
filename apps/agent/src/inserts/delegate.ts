@@ -19,6 +19,7 @@ import {
   type TeamTransferGrant
 } from '@video-compressor/shared';
 import { gridFrameRate, probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
+import { diagnostics } from '../server/diagnostics-log.js';
 import type {
   TeamProcessDelegate,
   TeamProcessDelegateInput,
@@ -26,6 +27,7 @@ import type {
 } from '../team-bridge/process.js';
 import type { DownloadedTeamSource } from '../team-bridge/transfer.js';
 import type { InsertsCaptionsStore } from './captions-store.js';
+import { movieKey, type KeptMovies } from './kept-movies.js';
 import { renderInsertsVariation, type RenderVariationRequest } from './render.js';
 
 /** One b-roll clip is a few seconds of phone video; a music track may be longer. */
@@ -37,6 +39,8 @@ const DOWNLOADS_AT_ONCE = 4;
 export interface InsertsDelegateDependencies {
   transfer: Pick<TeamProcessTransfer, 'downloadSource'>;
   captions: Pick<InsertsCaptionsStore, 'get'>;
+  /** Finished videos whose upload failed; without it every run renders. */
+  kept?: Pick<KeptMovies, 'take' | 'keep' | 'drop' | 'release'>;
   probe?: (file: string) => Promise<MediaInfo>;
   render?: (request: RenderVariationRequest) => ReturnType<typeof renderInsertsVariation>;
   threads?: () => number | null;
@@ -76,6 +80,7 @@ export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamPr
     };
     try {
       const files = new Map<string, string>();
+      const contents = new Map<string, DownloadedTeamSource>();
       // Several at once: the permits of hundreds of clips run out together, minutes from now.
       const failed = new AbortController();
       const signal = AbortSignal.any([input.signal, failed.signal]);
@@ -87,6 +92,7 @@ export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamPr
           const downloaded = await downloadClip(deps.transfer, { ...input, signal }, clip, index);
           downloads.push(downloaded);
           files.set(clip.key, downloaded.file);
+          contents.set(clip.key, downloaded);
           input.onProgress((files.size / options.clips.length) * DOWNLOAD_SHARE);
         }
       };
@@ -102,6 +108,37 @@ export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamPr
       );
       input.signal.throwIfAborted();
       if (failure) throw (failure as { error: unknown }).error;
+      const { montage } = options;
+      const kept = montage ? deps.kept : undefined;
+      const key = kept ? movieKey(options, input, contents, captions) : null;
+      const ready = kept && key ? await kept.take(montage!, key).catch(() => null) : null;
+      if (ready) {
+        diagnostics.record('team', 'kept_movie_used', { operationId: input.operationId });
+        input.onProgress(100);
+      }
+      /** Both a video just made and one that was waiting here end the same way. */
+      const settle = (file: string) => async (again: boolean) => {
+        if (!kept || !montage) return;
+        try {
+          if (!again || !key) {
+            kept.release(file);
+            await kept.drop(montage);
+            return;
+          }
+          await kept.keep(montage, key, file);
+          diagnostics.record('team', 'movie_kept', { operationId: input.operationId });
+        } catch {
+          diagnostics.record('team', 'movie_not_kept', { operationId: input.operationId });
+        }
+      };
+      if (ready)
+        return {
+          file: ready.file,
+          mimeType: 'video/mp4',
+          sizeBytes: ready.sizeBytes,
+          cleanup: finished,
+          settle: settle(ready.file)
+        };
       const request = await renderRequest(options, files, main, input, probe);
       const result = await render({
         ...request,
@@ -123,9 +160,14 @@ export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamPr
         file: request.outputPath,
         mimeType: 'video/mp4',
         sizeBytes: output.size,
-        cleanup: finished
+        cleanup: finished,
+        settle: settle(request.outputPath)
       };
     } catch (error) {
+      // Cancelled before there was a video to settle: the one that waited here is not wanted.
+      if (options.montage && input.signal.reason instanceof Error)
+        if (input.signal.aborted && input.signal.reason.message === 'PROCESS_CANCELED')
+          await deps.kept?.drop(options.montage).catch(() => undefined);
       await finished();
       if (isDiskFull(error)) throw new InsertsRunError('INSERTS_DISK_FULL');
       throw error;

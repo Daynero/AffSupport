@@ -58,6 +58,8 @@ const MAX_SOURCE_REFRESHES = 48;
 const MAX_PART_ATTEMPTS = 4;
 /** Waits before a safe step is asked again, in `retryDelayMs`: about forty seconds in all. */
 const EDGE_RETRY_STEPS: readonly number[] = [1, 2, 4, 8, 12, 12];
+/** Requests that hang before they fail are not asked for longer than this after the first one. */
+const EDGE_RETRY_MAX_MS = 60_000;
 const OUTPUT_UPLOAD_PROTOCOL = 3;
 /** The version of `/process/output/copy` this agent speaks; a server names its own at the start. */
 const PART_COPY_PROTOCOL = 1;
@@ -362,6 +364,7 @@ export class SpaceR2Transfer {
     throwIfAborted(signal);
     const facts = await spaceContentOfFile(request.file, request.sizeBytes, signal);
     const ticket = request.finalizeGrant.ticket;
+    const link = new LinkWaits(request.onWaiting);
     const started = await this.#asked(
       `${base}/process/output/start`,
       {
@@ -373,7 +376,8 @@ export class SpaceR2Transfer {
         derivatives: [],
         outputUploadProtocolVersion: OUTPUT_UPLOAD_PROTOCOL
       },
-      signal
+      signal,
+      link
     );
     if (!isRecord(started) || typeof started.uploadId !== 'string')
       throw new Error('INVALID_RESPONSE');
@@ -393,6 +397,7 @@ export class SpaceR2Transfer {
           facts,
           partCopyOf(started.partCopy),
           arrival,
+          link,
           signal
         );
       } else if (started.kind !== 'exists') {
@@ -410,7 +415,8 @@ export class SpaceR2Transfer {
           // 071 on R2: a background re-stitch's finding, bound to the content id it read.
           ...(request.restitchPrep ? { restitchPrep: request.restitchPrep } : {})
         },
-        signal
+        signal,
+        link
       );
       if (
         !isRecord(finalized) ||
@@ -522,6 +528,7 @@ export class SpaceR2Transfer {
     facts: { partMd5s: string[]; contentId: string },
     copyBatch: number | null,
     arrival: Arrival,
+    link: LinkWaits,
     signal: AbortSignal
   ): Promise<void> {
     const journal = await this.#readJournal(request.operationId, {
@@ -582,7 +589,7 @@ export class SpaceR2Transfer {
       const send = async (parts: readonly { partNumber: number; md5: string }[]) => {
         for (let index = 0; index < parts.length; index += SPACE_STORAGE_LIMITS.partUrlBatch) {
           const batch = parts.slice(index, index + SPACE_STORAGE_LIMITS.partUrlBatch);
-          let urls = await this.#signParts(base, request, uploadId, batch, signal);
+          let urls = await this.#signParts(base, request, uploadId, batch, link, signal);
           const queue = [...batch];
           const width = this.#concurrency();
           let resigned = false;
@@ -590,27 +597,42 @@ export class SpaceR2Transfer {
             while (queue.length > 0) {
               throwIfAborted(signal);
               const part = queue.shift()!;
-              let attempts = 0;
-              for (;;) {
-                attempts += 1;
-                const outcome = await this.#putPart(
-                  handle,
-                  request.sizeBytes,
-                  part,
-                  urls.get(part.partNumber)!,
-                  signal
-                );
-                if (outcome === 'ok') break;
-                if (outcome === 'expired' && !resigned) {
-                  // The signed URLs lapsed (10 minutes) under a slow link: sign what is left once.
-                  resigned = true;
-                  urls = await this.#signParts(base, request, uploadId, [part, ...queue], signal);
-                  continue;
-                }
-                if (outcome === 'mismatch') throw fixed('CHECKSUM_MISMATCH');
-                if (attempts >= MAX_PART_ATTEMPTS || outcome === 'expired')
+              let busy = 0;
+              const wait = link.step(this.#retryDelayMs);
+              try {
+                for (;;) {
+                  const outcome = await this.#putPart(
+                    handle,
+                    request.sizeBytes,
+                    part,
+                    urls.get(part.partNumber)!,
+                    signal
+                  );
+                  if (outcome === 'ok') break;
+                  if (outcome === 'expired' && !resigned) {
+                    // The signed URLs lapsed (10 minutes) under a slow link: sign what is left once.
+                    resigned = true;
+                    urls = await this.#signParts(
+                      base,
+                      request,
+                      uploadId,
+                      [part, ...queue],
+                      link,
+                      signal
+                    );
+                    continue;
+                  }
+                  if (outcome === 'mismatch') throw fixed('CHECKSUM_MISMATCH');
+                  if (outcome === 'away') {
+                    if (await wait.pause(signal)) continue;
+                  } else if (outcome === 'busy' && ++busy < MAX_PART_ATTEMPTS) {
+                    await pause(this.#retryDelayMs * Math.min(busy, 2), signal);
+                    continue;
+                  }
                   throw new Error('STORAGE_UNAVAILABLE');
-                await pause(this.#retryDelayMs * Math.min(attempts, 2), signal);
+                }
+              } finally {
+                wait.over();
               }
               journal.etags[String(part.partNumber)] = part.md5;
               await this.#writeJournal(journal);
@@ -668,6 +690,7 @@ export class SpaceR2Transfer {
     request: TeamResultUploadRequest,
     uploadId: string,
     parts: readonly { partNumber: number; md5: string }[],
+    link: LinkWaits,
     signal: AbortSignal
   ): Promise<Map<number, string>> {
     const value = await this.#asked(
@@ -678,7 +701,8 @@ export class SpaceR2Transfer {
         uploadId,
         parts: parts.map(part => ({ partNumber: part.partNumber, md5: part.md5 }))
       },
-      signal
+      signal,
+      link
     );
     const urls = new Map<number, string>();
     if (isRecord(value) && Array.isArray(value.parts))
@@ -697,7 +721,7 @@ export class SpaceR2Transfer {
     part: { partNumber: number; md5: string },
     url: string,
     signal: AbortSignal
-  ): Promise<'ok' | 'retry' | 'expired' | 'mismatch'> {
+  ): Promise<'ok' | 'away' | 'busy' | 'refused' | 'expired' | 'mismatch'> {
     const range = spacePartRange(totalBytes, part.partNumber);
     const contentMd5 = spaceMd5HexToBase64(part.md5);
     if (!contentMd5) throw new Error('INVALID_RESPONSE');
@@ -719,7 +743,7 @@ export class SpaceR2Transfer {
       });
     } catch (error) {
       throwIfAborted(signal);
-      if (error instanceof TypeError) return 'retry';
+      if (error instanceof TypeError) return 'away';
       throw error;
     }
     await response.body?.cancel().catch(() => undefined);
@@ -727,8 +751,9 @@ export class SpaceR2Transfer {
     // or the link damaged it. Never retried into a commit.
     if (response.status === 400) return 'mismatch';
     if (response.status === 403) return 'expired';
-    if (response.status === 429 || response.status >= 500) return 'retry';
-    if (response.status !== 200) return 'retry';
+    if (AWAY_STATUSES.has(response.status)) return 'away';
+    if (response.status === 429 || response.status >= 500) return 'busy';
+    if (response.status !== 200) return 'refused';
     const etag = normalizePartEtag(response.headers.get('etag'));
     if (etag !== part.md5) return 'mismatch';
     return 'ok';
@@ -807,16 +832,24 @@ export class SpaceR2Transfer {
    * nothing, and finalization answers the same twice. The storage's functions are away for some
    * seconds whenever they are laid out anew or restarted; a finished video outlives that.
    */
-  async #asked(url: string, body: unknown, signal: AbortSignal): Promise<unknown> {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await this.#edge(url, body, signal);
-      } catch (error) {
-        throwIfAborted(signal);
-        const wait = EDGE_RETRY_STEPS[attempt];
-        if (wait === undefined || !isAway(error)) throw mapped(error);
-        await pause(this.#retryDelayMs * wait, signal);
+  async #asked(
+    url: string,
+    body: unknown,
+    signal: AbortSignal,
+    link: LinkWaits = new LinkWaits()
+  ): Promise<unknown> {
+    const wait = link.step(this.#retryDelayMs);
+    try {
+      for (;;) {
+        try {
+          return await this.#edge(url, body, signal);
+        } catch (error) {
+          throwIfAborted(signal);
+          if (!isAway(error) || !(await wait.pause(signal))) throw mapped(error);
+        }
       }
+    } finally {
+      wait.over();
     }
   }
 
@@ -847,7 +880,7 @@ export class SpaceR2Transfer {
           : undefined;
       throw Object.assign(new Error(code), {
         retryable: flag,
-        away: flag !== false && [502, 503, 504].includes(response.status)
+        away: flag !== false && AWAY_STATUSES.has(response.status)
       });
     }
     if (!isRecord(payload) || payload.ok !== true || !('value' in payload))
@@ -1017,6 +1050,39 @@ function retryable(error: unknown): boolean {
     (error instanceof Error &&
       (error.message === 'STORAGE_UNAVAILABLE' || error.message === 'RATE_LIMITED'))
   );
+}
+
+/** The gateway answered for a function that was not there. */
+const AWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
+
+/**
+ * Tells once that an upload waits for the link, and once that it no longer does: its parts are
+ * sent several at a time, and each may be waiting on its own.
+ */
+class LinkWaits {
+  #waiting = 0;
+  constructor(private readonly tell: (waiting: boolean) => void = () => undefined) {}
+
+  /** One request asked until it is answered: `pause` waits before the next try, `over` ends it. */
+  step(unitMs: number): { pause(signal: AbortSignal): Promise<boolean>; over(): void } {
+    let tries = 0;
+    let brokenAt = 0;
+    return {
+      /** False when it was asked long enough. */
+      pause: async signal => {
+        const wait = EDGE_RETRY_STEPS[tries];
+        if (tries === 0) brokenAt = Date.now();
+        if (wait === undefined || Date.now() - brokenAt >= EDGE_RETRY_MAX_MS) return false;
+        if (tries === 0 && ++this.#waiting === 1) this.tell(true);
+        tries += 1;
+        await pause(unitMs * wait, signal);
+        return true;
+      },
+      over: () => {
+        if (tries > 0 && --this.#waiting === 0) this.tell(false);
+      }
+    };
+  }
 }
 
 /** Nobody answered: the link broke, or the gateway had no function behind it. A refusal is not. */

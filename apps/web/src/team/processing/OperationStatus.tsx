@@ -7,6 +7,8 @@ import { RefusalAlert } from '../pool/RefusalAlert';
 export interface LocalTeamProgress {
   stage: string;
   progress: number | null;
+  /** The upload waits for the storage to answer again. */
+  waiting?: boolean;
 }
 
 export function OperationStatus({

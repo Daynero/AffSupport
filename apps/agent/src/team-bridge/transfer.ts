@@ -114,6 +114,8 @@ export interface TeamResultUploadRequest {
    */
   restitchPrep?: TeamRestitchPrepReport;
   onProgress?: (completed: number, total: number) => void;
+  /** The storage is away and is asked again (true), or it answered or was given up (false). */
+  onWaiting?: (waiting: boolean) => void;
 }
 
 export interface TeamTransferClientOptions {

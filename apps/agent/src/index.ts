@@ -111,6 +111,7 @@ import { InsertsAnalyzer } from './inserts/analyze.js';
 import { ReinsertScanner } from './reinsert/scan.js';
 import { InsertsCaptionsStore } from './inserts/captions-store.js';
 import { createInsertsDelegate } from './inserts/delegate.js';
+import { KeptMovies } from './inserts/kept-movies.js';
 import { TeamScreenCache } from './team-bridge/screen-cache.js';
 import { TeamPosterBridge } from './team-bridge/poster.js';
 import { SpaceDerivativeBridge } from './team-bridge/r2-derivatives.js';
@@ -786,6 +787,7 @@ const restitchDelegate = createRestitchDelegate({
 /* The inserts page (2026-12-12): caption pictures wait here for the export that names them,
    and the voiceover's words are read through the same cached transfer as the run. */
 const insertsCaptions = new InsertsCaptionsStore();
+const keptMovies = new KeptMovies();
 const insertsAnalyzer = new InsertsAnalyzer({ transfer: teamCachedTransfer });
 const reinsertScanner = new ReinsertScanner({ transfer: teamCachedTransfer });
 const teamDelegates = {
@@ -798,6 +800,7 @@ const teamDelegates = {
   inserts: createInsertsDelegate({
     transfer: teamCachedTransfer,
     captions: insertsCaptions,
+    kept: keptMovies,
     threads: () => activeThreadBudget()
   })
 };
@@ -1262,7 +1265,12 @@ const modules = createToolModules({
     library: creativeLibraryProcessBridge,
     restitch: teamRestitchPrepareBridge,
     trimUpload: restitchDelegate,
-    inserts: { local: localMovies, analyzer: insertsAnalyzer, captions: insertsCaptions },
+    inserts: {
+      local: localMovies,
+      analyzer: insertsAnalyzer,
+      captions: insertsCaptions,
+      kept: keptMovies
+    },
     reinsert: { scanner: reinsertScanner },
     events: teamEvents
   }
@@ -1595,6 +1603,8 @@ try {
   nativeUpdates?.afterListening();
   // Only now: a second copy of the app gets no port, and must not remove what the first one makes.
   void localMovies.clear();
+  void keptMovies.sweep();
+  setInterval(() => void keptMovies.sweep(), 60 * 60_000).unref();
   void resumeAfterCrash();
   void teamRunJournal.removeLeftovers();
   // Again later: a drive comes back, a scanner lets go. Nothing is read when nothing is left.

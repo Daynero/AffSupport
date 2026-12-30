@@ -9,6 +9,9 @@ export interface TeamLocalOperationProgress {
   state: TeamLocalOperationState;
   stage: TeamLocalOperationStage;
   progress: number;
+  /** The upload waits for the storage to answer again. A field and not a stage: an older page
+   * knows only the stages it was made with. */
+  waiting?: true;
   errorCode: string | null;
   updatedAt: string;
 }
@@ -33,7 +36,9 @@ export class TeamOperationEvents {
 
   update(
     operationId: string,
-    patch: Omit<Partial<TeamLocalOperationProgress>, 'operationId' | 'updatedAt'>
+    patch: Omit<Partial<TeamLocalOperationProgress>, 'operationId' | 'updatedAt' | 'waiting'> & {
+      waiting?: boolean;
+    }
   ): TeamLocalOperationProgress {
     if (!/^[A-Za-z0-9._:-]{1,160}$/u.test(operationId)) throw new Error('INVALID_INPUT');
     const current = this.#operations.get(operationId);
@@ -43,11 +48,16 @@ export class TeamOperationEvents {
       100,
       Math.max(current?.progress ?? 0, Math.round(patch.progress ?? 0))
     );
+    // It holds while its stage does: a part that did arrive says nothing of the ones that wait.
+    const waiting =
+      state === 'running' &&
+      (patch.waiting ?? (stage === current?.stage && current?.waiting === true));
     const next: TeamLocalOperationProgress = {
       operationId,
       state,
       stage,
       progress: state === 'succeeded' ? 100 : progress,
+      ...(waiting ? { waiting } : {}),
       errorCode: patch.errorCode === undefined ? (current?.errorCode ?? null) : patch.errorCode,
       updatedAt: new Date().toISOString()
     };

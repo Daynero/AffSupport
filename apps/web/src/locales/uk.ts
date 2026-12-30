@@ -6707,6 +6707,7 @@ export const uk: Record<keyof typeof en, string> = {
   studioStitchSettle: 'Налаштувати зашивку',
   studioStitchUpdate: 'Оновіть Soty, щоб зашивати на цьому комп’ютері.',
   studioUpload: 'Завантаження в простір',
+  studioUploadWaits: 'Завантаження чекає зв’язку',
   studioVerify: 'Перевірка файлу',
   studioStopping: 'Зупиняємо…',
   studioDownload: 'Завантаження з простору',
