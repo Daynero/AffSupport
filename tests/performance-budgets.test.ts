@@ -755,6 +755,17 @@ const FEATURE_BETA_189_SHARED_ALLOWANCE = 3_785;
 // the growth exactly, with no room added for a build's own spread.
 const FEATURE_STUDIO_189_SHARED_ALLOWANCE = 17_725;
 const FEATURE_STUDIO_189_LAUNCH_ALLOWANCE = 1_158;
+// studio-189, the second laying on the beta, 2026-12-30: the Studio's panel made anew, «Export» with the
+// re-stitch in it, the team's pictures and videos of a re-stitch at their levels, the order of the
+// Studio's projects, the budget in the side panel of a launch, and what the walk over the beta found.
+// The Studio's library of media is asked for only where the levels are drawn, so the space opens
+// without it. No new dependency.
+// MEASURED in CI (run 52819877735), gzip, 6841639ee against bfbc0ecf0: total 2 304 424 -> 2 328 214 =
+// +23 790 B on Windows, +23 780 B on Linux; shared/existing 2 149 850 -> 2 173 444 = +23 594 B, the
+// exclusive Launch graph 111 593 -> 111 791 = +198 B. Allowed by the orchestrator (t10k) the same day:
+// the growth exactly, with no room added for a build's own spread.
+const FEATURE_STUDIO_189B_SHARED_ALLOWANCE = 23_594;
+const FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE = 198;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -1024,6 +1035,7 @@ describeRequiring(
         FEATURE_100_101_SHARED_ALLOWANCE +
         FEATURE_BETA_189_SHARED_ALLOWANCE +
         FEATURE_STUDIO_189_SHARED_ALLOWANCE +
+        FEATURE_STUDIO_189B_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1036,6 +1048,7 @@ describeRequiring(
         FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
         FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE +
         FEATURE_STUDIO_189_LAUNCH_ALLOWANCE +
+        FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
@@ -1107,7 +1120,8 @@ describeRequiring(
             FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
             FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
             FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE +
-            FEATURE_STUDIO_189_LAUNCH_ALLOWANCE
+            FEATURE_STUDIO_189_LAUNCH_ALLOWANCE +
+            FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE
         );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -1143,7 +1157,8 @@ describeRequiring(
             FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
             FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
             FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE +
-            FEATURE_STUDIO_189_LAUNCH_ALLOWANCE
+            FEATURE_STUDIO_189_LAUNCH_ALLOWANCE +
+            FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE
         );
       expect
         .soft(
@@ -1222,6 +1237,7 @@ describeRequiring(
             FEATURE_100_101_SHARED_ALLOWANCE +
             FEATURE_BETA_189_SHARED_ALLOWANCE +
             FEATURE_STUDIO_189_SHARED_ALLOWANCE +
+            FEATURE_STUDIO_189B_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1324,6 +1340,7 @@ describeRequiring(
             FEATURE_100_101_SHARED_ALLOWANCE +
             FEATURE_BETA_189_SHARED_ALLOWANCE +
             FEATURE_STUDIO_189_SHARED_ALLOWANCE +
+            FEATURE_STUDIO_189B_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1392,6 +1409,7 @@ describeRequiring(
         FEATURE_100_101_SHARED_ALLOWANCE +
         FEATURE_BETA_189_SHARED_ALLOWANCE +
         FEATURE_STUDIO_189_SHARED_ALLOWANCE +
+        FEATURE_STUDIO_189B_SHARED_ALLOWANCE +
         RELEASE_187_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
