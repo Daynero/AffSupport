@@ -13,12 +13,15 @@ export function cardSelectionRange(
     : ids.slice(Math.min(start, end), Math.max(start, end) + 1);
 }
 
-/** The keys belong to a field, an open menu or a window, or to text that is selected. */
+/**
+ * The keys belong to a field, an open menu or a window, or to text that is selected. Not to a
+ * checkbox: the one that has just ticked a card keeps the focus, and Escape is pressed next.
+ */
 export function cardShortcutBlocked(target: EventTarget | null): boolean {
   return Boolean(
     (target instanceof Element &&
       target.closest(
-        'input,textarea,select,[contenteditable="true"],[role="textbox"],[role="combobox"]'
+        'input:not([type="checkbox"]),textarea,select,[contenteditable="true"],[role="textbox"],[role="combobox"]'
       )) ||
     document.querySelector('[role="dialog"],[role="menu"],[role="listbox"]') ||
     window.getSelection()?.toString()
