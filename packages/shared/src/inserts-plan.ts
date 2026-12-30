@@ -17,6 +17,7 @@
  */
 
 import type { InsertsAiPlan } from './inserts-ask.js';
+import { apportion, interleave } from './inserts-mix.js';
 import {
   clipRoomMs,
   clipsOffered,
@@ -690,51 +691,6 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
 }
 
 // ---------------------------------------------------------------- the folders
-
-/**
- * Whole counts for each share that add up to `total` exactly (largest remainder).
- *
- * This is why "70 / 30" over 10 inserts is 7 and 3, not "about" that.
- */
-export function apportion(shares: readonly number[], total: number): number[] {
-  const sum = shares.reduce((acc, share) => acc + Math.max(0, share), 0);
-  if (total <= 0 || sum <= 0) return shares.map(() => 0);
-  const exact = shares.map(share => (Math.max(0, share) / sum) * total);
-  const counts = exact.map(Math.floor);
-  let left = total - counts.reduce((acc, count) => acc + count, 0);
-  const order = exact
-    .map((value, index) => ({ index, remainder: value - Math.floor(value) }))
-    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
-  for (const { index } of order) {
-    if (left <= 0) break;
-    counts[index] += 1;
-    left -= 1;
-  }
-  return counts;
-}
-
-/**
- * Spreads counts evenly over a sequence (smooth weighted round-robin), so 7×A and 3×B come
- * out as A B A A A B A A B A rather than seven A's in a row.
- */
-export function interleave<T>(items: readonly { value: T; count: number }[]): T[] {
-  const total = items.reduce((acc, item) => acc + item.count, 0);
-  const remaining = items.map(item => item.count);
-  const credit = items.map(() => 0);
-  const out: T[] = [];
-  for (let step = 0; step < total; step += 1) {
-    let best = -1;
-    for (let index = 0; index < items.length; index += 1) {
-      if (remaining[index] <= 0) continue;
-      credit[index] += items[index].count;
-      if (best < 0 || credit[index] > credit[best]) best = index;
-    }
-    credit[best] -= total;
-    remaining[best] -= 1;
-    out.push(items[best].value);
-  }
-  return out;
-}
 
 /**
  * What clips can show. At least half of them are as long as the longest insert, so a place never
