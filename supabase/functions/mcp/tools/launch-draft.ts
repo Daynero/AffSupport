@@ -77,12 +77,12 @@ export const LAUNCH_PROPERTIES: Readonly<Record<string, InputSchema>> = {
   },
   products: count(10_000, 'Products in the catalog. The space may allow fewer.'),
   campaigns: count(LAUNCH_CAMPAIGN_MAX, 'Number of campaigns.'),
-  ads: count(LAUNCH_ADS_MAX, 'Number of ads in all campaigns together.'),
+  ads: count(LAUNCH_ADS_MAX, 'Number of ads in each campaign, not in all of them together.'),
   budget_mode: {
     type: 'string',
     enum: ['auto', 'single', 'manual'],
     description:
-      'auto: sums between min_budget and max_budget. single: max_budget for each campaign. manual: the sums in budgets.'
+      'auto: sums between min_budget and max_budget. single: max_budget for each campaign. manual: the sums in budgets, each larger than the one before. For equal sums use single.'
   },
   min_budget: count(LAUNCH_BUDGET_MAX, 'Lowest budget of a campaign, whole USD.'),
   max_budget: count(LAUNCH_BUDGET_MAX, 'Highest budget of a campaign, whole USD.'),
@@ -91,7 +91,8 @@ export const LAUNCH_PROPERTIES: Readonly<Record<string, InputSchema>> = {
     items: { type: 'integer', minimum: 1, maximum: LAUNCH_BUDGET_MAX },
     minItems: 1,
     maxItems: LAUNCH_CAMPAIGN_MAX,
-    description: 'The budget of each campaign in order, whole USD. One per campaign.'
+    description:
+      'The budget of each campaign in order, whole USD. One per campaign, each larger than the one before. For equal sums give budget_mode=single and max_budget instead.'
   },
   age: { type: 'integer', minimum: 13, maximum: 65, description: 'Lowest age of the audience.' },
   gender: { type: 'string', enum: ['M', 'W', 'ALL'], description: 'Men, women or all.' },
