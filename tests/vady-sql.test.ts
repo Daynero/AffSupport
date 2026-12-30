@@ -2177,6 +2177,63 @@ describe('20261231923000–927000 the watchdog classes', () => {
         ).n
       ).toBe(0);
     });
+
+    // 20270421130000, finding 59c0c9aa: a variation is handed to its author's program only.
+    it('asks the program of the person whose variations stand, not of another member', async () => {
+      const team = id(9);
+      const author = id(9);
+      await createUser(db, { id: author, email: 'watchdog-author@vady.test' });
+      await replica(async () => {
+        await member(team);
+        await insertRow('public.team_members', {
+          team_id: team,
+          user_id: author,
+          status: 'active'
+        });
+        const own = id(96);
+        await insertRow('private.space_catalog_variant_sets', {
+          id: own,
+          team_id: team,
+          actor_id: author,
+          catalog_intent_id: raw('gen_random_uuid()'),
+          source_material_id: raw('gen_random_uuid()'),
+          source_content_id: 'b'.repeat(64),
+          settings: {},
+          settings_digest: 'c'.repeat(64),
+          variant_count: 1,
+          state: 'preparing',
+          created_at: ago('20 minutes')
+        });
+        await insertRow('private.space_catalog_variants', {
+          set_id: own,
+          ordinal: 0,
+          request_id: raw('gen_random_uuid()'),
+          team_id: team,
+          attempt: 0,
+          updated_at: ago('20 minutes')
+        });
+        // The author quit Soty; the other member's program is on line and may not take the work.
+        await agentOnline(team, '1 minute');
+        await agentOnline(team, '45 minutes', { actor_id: author });
+      });
+      await watch();
+      await age();
+      expect(await told(team)).toEqual([]);
+      // Their own program is on line and takes nothing: that is the failure.
+      await db.root(
+        "update private.team_recovery_delegations set last_claim_at = now() - interval '27 minutes' where team_id = $1 and actor_id = $2",
+        [team, author]
+      );
+      await watch();
+      await age();
+      expect(await told(team)).toEqual([`stalled_after_wake space:${team}`]);
+      // The other member's permission does not stand in for the author's.
+      await db.root(
+        'update private.team_recovery_delegations set revoked_at = now() where team_id = $1 and actor_id = $2',
+        [team, author]
+      );
+      expect(await told(team)).toEqual([`no_delegation space:${team}`]);
+    });
   });
 
   describe('20261231996970 private.vady_agent_online', () => {
