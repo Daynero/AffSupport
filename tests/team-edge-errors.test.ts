@@ -53,7 +53,9 @@ describe('team edge error transport', () => {
     'takes the own words of the gateway (%i) for a lost link, not for an answer',
     async status => {
       invoke.mockResolvedValue(
-        httpFailure(status, { message: 'An invalid response was received from the upstream server' })
+        httpFailure(status, {
+          message: 'An invalid response was received from the upstream server'
+        })
       );
       await expect(invokeTeamFunction('space-storage', {}, anything)).rejects.toMatchObject({
         code: 'TEAM_TRANSPORT_UNAVAILABLE',

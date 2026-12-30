@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OVER_PAUSE_STEPS_MS, overPause } from '../apps/web/src/api/over-pause';
 import { TeamApiError } from '../apps/web/src/api/team';

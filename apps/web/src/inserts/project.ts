@@ -491,6 +491,7 @@ function job(value: unknown): value is MovieJob {
     isNum(value.index) &&
     isNum(value.started) &&
     (value.folderId === null || isStr(value.folderId)) &&
+    (value.made === undefined || isStr(value.made)) &&
     (value.stitch === undefined || stitchAsk(value.stitch)) &&
     (value.source === undefined ||
       (isObj(value.source) &&

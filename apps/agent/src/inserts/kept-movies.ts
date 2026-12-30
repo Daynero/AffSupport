@@ -56,7 +56,8 @@ export function movieKey(
   const files = options.clips.map(clip => [clip.key, content(clips.get(clip.key))]);
   const source = content(main);
   if (!source || files.some(([, name]) => !name)) return null;
-  const { clips: _, captionsId: __, montage: ___, ...made } = options;
+  // The permits and the ids are new in every run; what the video is made from is in `files`.
+  const made = { ...options, clips: undefined, captionsId: undefined, montage: undefined };
   const hash = createHash('sha256').update(JSON.stringify([RECIPE, source, files, made]));
   if (captions) {
     const { frames, ...track } = captions;
