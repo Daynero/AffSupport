@@ -6722,7 +6722,7 @@ export const uk: Record<keyof typeof en, string> = {
   montageLayClips: 'Покласти кліпи',
   montageSource: 'Замінити відео',
   montageStart: 'Оберіть відео з голосом',
-  montageWish: 'Що показати частіше, чого уникати',
+  montageWish: 'Побажання: що показати частіше, чого уникати',
   montageRhythm: 'Ритм',
   montageBlur: 'Блюр',
   montageBlurStrength: 'Сила блюру',
@@ -7269,5 +7269,13 @@ export const uk: Record<keyof typeof en, string> = {
 
   // Вставки під слова
   montageOtherClips: 'Інші кліпи',
-  reinsertInTurn: 'Кліпи стоять по черзі, без слів'
+  reinsertInTurn: 'Кліпи стоять по черзі, без слів',
+  // Панель «Вставки»: рідкісні налаштування одним рядком
+  montageMore: 'Ще',
+  montageVariationsCount: 'Варіації: {count}',
+  insertsFresh: 'Без повторів',
+  insertsRepeats: 'Повтори',
+  insertsRepeatsAvoid: 'Уникати',
+  insertsRepeatsAllow: 'Дозволити',
+  insertsMemoryOff: 'Брати й кліпи з минулих робіт'
 };

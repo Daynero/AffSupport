@@ -282,7 +282,7 @@ describe('the editor in replace-inserts mode', () => {
 
   it('says how many places were found, and has no rhythm, hook or music', async () => {
     await open(project());
-    expect(await screen.findByText('2 inserts')).toBeTruthy();
+    expect(await screen.findByText(/2 inserts$/u)).toBeTruthy();
     // The settings list of the panel (the timeline has a lane of its own for music).
     const rows = within(document.body.querySelector<HTMLElement>('.montage-rows')!);
     for (const word of ['Rhythm', 'Hook', 'Music']) expect(rows.queryByText(word)).toBeNull();
@@ -426,7 +426,7 @@ describe('the editor in replace-inserts mode', () => {
 
   it('has no music lane: nothing to add, and no empty row for it', async () => {
     await open(project());
-    await screen.findByText('2 inserts');
+    await screen.findByText(/2 inserts$/u);
     expect(screen.queryByRole('button', { name: 'Music' })).toBeNull();
     expect(document.body.querySelector('.montage-lane.is-music')).toBeNull();
     expect(document.body.querySelector('.montage-timeline.is-musicless')).not.toBeNull();

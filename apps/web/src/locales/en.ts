@@ -6749,7 +6749,7 @@ export const en = {
   montageLayClips: 'Place clips',
   montageSource: 'Replace the video',
   montageStart: 'Choose a video with a voice',
-  montageWish: 'What to show more, what to avoid',
+  montageWish: 'Your wish: what to show more, what to avoid',
   montageRhythm: 'Rhythm',
   montageBlur: 'Blur',
   montageBlurStrength: 'Blur strength',
@@ -7297,5 +7297,13 @@ export const en = {
 
   // Inserts by the words
   montageOtherClips: 'Other clips',
-  reinsertInTurn: 'Clips stand in turn, not by the words'
+  reinsertInTurn: 'Clips stand in turn, not by the words',
+  // The «Inserts» panel: the settings set once, as one row
+  montageMore: 'More',
+  montageVariationsCount: 'Variations: {count}',
+  insertsFresh: 'No repeats',
+  insertsRepeats: 'Repeats',
+  insertsRepeatsAvoid: 'Avoid',
+  insertsRepeatsAllow: 'Allow',
+  insertsMemoryOff: 'Take clips from earlier jobs too'
 } as const;

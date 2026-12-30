@@ -1,6 +1,7 @@
 /**
- * The «Вставки» tab (087): what the montage is made from and how, as a list the person reads
- * top to bottom, and at its foot the one step that costs anything.
+ * The «Вставки» tab (087). What the montage is made from scrolls above: the video, the clips, how
+ * they are laid. What the person wants of it, what came of that and the one step to press stand
+ * together at the foot and never scroll away.
  *
  * It draws the models of `model.ts` and knows nothing of requests, keys or storage. What costs
  * nothing is laid on the montage at once; for the rest the foot offers to make it again.
@@ -53,6 +54,7 @@ import { BeforeChange } from '../lib/before-change';
 import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
 import { Describe } from './Describe';
 import { SourceSwitch } from './SourceSwitch';
+import { usePersistedState } from '../team/persistedView';
 import { PaidButton } from '../studio/ai/PaidButton';
 import { useFacts, useTile } from '../studio/media/hooks';
 import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
@@ -195,22 +197,57 @@ export function recipeFoot({
 export interface RecipeFootProps extends RecipeFootInput {
   /** What stands here when listening needs the Soty app and it is not there. */
   agent: ReactNode;
+  /** The search for the old inserts asks and answers here, over the step that follows it. */
+  search?: FindModel | null;
+  /** Only the person can lay the clips, and there are clips: the step that takes there. */
+  onLay?: (() => void) | null;
+  /** What the foot stands in with the wish over it, so that the two move as one. */
+  around?: RefObject<HTMLElement | null>;
+}
+
+/** What the search for the old inserts has to say at the foot, null when it is nothing. */
+function searchFoot(finding: FindModel | null, withheld: boolean) {
+  if (!finding) return null;
+  const { state, price, error } = finding;
+  const outdated = finding.outdated && (state === 'idle' || state === 'ready');
+  const ask =
+    state === 'confirm'
+      ? ('confirm' as const)
+      : state === 'ready' && price !== null
+        ? ('find' as const)
+        : null;
+  if (!outdated && !ask && !error) return null;
+  return { outdated, ask, error, bare: withheld && price !== 0, price, missing: finding.missing };
 }
 
 /**
  * The foot's box, and how it changes: what it said dissolves into what it says now, a taller or
  * shorter foot travels to its new edge, and one with nothing left to say fades where it stood.
  */
-function Foot({ shows, children }: { shows: string | null; children?: ReactNode }) {
+function Foot({
+  shows,
+  around,
+  children
+}: {
+  shows: string | null;
+  around?: RefObject<HTMLElement | null>;
+  children?: ReactNode;
+}) {
   const box = useRef<HTMLDivElement>(null);
+  // What the foot stands in is known while the foot is not there too: the wish over it travels
+  // to its new place when the foot comes, grows or goes.
+  const within = () => around?.current ?? box.current?.parentElement;
   const change = () => {
+    rememberPlaces(
+      within(),
+      '.montage-wishes, .montage-panel-foot:not(.is-leaving), .montage-panel-foot > *'
+    );
     if (shows === null) return leaveCopy(box.current, 'is-leaving');
-    rememberPlaces(box.current?.parentElement, '.montage-panel-foot, .montage-panel-foot > *');
     crossfadePart(box.current, { keep: true, brief: true });
   };
   useLayoutEffect(() => {
-    moveFromPlaces(box.current?.parentElement);
-  }, [shows]);
+    moveFromPlaces(around?.current ?? box.current?.parentElement);
+  }, [shows, around]);
   return (
     <>
       <BeforeChange of={shows} run={change} />
@@ -223,7 +260,13 @@ function Foot({ shows, children }: { shows: string | null; children?: ReactNode 
   );
 }
 
-export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
+export function RecipeFoot({
+  agent,
+  search = null,
+  onLay = null,
+  around,
+  ...input
+}: RecipeFootProps) {
   const { t, language } = useI18n();
   const withheld = useAiWithheld();
   const cells = useCellsVisible();
@@ -236,8 +279,11 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
   const body = withheld && composing ? null : (foot?.body ?? null);
   // While something is read or made, that is all the foot says.
   const other = !body || body.kind === 'compose' ? (input.other ?? null) : null;
-  if (!body && !error && !unmatched && !other) return <Foot shows={null} />;
   const { plan, reading, finding } = input;
+  const asks = searchFoot(search, withheld);
+  const lay = onLay && reading.library.clips.length > 0 ? onLay : null;
+  if (!body && !error && !unmatched && !other && !asks && !lay)
+    return <Foot shows={null} around={around} />;
   // One cross for one line: it stops all that the line stands for.
   const stop = () => {
     if (body?.kind !== 'reading') return;
@@ -253,10 +299,12 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
     unmatched,
     cells,
     other !== null,
-    inTurn
+    inTurn,
+    asks && { ...asks, missing: asks.missing > 0 },
+    lay !== null
   ]);
   return (
-    <Foot shows={shows}>
+    <Foot shows={shows} around={around}>
       {error && (
         <p className="montage-foot-error" role="alert">
           {error}
@@ -270,7 +318,43 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
           )}
         </p>
       )}
+      {asks?.error && (
+        <p className="montage-foot-error" role="alert">
+          {asks.error}
+        </p>
+      )}
       {unmatched && <p className="montage-muted">{t('insertsNoMatch')}</p>}
+      {asks?.outdated && (
+        <p className="montage-muted" role="status">
+          {t(asks.bare ? 'reinsertOutdatedBare' : 'reinsertOutdated')}
+        </p>
+      )}
+      {asks?.ask === 'confirm' && (
+        <>
+          <p className="montage-muted" role="status">
+            {t('reinsertCaptionsUnsure')}
+          </p>
+          <PaidButton
+            label="reinsertGoOn"
+            free="reinsertGoOnFree"
+            price={asks.price}
+            missing={asks.missing}
+            onPress={search!.confirm}
+          />
+          <Button block variant="ghost" color="neutral" onClick={search!.cancel}>
+            {t('cancel')}
+          </Button>
+        </>
+      )}
+      {asks?.ask === 'find' && (
+        <PaidButton
+          label="reinsertFind"
+          free="reinsertFindFree"
+          price={asks.price}
+          missing={asks.missing}
+          onPress={search!.run}
+        />
+      )}
       {body?.kind === 'agent' && agent}
       {body?.kind === 'stopped' && (
         <Button block variant="soft" onClick={reading.retry}>
@@ -335,6 +419,11 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
         </Button>
       )}
       {body?.kind === 'problem' && <p className="montage-muted">{t(body.text)}</p>}
+      {lay && (
+        <Button block color="primary" onClick={lay}>
+          {t('montageLayClips')}
+        </Button>
+      )}
     </Foot>
   );
 }
@@ -369,6 +458,7 @@ export function RecipePanel({
   ...foot
 }: RecipePanelProps) {
   const scroll = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
   const { t } = useI18n();
   const withheld = useAiWithheld();
   const { recipe, reading, mode, finding } = foot;
@@ -381,7 +471,10 @@ export function RecipePanel({
       finding.outdated ||
       finding.state === 'done' ||
       finding.price === 0 ||
-      finding.error !== null);
+      finding.error !== null)
+      ? finding
+      : null;
+  const found = search?.state === 'done' ? search : null;
   const { setup } = recipe;
   return (
     <>
@@ -391,47 +484,18 @@ export function RecipePanel({
             library={library}
             id={setup.voice?.id ?? null}
             name={setup.voice?.name ?? null}
+            found={found ? found.count : null}
             onPick={() => onPick('video')}
           />
+          {found && found.captionsUnsure && found.count > 0 && (
+            <p className="montage-muted">{t('reinsertCaptionsUnsure')}</p>
+          )}
         </section>
-        {search && (
-          <section className="montage-section">
-            <Finding finding={finding} />
-          </section>
-        )}
         <section className="montage-section">
           <Folders recipe={recipe} reading={reading} onAdd={() => onPick('folder')} />
           <Sights sights={sights} root={scroll} />
-          {onLay && reading.library.clips.length > 0 && (
-            <Button block color="primary" onClick={onLay}>
-              {t('montageLayClips')}
-            </Button>
-          )}
-          {assisted && (
-            <Checkbox
-              size="sm"
-              label={t('insertsMemory')}
-              checked={setup.rememberAcrossJobs}
-              onChange={rememberAcrossJobs => recipe.change({ rememberAcrossJobs })}
-            />
-          )}
         </section>
         <section className="montage-section">
-          {!withheld && (
-            <>
-              <Textarea
-                size="sm"
-                className="montage-wish"
-                rows={2}
-                maxLength={400}
-                value={setup.wish}
-                placeholder={t('montageWish')}
-                aria-label={t('montageWish')}
-                onChange={event => recipe.change({ wish: event.target.value })}
-              />
-              <WishLines state={wished} onApply={onWished} />
-            </>
-          )}
           <Settings
             recipe={recipe}
             onPick={onPick}
@@ -441,67 +505,24 @@ export function RecipePanel({
           />
         </section>
       </div>
-      <RecipeFoot {...foot} />
-    </>
-  );
-}
-
-// ---------------------------------------------------------------- the search
-
-/**
- * The button that looks for the old inserts of a finished video, and what it says after. While it
- * looks, the panel's foot says so: there is one line for a wait, not one per thing waited for.
- */
-function Finding({ finding }: { finding: FindModel }) {
-  const { t, language } = useI18n();
-  const withheld = useAiWithheld();
-  const { state, price, error } = finding;
-  return (
-    <>
-      {state === 'done' && (
-        <p className="montage-muted">
-          {t(reinsertFoundKey(language, finding.count), { count: finding.count })}
-        </p>
-      )}
-      {finding.outdated && (state === 'idle' || state === 'ready') && (
-        <p className="montage-muted" role="status">
-          {t(withheld && finding.price !== 0 ? 'reinsertOutdatedBare' : 'reinsertOutdated')}
-        </p>
-      )}
-      {state === 'done' && finding.captionsUnsure && finding.count > 0 && (
-        <p className="montage-muted">{t('reinsertCaptionsUnsure')}</p>
-      )}
-      {state === 'confirm' && (
-        <>
-          <p className="montage-muted" role="status">
-            {t('reinsertCaptionsUnsure')}
-          </p>
-          <PaidButton
-            label="reinsertGoOn"
-            free="reinsertGoOnFree"
-            price={price}
-            missing={finding.missing}
-            onPress={finding.confirm}
-          />
-          <Button block variant="ghost" color="neutral" onClick={finding.cancel}>
-            {t('cancel')}
-          </Button>
-        </>
-      )}
-      {state === 'ready' && price !== null && (
-        <PaidButton
-          label="reinsertFind"
-          free="reinsertFindFree"
-          price={price}
-          missing={finding.missing}
-          onPress={finding.run}
-        />
-      )}
-      {error && (
-        <p className="montage-foot-error" role="alert">
-          {error}
-        </p>
-      )}
+      <div ref={dock} className="montage-dock">
+        {!withheld && (
+          <div className="montage-wishes">
+            <Textarea
+              size="sm"
+              className="montage-wish"
+              rows={2}
+              maxLength={400}
+              value={setup.wish}
+              placeholder={t('montageWish')}
+              aria-label={t('montageWish')}
+              onChange={event => recipe.change({ wish: event.target.value })}
+            />
+            <WishLines state={wished} onApply={onWished} />
+          </div>
+        )}
+        <RecipeFoot {...foot} search={search} onLay={onLay} around={dock} />
+      </div>
     </>
   );
 }
@@ -644,16 +665,23 @@ function Source({
   library,
   id,
   name,
+  found,
   onPick
 }: {
   library: MediaLibrary;
   id: string | null;
   name: string | null;
+  /** How many old inserts the search found in it; null while it has not looked. */
+  found: number | null;
   onPick(): void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const picture = useTile(library, id);
   const facts = useFacts(library, id);
+  const known = [
+    facts ? formatTimelineMs(Math.floor(facts.durationMs / 1000) * 1000) : null,
+    found === null ? null : t(reinsertFoundKey(language, found), { count: found })
+  ].filter(part => part !== null);
   if (!name)
     return (
       <Button block variant="ghost" className="montage-source" onClick={onPick}>
@@ -683,11 +711,7 @@ function Source({
         <strong>
           <FileName name={name} />
         </strong>
-        {facts && (
-          <span className="montage-muted">
-            {formatTimelineMs(Math.floor(facts.durationMs / 1000) * 1000)}
-          </span>
-        )}
+        {known.length > 0 && <span className="montage-muted">{known.join(' · ')}</span>}
       </span>
     </Button>
   );
@@ -941,6 +965,9 @@ function FolderRow({
 
 const HALF_SECOND = 0.5;
 
+/** Whether the settings that are set once stand open: the person's choice, kept on this device. */
+const MORE_KEY = 'soty.studio.inserts.more';
+
 /**
  * The gap before the first insert is none at all or one that can be seen: a step over what is
  * between goes to the other side of it, a number typed there to the least gap.
@@ -968,6 +995,7 @@ function Settings({
   mostVariations: number;
 }) {
   const { t, language } = useI18n();
+  const withheld = useAiWithheld();
   const { setup } = recipe;
   const { timing, hook } = setup;
   const seconds = t('secondsUnit');
@@ -985,6 +1013,38 @@ function Settings({
           ? t('montageRhythmFixed', { every: number(from) })
           : t('montageRhythmRange', { from: number(from), to: number(to) });
   const fromFolder = hook.source === 'folder' && hook.folder !== null;
+  const variations = Math.min(mostVariations, setup.variations);
+
+  // The rhythm and the motion are changed with every montage, and they stand open. The rest is
+  // set once: one row holds it and says what is on, or, with nothing on, what is in there.
+  const rest = [
+    ...(replacing
+      ? []
+      : [
+          { name: t('insertsHook'), on: fromFolder ? t('insertsHook') : null },
+          { name: t('insertsLaneMusic'), on: setup.music ? t('insertsLaneMusic') : null }
+        ]),
+    ...(mostVariations > 1
+      ? [
+          {
+            name: t('insertsVariations'),
+            on: variations > 1 ? t('montageVariationsCount', { count: variations }) : null
+          }
+        ]
+      : []),
+    ...(assisted
+      ? [{ name: t('insertsFresh'), on: setup.rememberAcrossJobs ? t('insertsFresh') : null }]
+      : [])
+  ];
+  // Folding is for room: two rows behind one more would save none, and with no wish at the foot
+  // there is room for them all.
+  const folds = !withheld && rest.length > 2;
+  const [open, setOpen] = usePersistedState(MORE_KEY, false, value =>
+    typeof value === 'boolean' ? value : null
+  );
+  const shown = !folds || open;
+  const on = rest.flatMap(part => part.on ?? []);
+  const summary = on.length > 0 ? on.join(' · ') : rest.map(part => part.name).join(', ');
 
   return (
     <ul className="montage-rows">
@@ -1071,7 +1131,32 @@ function Settings({
           }))}
         />
       </SettingRow>
-      {!replacing && (
+      {folds && (
+        <li className="montage-row montage-more">
+          <span className="montage-row-label">{t('montageMore')}</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="montage-row-value"
+            aria-label={`${t('montageMore')}: ${summary}`}
+            aria-expanded={open}
+            trailing={
+              <ChevronRight
+                size={16}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+                className={open ? 'montage-chevron is-open' : 'montage-chevron'}
+              />
+            }
+            onClick={() => setOpen(current => !current)}
+          >
+            <span className={on.length > 0 ? 'montage-more-on' : 'montage-more-on is-names'}>
+              {summary}
+            </span>
+          </Button>
+        </li>
+      )}
+      {shown && !replacing && (
         <SettingRow label={t('insertsHook')}>
           <PanelValue
             label={t('insertsHook')}
@@ -1141,7 +1226,7 @@ function Settings({
           </PanelValue>
         </SettingRow>
       )}
-      {!replacing && (
+      {shown && !replacing && (
         <SettingRow label={t('insertsLaneMusic')}>
           <MenuValue
             label={t('insertsLaneMusic')}
@@ -1162,13 +1247,13 @@ function Settings({
           />
         </SettingRow>
       )}
-      {mostVariations > 1 && (
+      {shown && mostVariations > 1 && (
         <SettingRow label={t('insertsVariations')}>
           <InputNumber
             size="sm"
             steppers
             aria-label={t('insertsVariations')}
-            value={Math.min(mostVariations, setup.variations)}
+            value={variations}
             min={1}
             max={mostVariations}
             step={1}
@@ -1179,6 +1264,28 @@ function Settings({
                 variations: Math.min(mostVariations, Math.max(1, Math.round(value || 1)))
               })
             }
+          />
+        </SettingRow>
+      )}
+      {shown && assisted && (
+        <SettingRow label={t('insertsRepeats')}>
+          <MenuValue
+            label={t('insertsRepeats')}
+            value={t(setup.rememberAcrossJobs ? 'insertsRepeatsAvoid' : 'insertsRepeatsAllow')}
+            items={[
+              {
+                id: 'avoid',
+                label: t('insertsMemory'),
+                checked: setup.rememberAcrossJobs,
+                onSelect: () => recipe.change({ rememberAcrossJobs: true })
+              },
+              {
+                id: 'allow',
+                label: t('insertsMemoryOff'),
+                checked: !setup.rememberAcrossJobs,
+                onSelect: () => recipe.change({ rememberAcrossJobs: false })
+              }
+            ]}
           />
         </SettingRow>
       )}
