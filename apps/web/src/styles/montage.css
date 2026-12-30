@@ -1067,7 +1067,7 @@
 /* The strip in a window as narrow as this one: the blocks of the phone's strip. */
 .studio-stitch .restitch-timeline {
   --timeline-start: calc(var(--space-6) * 2.5);
-  --timeline-video: calc(var(--space-6) * 2.5);
+  --timeline-video: calc(var(--space-6) * 2.75);
   --timeline-break: var(--space-3);
   --timeline-height: calc(var(--space-6) * 2.75);
 }
@@ -1079,6 +1079,9 @@
 }
 .studio-stitch .restitch-timeline-caption strong {
   font-size: var(--text-caption);
+}
+.studio-stitch .restitch-timeline-caption.is-end > span {
+  white-space: normal;
 }
 
 /* A link that stands where an icon button would. */
