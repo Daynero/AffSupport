@@ -20,14 +20,13 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { useSyncExternalStore } from 'react';
 import { Replace } from 'lucide-react';
 import type {
-  CatalogMaterialItem,
   RestitchSlot,
   RestitchSourceInput,
   RestitchSourcesListing,
   TeamRestitchDefaults,
   ThumbnailSession
 } from '@video-compressor/shared';
-import { restitchMinutesKey, useI18n } from '../../i18n';
+import { useI18n } from '../../i18n';
 import { useToasts } from '../../components/toast';
 import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
@@ -44,7 +43,6 @@ import {
   PermissionState,
   RestitchTimeline,
   Skeleton,
-  spanText,
   type FinalDuration,
   type RestitchTimelineEnd
 } from '../../components/ui/index';
@@ -55,7 +53,6 @@ import { transferLegacyRestitchImages } from '../restitch/migrate-legacy';
 import {
   BUILTIN_PICTURES,
   FORM_DEFAULTS,
-  builtinSlot,
   durationOf,
   formOf,
   restitchOff,
@@ -73,6 +70,7 @@ import {
   restitchSettingsKey
 } from './restitch/restitch-settings-cache';
 import { useRestitchClips } from './restitch/useRestitchClips';
+import { useRestitchTimelineLabels } from './restitch/useRestitchTimelineLabels';
 import { useRefusedPools, type RefusedPoolsClient } from './restitch/useRefusedPools';
 
 export interface RestitchDefaultsClient extends RefusedPoolsClient {
@@ -111,7 +109,7 @@ export interface RestitchDefaultsClient extends RefusedPoolsClient {
   localLibrary?: typeof fetchCompressorState;
   /** The explorer's thumbnails, for the pictures a slot draws from (071); absent in tests. */
   mintThumbnailSession?: (teamId: string) => Promise<ThumbnailSession>;
-  thumbnailUrl?: (session: ThumbnailSession, materialId: string) => string;
+  thumbnailUrl?: (session: ThumbnailSession, materialId: string) => string | null;
 }
 
 const noop = () => () => {};
@@ -132,7 +130,7 @@ export function RestitchDefaultsSection({
    */
   readRow?: (teamId: string) => Promise<TeamRestitchDefaults | null>;
 }) {
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const { push } = useToasts();
   const { activeTeam, can, revision: spaceRevision } = useTeam();
   const agent = useOptionalAgent();
@@ -374,11 +372,7 @@ export function RestitchDefaultsSection({
   const endClip = clipOf('end');
   const duration = durationOf(form);
 
-  const lengthOf = (value: FinalDuration) => t('teamRestitchMinutes', { span: spanText(value) });
-  const startLength =
-    form.startDurationMode === 'one-frame'
-      ? t('teamRestitchOneFrame')
-      : t('teamRestitchMs', { ms: form.customStartDurationMs });
+  const { labels, lengthOf, startLength } = useRestitchTimelineLabels(form, duration);
   const summary = [
     form.startEnabled ? t('teamRestitchSumPicture', { length: startLength }) : null,
     t('teamRestitchSumVideo'),
@@ -564,40 +558,7 @@ export function RestitchDefaultsSection({
           }
           disabled={!formEditable}
           loading={!loaded}
-          labels={{
-            loading: t('teamRestitchLoading'),
-            start: t('teamRestitchPartStart'),
-            startLength,
-            video: t('teamRestitchPartVideo'),
-            videoLength: t('teamRestitchVideoAsIs'),
-            end: t('teamRestitchPartEnd'),
-            endLength:
-              duration.low === duration.high
-                ? lengthOf(duration)
-                : t('teamRestitchMinutesRandom', { span: spanText(duration) }),
-            off: t('teamRestitchOff'),
-            builtin: t('teamRestitchBuiltinShort'),
-            random: count => t('teamRestitchRandomPick', { count }),
-            axisBreak: t('teamRestitchAxisBreak'),
-            videoNote: t('teamRestitchVideoExplain'),
-            toggle: (end, enabled) =>
-              t(
-                end === 'start'
-                  ? enabled
-                    ? 'teamRestitchStartTurnOff'
-                    : 'teamRestitchStartTurnOn'
-                  : enabled
-                    ? 'teamRestitchEndTurnOff'
-                    : 'teamRestitchEndTurnOn'
-              ),
-            sliderLow: t('teamRestitchSliderLow'),
-            sliderHigh: t('teamRestitchSliderHigh'),
-            valueText: value =>
-              value.low === value.high
-                ? t(restitchMinutesKey(language, value.high), { span: value.high })
-                : t('teamRestitchValueRandom', { span: spanText(value) }),
-            unit: t('minutesUnit')
-          }}
+          labels={labels}
         />
         {loaded ? (
           <p className="team-restitch-summary" aria-live="polite">
