@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.8.8",
-  "buildNumber": "117",
-  "buildId": "1.8.8+117",
+  "version": "1.8.9",
+  "buildNumber": "118",
+  "buildId": "1.8.9+118",
   "apiVersion": 6,
   "minimumSupportedVersion": "0.4.0",
-  "publishedAt": "2026-12-28T00:00:00.000Z",
+  "publishedAt": "2026-12-31T00:00:00.000Z",
   "summary": {
-    "uk": "Пам'ять простору видно всім учасникам, видалене одразу звільняє місце й лежить у кошику 1 день, картинки в лендінгах перетягуються й на справжніх сторінках.",
-    "en": "Every member sees the space's storage, what you delete frees its space at once and stays in the trash for 1 day, pictures in landings can be dragged on real pages too."
+    "uk": "Готове відео одразу зшивається у Студії, отримане відео порівнюється з монтажем, частки вставок задаються словами, ШІ-агент працює в Soty через свій доступ.",
+    "en": "Stitch a finished video right in the Studio, compare the video you were given with your montage, say in words how much of each insert you want, let your AI agent work in Soty through its own access."
   },
   "artifacts": {
     "macos-arm64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.8/Soty-v1.8.8-macOS-arm64.dmg",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.9/Soty-v1.8.9-macOS-arm64.dmg",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "macos-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.8/Soty-v1.8.8-macOS-x64.dmg",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.9/Soty-v1.8.9-macOS-x64.dmg",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "windows-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.8/Soty-v1.8.8-Windows-x64.exe",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.9/Soty-v1.8.9-Windows-x64.exe",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
@@ -48,5 +48,5 @@
     }
   },
   "platformSetVersion": 2,
-  "signature": "wBFm0_lxv27yxNS-7vBYTq2C1vHoqC6XYQbQ7L0HPwW2OO4-DSVpRgmW32Uy9eLlCyNZHDS9I1hdo1pF5fBDlA"
+  "signature": "xu5pfr3_EG4DtQnKwDoALC5FFqru6p8tjXyodFCgE8Um396dwGkcp6QuQZMucDmwV8oJrRTXp5owkYZjOiJzJA"
 }

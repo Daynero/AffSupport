@@ -147,7 +147,7 @@ describe('the list of news', () => {
     expect(idsFor({ locked: () => true })).not.toContain('studio-inserts');
     expect(idsFor({ locked: () => true })).not.toContain('replace-inserts');
     expect(idsFor({ can: () => false })).not.toContain('landing-editor');
-    expect(alsoFor({ ...all, locked: () => true })).toHaveLength(ALSO.length - 2);
+    expect(alsoFor({ ...all, locked: () => true })).toHaveLength(ALSO.length - 6);
     expect(idsFor({ can: () => false })).not.toContain('final-video');
     expect(alsoFor({ ...all, can: () => false })).toHaveLength(ALSO.length - 2);
   });

@@ -203,6 +203,40 @@ export const ALSO: readonly { text: Words; when?: (world: NewsWorld) => boolean 
   },
   {
     text: {
+      uk: 'У Студії готове відео можна одразу зшити',
+      en: 'Stitch a finished video right in the Studio'
+    },
+    when: ({ locked, spaces }) => !locked('studio') && spaces.some(inStudio)
+  },
+  {
+    text: {
+      uk: 'Отримане відео й монтаж можна порівняти',
+      en: 'Compare the video you were given with your montage'
+    },
+    when: ({ locked, spaces }) => !locked('studio') && spaces.some(inStudio)
+  },
+  {
+    text: {
+      uk: 'Кілька монтажів можна вибрати й скопіювати або видалити разом',
+      en: 'Pick several montages and copy or delete them together'
+    },
+    when: ({ locked, spaces }) => !locked('studio') && spaces.some(inStudio)
+  },
+  {
+    text: {
+      uk: 'Частки вставок задаються словами в побажанні',
+      en: 'Say in your wish how much of each insert you want'
+    },
+    when: ({ locked, paid, spaces }) => !locked('studio') && paid && spaces.some(inStudio)
+  },
+  {
+    text: {
+      uk: 'ШІ-агент може працювати в Soty: доступ на сторінці акаунта',
+      en: 'Let your AI agent work in Soty: its access is on the account page'
+    }
+  },
+  {
+    text: {
       uk: `${formatShortcut('mod+k')} знаходить і запуски`,
       en: `${formatShortcut('mod+k')} finds launches too`
     },
