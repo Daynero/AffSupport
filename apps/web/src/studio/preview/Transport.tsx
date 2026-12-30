@@ -20,14 +20,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { IconButton } from '../../components/ui';
 import { useAiWithheld } from '../../credits/access';
 import { useI18n } from '../../i18n';
-import {
-  milliseconds,
-  MIN_SHIFT,
-  moveFromPlaces,
-  rememberPlaces,
-  still,
-  token
-} from '../../lib/layout-move';
+import { milliseconds, moveFromPlaces, rememberPlaces, token } from '../../lib/layout-move';
 import { ChunkFailedActions, recoverableLazy } from '../../lib/recoverable-lazy';
 import { chooseShadow, useShadowChoice } from '../shadow/choice';
 import type { ShadowLineProps, ShadowSpeech } from '../shadow/ShadowLine';
@@ -35,6 +28,7 @@ import '../../styles/montage-shadow.lazy.css';
 import { timelineWords } from '../time';
 import { isPlaying, useClock } from '../montage/clock';
 import type { MontageClock } from '../montage/types';
+import { growFrom, placesOf, type PicturePlaces } from './grow';
 
 /** The counter is rewritten at most this often while playing. */
 const TIME_WRITE_MS = 100;
@@ -51,41 +45,6 @@ const { Component: ShadowLine } = recoverableLazy(
     )
 );
 
-/** The picture's own move, told from any other that runs on it. */
-const GROW = 'grow';
-
-/**
- * The picture comes to its new size from the one it had, and with it the box of the chosen clip
- * that lies over it: a line under them takes from their height.
- */
-function growFrom(node: HTMLElement | null, from: DOMRect | null, delay: number) {
-  if (!node?.parentElement || !from?.width || still()) return;
-  const layers = [...node.parentElement.children];
-  // Turned back halfway, it goes from where it is seen to where it now belongs.
-  for (const layer of layers)
-    for (const running of layer.getAnimations()) if (running.id === GROW) running.cancel();
-  const to = node.getBoundingClientRect();
-  if (!to.width) return;
-  const x = from.left + from.width / 2 - (to.left + to.width / 2);
-  const y = from.top + from.height / 2 - (to.top + to.height / 2);
-  // A wide picture keeps its size and only stands elsewhere.
-  if (Math.max(Math.abs(from.width - to.width), Math.abs(x), Math.abs(y)) < MIN_SHIFT) return;
-  for (const layer of layers)
-    layer.animate(
-      [
-        { translate: `${x}px ${y}px`, scale: `${from.width / to.width}` },
-        { translate: '0px 0px', scale: '1' }
-      ],
-      {
-        id: GROW,
-        duration: milliseconds(token('--motion-base'), 220),
-        easing: token('--ease-soft-out') || 'ease-out',
-        delay,
-        fill: 'backwards'
-      }
-    );
-}
-
 export interface TransportProps {
   clock: MontageClock;
   totalMs: number;
@@ -94,6 +53,8 @@ export interface TransportProps {
   disabled?: boolean;
   /** What is said in the video, for the shadow subtitles. */
   speech: ShadowSpeech;
+  /** Stands before the buttons at the end (the comparison's switch). */
+  children?: ReactNode;
 }
 
 export function Transport({
@@ -101,7 +62,8 @@ export function Transport({
   totalMs,
   picture,
   disabled,
-  speech
+  speech,
+  children
 }: TransportProps): ReactNode {
   const { t, language } = useI18n();
   const playing = useClock(clock, isPlaying);
@@ -128,6 +90,12 @@ export function Transport({
     return clock.subscribe(write);
   }, [clock, words]);
 
+  /** The pair is shown whole, not one picture of it. */
+  const enlarge = () => {
+    const pair = picture.current?.closest('[data-view="side"]') ?? picture.current;
+    void pair?.requestFullscreen?.().catch(() => undefined);
+  };
+
   const toggle = () => (playing ? clock.pause() : clock.play());
 
   // ------------------------------------------------------------ the shadow subtitles
@@ -142,19 +110,19 @@ export function Transport({
   if (reads && !asked) setAsked(true);
   // Play gives its place in the middle up to the line and goes there and back in one move. The
   // strip moves whole where the line has a row of its own, and what fades on it goes with it.
-  const before = useRef<DOMRect | null>(null);
+  const before = useRef<PicturePlaces | null>(null);
   const switchShadow = () => {
     rememberPlaces(strip.current?.parentElement, '.montage-transport, .montage-transport-play');
-    before.current = picture.current?.getBoundingClientRect() ?? null;
+    before.current = placesOf(picture.current);
     chooseShadow({ on: !shadow.on });
   };
   useLayoutEffect(() => {
     // Back to the middle is across the line: it is gone first.
     const delay = reads ? 0 : milliseconds(token('--motion-fast'), 150);
     moveFromPlaces(strip.current?.parentElement, delay);
-    growFrom(picture.current, before.current, delay);
+    growFrom(before.current, delay);
     before.current = null;
-  }, [reads, picture]);
+  }, [reads]);
 
   return (
     <div
@@ -187,6 +155,7 @@ export function Transport({
         </Suspense>
       )}
       <span className="montage-transport-end">
+        {children}
         {!withheld && (
           <IconButton
             size="sm"
@@ -203,7 +172,7 @@ export function Transport({
           variant="ghost"
           label={t('montageFullscreen')}
           disabled={disabled}
-          onClick={() => void picture.current?.requestFullscreen?.().catch(() => undefined)}
+          onClick={enlarge}
         >
           <Maximize size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>

@@ -34,6 +34,7 @@ import { useI18n } from '../../i18n';
 import { useTeam } from '../../team/TeamContext';
 import { useFacts, useFactsOf, useTile } from '../media/hooks';
 import { createMontagePlayer } from '../preview/player';
+import { CompareSides, CompareSwitch, useCompare } from '../preview/Compare';
 import { FrameBox } from '../preview/FrameBox';
 import { Preview } from '../preview/Preview';
 import { Transport } from '../preview/Transport';
@@ -43,7 +44,14 @@ import { Timeline, type TimelineProps } from '../timeline/Timeline';
 import type { CaptionFocus, CaptionListProps } from './CaptionList';
 import { ClipsPanel } from './ClipsPanel';
 import { createClipDrag } from './clipDrag';
-import { filesOf, insertClipOf, layFiles, previewSourceOf, type MontageContext } from './document';
+import {
+  filesOf,
+  insertClipOf,
+  layFiles,
+  previewSourceOf,
+  spanOf,
+  type MontageContext
+} from './document';
 import { FILE_DRAG_CLIP, FILE_DRAG_KEY, useFileDrop } from './fileDrop';
 import { Inspector, inspectorShows } from './Inspector';
 import { MontageBar } from './MontageBar';
@@ -303,6 +311,12 @@ export function MontageEditor({
     [words, doc.captionFixes]
   );
   const picture = useRef<HTMLDivElement>(null);
+  const ratio = width && height ? width / height : USUAL_RATIO;
+  const compare = useCompare(player, picture, ratio, finished);
+  const comparing = compare.view !== 'after';
+  const compareSwitch = finished && (
+    <CompareSwitch compare={compare} disabled={!doc.placements.length && !doc.hook} />
+  );
 
   // ------------------------------------------------------------ the captions' lines
 
@@ -328,6 +342,10 @@ export function MontageEditor({
   const selectFromTimeline = useCallback(
     (target: MontageSelection) => {
       editing.select(target);
+      // Two videos are compared at the insert that was pressed, also while they play.
+      const span = comparing && player?.playing() ? spanOf(doc, target, context.facts) : null;
+      if (span && player && (player.now() < span.startMs || player.now() >= span.endMs))
+        player.seek(span.startMs);
       if (target !== 'captions' || !player) return;
       const now = player.now();
       const line = captionTexts(words, doc.captionFixes).find(
@@ -335,7 +353,7 @@ export function MontageEditor({
       );
       if (line) setCaptionFocus({ startMs: line.startMs });
     },
-    [editing, player, words, doc.captionFixes]
+    [editing, player, words, doc, context, comparing]
   );
   const [tab, setTab] = useState<'tool' | 'clips'>('tool');
   // The button that leads to the clips goes with its tab: the focus goes on to the one it opened.
@@ -558,19 +576,21 @@ export function MontageEditor({
               <Preview
                 player={player}
                 source={source}
-                ratio={width && height ? width / height : USUAL_RATIO}
-                label={t('insertsMontage')}
+                ratio={ratio}
+                label={t(compare.view === 'before' ? 'catalogReinsertBefore' : 'insertsMontage')}
                 poster={poster}
                 picture={picture}
+                side={compare.view === 'side'}
               >
+                {compare.view === 'side' && <CompareSides player={player} poster={poster} />}
                 <FrameBox
                   clock={player}
                   overlays={source.overlays}
-                  selection={group.length ? null : selection}
+                  selection={group.length || compare.view === 'before' ? null : selection}
                   onSelect={editing.select}
                   edit={montage.edit}
                   settle={montage.settle}
-                  ratio={width && height ? width / height : USUAL_RATIO}
+                  ratio={ratio}
                   nameOf={key => media.facts(key)?.name ?? ''}
                 />
                 <UploadNote library={media} percent={uploading} />
@@ -586,7 +606,10 @@ export function MontageEditor({
                   fixes: doc.captionFixes,
                   language
                 }}
-              />
+              >
+                {!compare.narrow && compareSwitch}
+              </Transport>
+              {compare.narrow && compareSwitch}
             </>
           )
         )

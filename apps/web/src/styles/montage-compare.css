@@ -1,0 +1,107 @@
+/* The given video against the montage: the switch under the picture, and the two side by side. */
+
+.montage-compare {
+  flex-shrink: 0;
+}
+
+.montage-stage > .montage-compare {
+  justify-self: center;
+  margin-block-end: var(--space-2);
+}
+
+/* ---- "Before": what the montage laid is still there and runs on, only nobody sees it ---- */
+
+.montage-layers > :is(.montage-layer:not([data-glide]), .montage-layer-captions) {
+  transition: opacity var(--motion-fast) var(--ease-fade);
+}
+
+.montage-layers[data-original] > :is(.montage-layer ~ .montage-layer, .montage-layer-captions) {
+  opacity: 0;
+}
+
+/* ---- Side by side ---- */
+
+/* Two pictures of one size in the middle of the stage: each stands off the middle by its own
+   width, so the pair needs no second column and one picture goes to its place by moving. */
+.montage-canvas {
+  --montage-pair-gap: var(--space-3);
+}
+
+.montage-canvas[data-view='side'] > :is(.montage-picture, .montage-frame-layer),
+.montage-side {
+  --montage-pair: min(50cqw - var(--montage-pair-gap) / 2, 100cqh * var(--montage-ratio));
+  width: var(--montage-pair);
+  margin-inline-start: calc(var(--montage-pair) + var(--montage-pair-gap));
+}
+
+/* The panel of a chosen insert lies over the stage's edge: the pair leaves it the room, chosen or
+   not, where it would come under it. */
+@media (width > 640px) {
+  .montage-canvas[data-view='side'][data-wide] {
+    margin-inline-end: calc(var(--montage-inspector-width) + var(--space-3));
+  }
+
+  @container (max-width: 1060px) {
+    .montage-canvas[data-view='side'] {
+      margin-inline-end: calc(var(--montage-inspector-width) + var(--space-3));
+    }
+  }
+}
+
+.montage-side {
+  grid-area: 1 / 1;
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: var(--montage-ratio);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade) backwards;
+}
+
+/* It comes out from behind the montage, which goes the other way. */
+.montage-side.is-before {
+  margin-inline: 0 calc(var(--montage-pair) + var(--montage-pair-gap));
+  background: var(--color-black) center / cover no-repeat;
+  animation:
+    ui-fade-in var(--motion-base) var(--ease-fade) backwards,
+    montage-side-arrive var(--motion-base) var(--ease-soft-out) backwards;
+}
+
+.montage-side.is-leaving {
+  margin: 0;
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
+}
+
+@keyframes montage-side-arrive {
+  from {
+    translate: 50% 0;
+  }
+}
+
+.montage-side > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.montage-side-name {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-start: var(--space-2);
+  padding: var(--space-px) var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-raised);
+  color: var(--color-neutral-text);
+  font-size: var(--text-caption);
+}
+
+/* The pair on the whole screen: no frame of a chosen clip over it. */
+.montage-canvas:fullscreen {
+  margin: 0;
+  background: var(--color-black);
+}
+
+.montage-canvas:fullscreen > .montage-frame-layer {
+  display: none;
+}

@@ -16,6 +16,8 @@ export interface PreviewProps {
   poster?: string | null;
   /** The picture's box, for whoever shows it on the whole screen. */
   picture?: RefObject<HTMLDivElement | null>;
+  /** Beside the montage stands the video it was made of (Compare.tsx). */
+  side?: boolean;
   /** Stands over the picture, in its box (the clip's frame). */
   children?: ReactNode;
 }
@@ -27,6 +29,7 @@ export function Preview({
   label,
   poster = null,
   picture,
+  side = false,
   children
 }: PreviewProps): ReactNode {
   // The returned function is the ref's cleanup: the picture leaves the page with its host.
@@ -48,18 +51,18 @@ export function Preview({
   }, [player, source]);
 
   return (
-    <div className="montage-canvas">
+    <div
+      className="montage-canvas"
+      data-view={side ? 'side' : undefined}
+      data-wide={ratio >= 1 || undefined}
+      style={{ '--montage-ratio': ratio } as CSSProperties}
+    >
       <div
         ref={place}
         className="montage-picture"
         role="img"
         aria-label={label}
-        style={
-          {
-            '--montage-ratio': ratio,
-            ...(poster ? { backgroundImage: `url("${poster}")` } : {})
-          } as CSSProperties
-        }
+        style={poster ? { backgroundImage: `url("${poster}")` } : undefined}
       />
       {children}
     </div>

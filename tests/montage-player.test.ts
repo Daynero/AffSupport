@@ -534,6 +534,103 @@ describe('montage player', () => {
     loaded(main());
     expect(fake(main()).paused).toBe(false);
   });
+
+  describe('the given video against the montage', () => {
+    const laid = (): PreviewSource => ({
+      ...sourceOf([overlay(0, 4000, 8000), overlay(1, 12_000, 16_000)]),
+      voiceVolume: 0.4,
+      music: { key: 'song', durationMs: 90_000, offsetMs: 0, volume: 0.5 }
+    });
+    const audio = () => host.querySelector('audio')!;
+
+    it('is the main video alone, with its own sound, and back again', () => {
+      start([]);
+      player.load(laid());
+      player.seek(5000);
+      seeked(main());
+      const insert = holding('clip0')!;
+      expect(main().volume).toBeCloseTo(0.4);
+      expect(insert.muted).toBe(false);
+
+      player.showOriginal(true);
+      const layers = host.querySelector('.montage-layers')!;
+      expect(layers.hasAttribute('data-original')).toBe(true);
+      expect(insert.muted).toBe(true);
+      expect(audio().muted).toBe(true);
+      expect(main().volume).toBe(1);
+
+      player.showOriginal(false);
+      expect(layers.hasAttribute('data-original')).toBe(false);
+      expect(insert.muted).toBe(false);
+      expect(audio().muted).toBe(false);
+      expect(main().volume).toBeCloseTo(0.4);
+    });
+
+    it('stays at the moment, goes on playing and loads nothing again', () => {
+      start([]);
+      player.load(laid());
+      player.play();
+      playedTo(5);
+      const addresses = videos().map(el => el.getAttribute('src'));
+      for (const on of [true, false, true]) {
+        player.showOriginal(on);
+        expect(player.playing()).toBe(true);
+        expect(player.now()).toBe(5000);
+        expect(fake(main()).paused).toBe(false);
+        expect(videos().map(el => el.getAttribute('src'))).toEqual(addresses);
+      }
+      // A clip that comes on the picture meanwhile is as silent as the one before it.
+      playedTo(13);
+      expect(holding('clip1')!.muted).toBe(true);
+      player.showOriginal(false);
+      expect(holding('clip1')!.muted).toBe(false);
+    });
+
+    it('draws the main video a second time, and stops when nobody looks', () => {
+      const drawImage = vi.fn();
+      vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({
+        drawImage,
+        clearRect: vi.fn()
+      } as unknown as CanvasRenderingContext2D);
+      const calls = new Map<number, () => void>();
+      let last = 0;
+      Object.assign(main(), {
+        requestVideoFrameCallback: (call: () => void) => {
+          calls.set(++last, call);
+          return last;
+        },
+        cancelVideoFrameCallback: (id: number) => calls.delete(id)
+      });
+      Object.defineProperties(main(), {
+        videoWidth: { value: 1080 },
+        videoHeight: { value: 1920 }
+      });
+      start([]);
+      const canvas = document.createElement('canvas');
+      const count = host.querySelectorAll('video').length;
+      const stop = player.mirror(canvas);
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      expect(drawImage.mock.calls[0]![0]).toBe(main());
+      expect(host.querySelectorAll('video')).toHaveLength(count);
+      expect([canvas.width, canvas.height]).toEqual([1080, 1920]);
+
+      const [call] = [...calls.values()];
+      calls.clear();
+      call!();
+      expect(drawImage).toHaveBeenCalledTimes(2);
+      expect(calls.size).toBe(1);
+      // On its way to another moment the last frame stays; the new one is drawn when it is there.
+      player.seek(9000);
+      expect(drawImage).toHaveBeenCalledTimes(2);
+      seeked(main());
+      expect(drawImage).toHaveBeenCalledTimes(3);
+
+      stop();
+      expect(calls.size).toBe(0);
+      seeked(main());
+      expect(drawImage).toHaveBeenCalledTimes(3);
+    });
+  });
 });
 
 /** The old captions over an insert (088): a layer over every insert, read from the main video. */

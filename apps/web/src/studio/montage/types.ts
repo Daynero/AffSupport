@@ -293,5 +293,12 @@ export interface MontagePlayer extends MontageClock {
   mount(host: HTMLElement): () => void;
   /** What to play from now on. The moment stays, and what did not change is not loaded again. */
   load(source: PreviewSource): void;
+  /**
+   * The main video alone, with its own sound: everything laid over it runs on unseen and unheard,
+   * so there and back is at the same moment and nothing is loaded again.
+   */
+  showOriginal(on: boolean): void;
+  /** Draws every frame of the main video on `canvas` too; the answer stops it. */
+  mirror(canvas: HTMLCanvasElement): () => void;
   dispose(): void;
 }

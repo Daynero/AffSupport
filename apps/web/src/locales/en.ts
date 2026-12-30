@@ -6760,6 +6760,8 @@ export const en = {
   montageRevert: 'Restore',
   montageListenAgain: 'Recognize again',
   montageFullscreen: 'Full screen',
+  studioCompare: 'Comparison',
+  studioCompareSide: 'Side by side',
   studioShadow: 'Shadow subtitles',
   studioShadowWaits: 'The video has not been listened to yet',
   studioShadowSilent: 'No speech found',
