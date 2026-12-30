@@ -229,6 +229,14 @@ export interface InsertFolder {
 
 export type InsertAssignmentKind = 'theme' | 'wish' | 'fill';
 
+/**
+ * Why a clip stands under these words: they are about it (`words`), it only has something to do
+ * with them (`near`), the person's wish asked for it (`wish`), or nothing in the folders shows
+ * what is said (`none`). Absent where nobody compared the clips with the words, and where the
+ * person chose the clip.
+ */
+export type InsertMatch = 'words' | 'near' | 'wish' | 'none';
+
 /** A folder name as its path: "Природа / Гори" is ["Природа", "Гори"]. */
 export const folderPath = (name: string) =>
   name
@@ -410,6 +418,8 @@ export interface InsertPlace extends InsertPool {
   /** Folders as close, for when every clip of its own has been shown in this video. */
   close?: readonly string[];
   kind: InsertAssignmentKind;
+  match?: InsertMatch;
+  about?: string;
 }
 
 /** One past use of a piece of a clip. */
@@ -444,6 +454,32 @@ export interface InsertPlacement extends InsertPool {
   blurOwn?: number;
   /** The person moved it, or chose something of it: another rhythm lays the others around it. */
   byHand?: true;
+  match?: InsertMatch;
+  /** What is spoken of here, in a few words, as the plan put it. */
+  about?: string;
+}
+
+/**
+ * The longest part of [startMs, endMs) free of the `own` inserts, in their order; null when an
+ * insert laid there would be too short to be seen.
+ */
+export function besideOwn(
+  { startMs, endMs }: { startMs: number; endMs: number },
+  own: readonly { startMs: number; endMs: number }[]
+): { startMs: number; endMs: number } | null {
+  let best = { startMs: 0, endMs: 0 };
+  let from = startMs;
+  const offer = (to: number) => {
+    if (to - from > best.endMs - best.startMs) best = { startMs: from, endMs: to };
+  };
+  for (const mine of own) {
+    if (mine.endMs <= from || mine.startMs >= endMs) continue;
+    offer(mine.startMs);
+    from = Math.max(from, mine.endMs);
+  }
+  offer(endMs);
+  const whole = best.startMs === startMs && best.endMs === endMs;
+  return whole || best.endMs - best.startMs >= INSERT_SHOWN_MIN_MS ? best : null;
 }
 
 export interface PickClipsOptions {
@@ -453,6 +489,13 @@ export interface PickClipsOptions {
   history: readonly InsertClipUse[];
   /** Used as `usedAt` for this variation's own uses. */
   now: number;
+  /**
+   * Clips to put others in the place of: they come after every clip as good, and before one that
+   * an earlier job used. They are not a use: what replaces them is no repeat of them.
+   */
+  avoid?: ReadonlySet<string>;
+  /** Pieces that are in this video already, whatever is picked now. */
+  shown?: readonly InsertClipUse[];
   /** The piece the video opens with (its hook): shown in it already. */
   opening?: { key: string; startMs: number; endMs: number } | null;
   /**
@@ -503,6 +546,10 @@ export function pickInsertClips(
     keep(here, { ...options.opening, usedAt: options.now });
     turns.set(options.opening.key, 0);
   }
+  for (const use of options.shown ?? []) {
+    keep(here, use);
+    turns.set(use.key, 0);
+  }
   const offers = new Map<string, InsertClip[]>();
   const offeredFrom = (folders: readonly string[], without: readonly string[] = []) => {
     const offer = [folders.join('\n'), ...without].join('\n\n');
@@ -540,7 +587,15 @@ export function pickInsertClips(
       .map(entry => ({
         clip: entry,
         // A clip marked reusable may come back in the same video, from another spot.
-        tier: here.has(entry.key) ? (entry.hints?.reusable ? 1 : 2) : past.has(entry.key) ? 1 : 0,
+        tier: here.has(entry.key)
+          ? entry.hints?.reusable
+            ? 1
+            : 2
+          : past.has(entry.key)
+            ? 1
+            : options.avoid?.has(entry.key)
+              ? 0.5
+              : 0,
         turn: turns.get(entry.key) ?? -1,
         rank: folders.findIndex(name => folderCovers(name, entry.folder)),
         usedAt: usedAt.get(entry.key) ?? -Infinity,
@@ -601,6 +656,8 @@ export function pickInsertClips(
       folder: place.folder,
       ...(place.also?.length ? { also: place.also } : {}),
       kind: place.kind,
+      ...(place.match ? { match: place.match } : {}),
+      ...(place.about ? { about: place.about } : {}),
       clipKey: clip.key,
       clipOffsetMs: loop ? window.startMs : offset,
       loop,

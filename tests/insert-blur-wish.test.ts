@@ -11,7 +11,12 @@ import {
   planRequest,
   wishBlurOf
 } from '../apps/web/src/inserts/plan';
-import { blankData, composeKey, parseProjectData } from '../apps/web/src/inserts/project';
+import {
+  blankData,
+  composeKey,
+  composeKeyOf,
+  parseProjectData
+} from '../apps/web/src/inserts/project';
 import { appRendersAny, handOverRender, renderRunOf } from '../apps/web/src/inserts/render';
 import { useFreeChanges, TYPING_SETTLE_MS } from '../apps/web/src/inserts/useFreeChanges';
 import { withBlur, without } from '../apps/web/src/studio/montage/document';
@@ -84,7 +89,7 @@ describe('the wish', () => {
   it('reaches the model without its words of blur', () => {
     const asked = (wish: string) =>
       planRequest({ setup: setup(wish), folders: [], clips: [], phrases: [], language: null }).wish;
-    expect(asked('місто 70%. Розмий першу вставку')).toBe('місто 70%');
+    expect(asked('на початку місто. Розмий першу вставку')).toBe('на початку місто');
     expect(asked('розмий все')).toBe('');
   });
 
@@ -137,7 +142,8 @@ describe('the wish', () => {
       composed: JSON.stringify([old[0], old[1], 'місто 70%. Розмий все']),
       docs: [doc]
     })!;
-    expect(data.composed).toBe(composeKey(recipe));
+    // The share is taken out of it where all the folders are known.
+    expect(composeKeyOf(data.composed!, recipe)).toBe(composeKey(recipe));
     expect(data.recipe.wish).toBe('місто 70%. Розмий все');
     expect(data.docs[0].hook?.blur).toBe(100);
     expect(data.docs[0].placements.map(item => item.blur)).toEqual([100, 30]);

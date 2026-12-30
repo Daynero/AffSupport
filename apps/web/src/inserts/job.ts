@@ -275,6 +275,8 @@ export function loadSetup(teamId: string | null | undefined): InsertsSetup {
     const hook = { ...INITIAL_SETUP.hook, ...saved.hook };
     return {
       ...saved,
+      // An older version kept the wish here too.
+      wish: '',
       timing: steadyTiming(saved.timing),
       hook: { ...hook, durationSeconds: steadyHookSeconds(hook.durationSeconds) }
     };
@@ -286,7 +288,8 @@ export function loadSetup(teamId: string | null | undefined): InsertsSetup {
 export function saveSetup(teamId: string | null | undefined, setup: InsertsSetup): void {
   if (!teamId) return;
   try {
-    localStorage.setItem(SETUP_KEY + teamId, JSON.stringify(setup));
+    // The wish is about one video: the next montage starts with none.
+    localStorage.setItem(SETUP_KEY + teamId, JSON.stringify({ ...setup, wish: '' }));
   } catch {
     // Storage full or blocked: the form simply is not kept.
   }

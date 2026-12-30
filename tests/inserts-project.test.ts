@@ -4,7 +4,7 @@ import type { InsertPlacement, InsertsAnswer } from '@video-compressor/shared';
 import { adoptOldDraft } from '../apps/web/src/inserts/adopt';
 import type { DraftPlan, StudioDraft } from '../apps/web/src/inserts/draft';
 import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
-import { blankDoc, composedDocs } from '../apps/web/src/inserts/plan';
+import { blankDoc, composedDocs, otherClips } from '../apps/web/src/inserts/plan';
 import {
   blankData,
   composeKey,
@@ -12,7 +12,7 @@ import {
   insertsBlueprint,
   parseProjectData
 } from '../apps/web/src/inserts/project';
-import type { ClipFacts } from '../apps/web/src/studio/montage/types';
+import type { ClipFacts, MontageDoc } from '../apps/web/src/studio/montage/types';
 import { neverBack, overallPercent, renderShare } from '../apps/web/src/studio/export/progress';
 import { projectStore } from '../apps/web/src/studio/project/store';
 import type { ProjectStore } from '../apps/web/src/studio/project/types';
@@ -246,6 +246,41 @@ describe('composedDocs', () => {
       current: [],
       ...change
     });
+
+  it('lays a montage made again around the inserts a person placed or chose', () => {
+    const [was] = composed();
+    const mine = { ...was!.placements[1]!, clipKey: 'mine', byHand: true as const };
+    const current = [{ ...was!, placements: [was!.placements[0]!, mine] }];
+    const [doc] = composed({ current, at: 6 });
+    expect(doc!.placements.filter(item => item.byHand)).toMatchObject([
+      { clipKey: 'mine', startMs: mine.startMs, endMs: mine.endMs }
+    ]);
+    expect(doc!.placements.length).toBeGreaterThan(3);
+    doc!.placements.slice(1).forEach((item, at) => {
+      expect(item.startMs).toBeGreaterThanOrEqual(doc!.placements[at]!.endMs);
+    });
+  });
+
+  it('puts other clips in the place of those on screen while the folders have any', () => {
+    const [was] = composed({ clips: clipsOf('Природа', 30) });
+    const shown = new Set(was!.placements.map(item => item.clipKey));
+    const source = {
+      scope: 'scope',
+      setup: setup(),
+      answer,
+      at: 6,
+      words: [],
+      durationMs: 60_000,
+      clips: clipsOf('Природа', 30)
+    };
+    const [doc] = otherClips(source, [was!], true);
+    const places = ({ placements }: MontageDoc) =>
+      placements.map(({ startMs, endMs }) => ({ startMs, endMs }));
+    expect(places(doc!)).toEqual(places(was!));
+    expect(doc!.placements.filter(item => shown.has(item.clipKey))).toEqual([]);
+    expect(doc!.placements.some(item => item.reused)).toBe(false);
+    expect(otherClips(source, [{ ...was!, placements: [] }], true)[0]!.placements).toEqual([]);
+  });
 
   it('takes the captions and the volumes from the document of the same variation', () => {
     const docs = composed({

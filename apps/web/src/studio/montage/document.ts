@@ -14,7 +14,7 @@ import {
   INSERT_VOLUME_MAX,
   insertFrame,
   INSERTS_SLOT_LIMIT,
-  INSERT_SHOWN_MIN_MS,
+  besideOwn,
   INSERTS_MIN_SLOT_MS,
   insertZoomScale,
   pickHookClip,
@@ -302,11 +302,15 @@ function asWished(doc: MontageDoc, slot: number, context?: MontageContext): Mont
 }
 
 /**
- * What an insert is, apart from whose hand it is of, whether its clip was seen before, and its
- * blur: hiding what a clip shows says nothing of where the clip belongs.
+ * What an insert is, apart from whose hand it is of, whether its clip was seen before, why it is
+ * there, and its blur: hiding what a clip shows says nothing of where the clip belongs.
  */
-const lookOf = ({ byHand: _, reused: __, blur: ___, blurOwn: ____, ...look }: InsertPlacement) =>
-  JSON.stringify(look);
+function lookOf(item: InsertPlacement): string {
+  const look: Partial<InsertPlacement> = { ...item };
+  for (const said of ['byHand', 'reused', 'match', 'about', 'blur', 'blurOwn'] as const)
+    delete look[said];
+  return JSON.stringify(look);
+}
 
 /**
  * The document after a person's own change to it: the inserts that are not what they were in
@@ -358,33 +362,41 @@ export function blurredAs(
  * where and as they are, and a new one that would lie on one of them takes the longest room left
  * beside it, or is not laid when that is too short for an insert to be seen.
  */
-export function laidAround(doc: MontageDoc, anew: readonly InsertPlacement[]): MontageDoc {
-  const laid = blurredAs(doc.placements, anew, hiddenIn([doc]));
+export const laidAround = (doc: MontageDoc, anew: readonly InsertPlacement[]): MontageDoc =>
+  aroundOwn(doc, blurredAs(doc.placements, anew, hiddenIn([doc])));
+
+/** `laidAround` for inserts whose blur is settled already. */
+export function aroundOwn(doc: MontageDoc, laid: readonly InsertPlacement[]): MontageDoc {
   const own = doc.placements.filter(item => item.byHand).sort((a, b) => a.startMs - b.startMs);
   if (!own.length) return laidIn(doc, laid);
   const taken = new Set(own.map(item => item.slotIndex));
   let slot = -1;
   const around = laid.flatMap(item => {
-    let best = { startMs: 0, endMs: 0 };
-    let from = item.startMs;
-    const offer = (endMs: number) => {
-      if (endMs - from > best.endMs - best.startMs) best = { startMs: from, endMs };
-    };
-    for (const mine of own) {
-      if (mine.endMs <= from || mine.startMs >= item.endMs) continue;
-      offer(mine.startMs);
-      from = Math.max(from, mine.endMs);
-    }
-    offer(item.endMs);
-    const whole = best.startMs === item.startMs && best.endMs === item.endMs;
-    if (!whole && best.endMs - best.startMs < INSERT_SHOWN_MIN_MS) return [];
+    const beside = besideOwn(item, own);
+    if (!beside) return [];
     do slot += 1;
     while (taken.has(slot));
-    return [{ ...item, ...best, slotIndex: slot }];
+    return [{ ...item, ...beside, slotIndex: slot }];
   });
   return withPlacements(
     doc,
     [...own, ...around].sort((a, b) => a.startMs - b.startMs)
+  );
+}
+
+/**
+ * The same inserts with another clip in some of them: one that comes is hidden as its clip or its
+ * folder was, and those whose clip stays are as open as they were.
+ */
+export function withOthers(doc: MontageDoc, laid: readonly InsertPlacement[]): MontageDoc {
+  const was = new Map(doc.placements.map(item => [item.slotIndex, item.clipKey]));
+  const come = laid.filter(item => was.get(item.slotIndex) !== item.clipKey);
+  const hidden = new Map(
+    blurredAs(doc.placements, come, hiddenIn([doc])).map(item => [item.slotIndex, item])
+  );
+  return withPlacements(
+    doc,
+    mapped(laid, item => hidden.get(item.slotIndex) ?? item)
   );
 }
 

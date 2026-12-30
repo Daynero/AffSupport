@@ -166,14 +166,14 @@ describe('folders inside folders', () => {
     const sea = { folder: 'Вставки / Природа / Море', also: ['Вставки / Природа / Гори'] };
     expect(parseInsertsAiPlan(named, tree, 6)).toEqual({
       parts: [
-        { first: 0, last: 0, folder: 'Вставки', kind: 'placed' },
-        { first: 1, last: 1, ...sea, kind: 'theme' },
-        { first: 2, last: 2, folder: '', kind: 'fill' },
+        { first: 0, last: 0, folder: 'Вставки', kind: 'placed', about: 'intro' },
+        { first: 1, last: 1, ...sea, kind: 'theme', about: 'the sea' },
+        { first: 2, last: 2, folder: '', kind: 'fill', about: 'cats' },
         // Only numbers are read: a name is no answer.
-        { first: 3, last: 3, folder: '', kind: 'fill' },
+        { first: 3, last: 3, folder: '', kind: 'fill', about: 'a street' },
         // What only has to do with the words is not a picture of them.
-        { first: 4, last: 4, folder: 'Вставки / Місто', kind: 'near' },
-        { first: 5, last: 5, folder: '', kind: 'fill' }
+        { first: 4, last: 4, folder: 'Вставки / Місто', kind: 'near', about: 'a walk' },
+        { first: 5, last: 5, folder: '', kind: 'fill', about: 'hurry' }
       ],
       wish: [{ folder: 'Вставки / Природа', share: 1 }],
       without: [{ folder: 'Вставки / Місто', first: 0, last: 1 }]

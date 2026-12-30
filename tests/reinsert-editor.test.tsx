@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FoundInserts } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import ReinsertPage from '../apps/web/src/inserts/ReinsertPage';
 import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
-import { blankData, type InsertsProjectData } from '../apps/web/src/inserts/project';
+import { blankDoc } from '../apps/web/src/inserts/plan';
+import { blankData, composeKey, type InsertsProjectData } from '../apps/web/src/inserts/project';
 import userEvent from '@testing-library/user-event';
 import { STUDIO_TOOLS } from '../apps/web/src/studio/tools';
 import type { ClipFacts, SpaceMedia } from '../apps/web/src/studio/montage/types';
@@ -208,6 +209,44 @@ async function open(data: InsertsProjectData, ready = 'Variations') {
   return store;
 }
 
+/** A project whose two inserts were laid already: by the free fill, or by the words. */
+function laid(how: 'filled' | 'composed', chosen = false): InsertsProjectData {
+  const recipe = { ...RECIPE, variations: 1 };
+  const place = (slotIndex: number, startMs: number, endMs: number) => ({
+    slotIndex,
+    startMs,
+    endMs,
+    folder: 'Money',
+    kind: 'theme' as const,
+    clipKey: `a${slotIndex}`,
+    clipOffsetMs: 0,
+    loop: false,
+    reused: false,
+    zoom: 'combo' as const
+  });
+  const second = place(1, 10_000, 14_000);
+  return project({
+    recipe,
+    composed: how === 'filled' ? 'reinsert:filled' : composeKey(recipe),
+    answer:
+      how === 'filled'
+        ? null
+        : {
+            themes: [{ folder: 'Money', startMs: 0, endMs: 40_000, kind: 'theme' }],
+            wish: [],
+            without: []
+          },
+    docs: [
+      {
+        ...blankDoc('none'),
+        placements: [place(0, 1_000, 4_000), chosen ? { ...second, byHand: true } : second]
+      }
+    ]
+  });
+}
+const IN_TURN = 'Clips stand in turn, not by the words';
+const wishBox = () => screen.getByRole('textbox', { name: /show more/iu });
+
 const blocks = () =>
   document.body.querySelectorAll<HTMLElement>('.montage-clip[data-clip]:not([data-clip="main"])');
 
@@ -314,7 +353,9 @@ describe('the editor in replace-inserts mode', () => {
     }
     act(() => primeCellsVisible(false));
     expect(
-      screen.queryByRole('button', { name: /^(?:Compose|Find inserts|To the words|Add a var)/u })
+      screen.queryByRole('button', {
+        name: /^(?:Compose|Find inserts|Match to the words|Add a var)/u
+      })
     ).toBeNull();
   }, 30_000);
 
@@ -340,7 +381,7 @@ describe('the editor in replace-inserts mode', () => {
       const exporting = screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
       expect(exporting.disabled).toBe(false);
       // Laying the clips by the words does need them.
-      expect(screen.queryByRole('button', { name: /^To the words/u })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Match to the words/u })).toBeNull();
       await user.click(exporting);
       const dialog = await screen.findByRole('dialog', { name: 'Export' });
       await user.click(within(dialog).getByRole('button', { name: 'Export' }));
@@ -398,11 +439,71 @@ describe('the editor in replace-inserts mode', () => {
     await waitFor(() => expect(mocks.scan).toHaveBeenCalled(), { timeout: 20_000 });
     await act(async () => undefined);
     await waitFor(
-      () => expect(screen.getByRole('button', { name: /^To the words · / })).toBeTruthy(),
+      () => expect(screen.getByRole('button', { name: /^Match to the words · / })).toBeTruthy(),
       { timeout: 20_000 }
     );
     expect(screen.queryByRole('button', { name: /again/u })).toBeNull();
   }, 60_000);
+
+  it('says of the free fill that the words were not looked at', async () => {
+    await open(project());
+    await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 20_000 });
+    await screen.findByText(IN_TURN, {}, { timeout: 20_000 });
+  }, 60_000);
+
+  // The button used to go once the montage was made, unless the words outside blur changed.
+  it.each([
+    ['filled', '', /^Match to the words · /u],
+    ['filled', 'blur 30%', /^Match to the words · /u],
+    ['filled', '50% money', /^Match to the words · /u],
+    ['filled', '50% money, blur 15%', /^Match to the words · /u],
+    ['composed', '', null],
+    ['composed', 'blur 30%', null],
+    ['composed', '50% money', null],
+    ['composed', '50% money, blur 15%', null],
+    ['composed', 'money at the start', /^To the words again · /u],
+    ['composed', '50% money, no cars', /^To the words again · /u]
+  ] as const)(
+    'is made again without opening it anew: %s, «%s»',
+    async (how, wish, paid) => {
+      await open(laid(how));
+      const other = await screen.findByRole('button', { name: 'Other clips' });
+      await waitFor(() => expect((other as HTMLButtonElement).disabled).toBe(false));
+      if (wish) fireEvent.change(wishBox(), { target: { value: wish } });
+      if (paid) await screen.findByRole('button', { name: paid }, { timeout: 3_000 });
+      else expect(screen.queryByRole('button', { name: /to the words/iu })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Other clips' })).toBeTruthy();
+      expect(screen.queryByText(IN_TURN) !== null).toBe(how === 'filled');
+    },
+    30_000
+  );
+
+  it.each(['filled', 'composed'] as const)(
+    'puts other clips on the same places for nothing, around the ones a person chose: %s',
+    async how => {
+      const store = await open(laid(how, true));
+      const other = await screen.findByRole('button', { name: 'Other clips' });
+      await waitFor(() => expect((other as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(other);
+      const kept = async () =>
+        ((await store.open(PROJECT))!.data as InsertsProjectData).docs[0]!.placements.map(
+          ({ clipKey, startMs, endMs, byHand }) => ({ clipKey, startMs, endMs, byHand })
+        );
+      const mine = { clipKey: 'a1', startMs: 10_000, endMs: 14_000, byHand: true };
+      await waitFor(
+        async () =>
+          expect(await kept()).toEqual([
+            { clipKey: 'a2', startMs: 1_000, endMs: 4_000, byHand: undefined },
+            mine
+          ]),
+        { timeout: 5_000 }
+      );
+      fireEvent.keyDown(document.body, { key: 'z', code: 'KeyZ', metaKey: true, ctrlKey: true });
+      await waitFor(async () => expect((await kept())[0]!.clipKey).toBe('a0'), { timeout: 5_000 });
+      expect((await kept())[1]).toEqual(mine);
+    },
+    30_000
+  );
 
   it('asks for a finished video, not a main video, in an empty project', async () => {
     await open(
