@@ -52,6 +52,7 @@ import {
   composeKey,
   composeKeyOf,
   ownJob,
+  newProjectData,
   projectWithVideo,
   recipeScopeOf,
   REINSERT_TOOL,
@@ -81,7 +82,7 @@ export interface InsertsEditorProps {
   place: MontageEditorProps['place'];
   /** `reinsert`: the inserts of a finished video are replaced; the same editor, another mode. */
   mode?: InsertsMode;
-  open(projectId: string): void;
+  open(projectId: string, tool?: string): void;
   close(): void;
 }
 
@@ -337,13 +338,22 @@ export function InsertsEditor({
       recipe.change({ voice, fresh: false });
       return;
     }
-    const next = projectWithVideo(setup, voice, mode);
-    void freeProjectName(store, next.name, next.id)
-      .then(name => store.save({ ...next, name }))
-      .then(({ state }) => {
-        if (state === 'saved') open(next.id);
-        else push({ tone: 'error', text: t('studioActionFailed') });
-      });
+    void begin(projectWithVideo(setup, voice, mode));
+  };
+  const begin = async (next: ReturnType<typeof projectWithVideo>) => {
+    const name = await freeProjectName(store, next.name, next.id);
+    const { state } = await store.save({ ...next, name });
+    if (state === 'saved') open(next.id, next.tool);
+    else push({ tone: 'error', text: t('studioActionFailed') });
+  };
+  // A video with no inserts to replace: the other tool lays new ones over it.
+  const [leaving, setLeaving] = useState(false);
+  const toInserts = () => {
+    if (!setup.voice || leaving) return;
+    setLeaving(true);
+    void begin(projectWithVideo(newProjectData(scope).recipe, setup.voice))
+      .catch(() => push({ tone: 'error', text: t('studioActionFailed') }))
+      .finally(() => setLeaving(false));
   };
 
   // A video from the computer goes into the space first: the project names it by its place there.
@@ -493,6 +503,7 @@ export function InsertsEditor({
               library={media}
               sights={reading.sights}
               onPick={pick}
+              onInserts={toInserts}
               assisted={assisted}
               laid={montage.kept.length}
               onLay={byHand ? toClips : null}

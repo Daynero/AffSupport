@@ -995,6 +995,7 @@ describe('RecipePanel', () => {
       laid={1}
       onLay={null}
       wished={{ shares: [], apart: false, undone: '' }}
+      onInserts={vi.fn()}
       onWished={vi.fn()}
       {...over}
     />

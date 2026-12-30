@@ -18,8 +18,8 @@ export interface StudioToolProps {
   shown: boolean;
   store: ProjectStore;
   media: SpaceMedia;
-  /** Opens another project of this tool: the address `/studio/<tool>/<projectId>`. */
-  open(projectId: string): void;
+  /** Opens another project, of this tool unless told: `/studio/<tool>/<projectId>`. */
+  open(projectId: string, tool?: string): void;
   close(): void;
   /** The project does not exist: the studio leaves it and says so. */
   gone(): void;

@@ -349,6 +349,8 @@ export interface RecipePanelProps extends RecipeFootProps {
   library: MediaLibrary;
   sights: SightsModel;
   onPick(what: 'video' | 'folder' | 'hook' | 'music'): void;
+  /** The same video in auto inserts, when it has no inserts to replace. */
+  onInserts(): void;
   /** The tool lays inserts on this montage by itself, now or since it was paid for once. */
   assisted: boolean;
   /** How many variations the montage has, the ones not shown among them. */
@@ -365,6 +367,7 @@ export function RecipePanel({
   library,
   sights,
   onPick,
+  onInserts,
   assisted,
   laid,
   onLay,
@@ -400,7 +403,7 @@ export function RecipePanel({
         </section>
         {search && (
           <section className="montage-section">
-            <Finding finding={finding} />
+            <Finding finding={finding} onInserts={onInserts} />
           </section>
         )}
         <section className="montage-section">
@@ -456,7 +459,7 @@ export function RecipePanel({
  * The button that looks for the old inserts of a finished video, and what it says after. While it
  * looks, the panel's foot says so: there is one line for a wait, not one per thing waited for.
  */
-function Finding({ finding }: { finding: FindModel }) {
+function Finding({ finding, onInserts }: { finding: FindModel; onInserts(): void }) {
   const { t, language } = useI18n();
   const withheld = useAiWithheld();
   const { state, price, error } = finding;
@@ -464,8 +467,15 @@ function Finding({ finding }: { finding: FindModel }) {
     <>
       {state === 'done' && (
         <p className="montage-muted">
-          {t(reinsertFoundKey(language, finding.count), { count: finding.count })}
+          {finding.count === 0
+            ? t('reinsertNoInserts')
+            : t(reinsertFoundKey(language, finding.count), { count: finding.count })}
         </p>
+      )}
+      {state === 'done' && finding.count === 0 && (
+        <Button block color="primary" onClick={onInserts}>
+          {t('insertsPageTitle')}
+        </Button>
       )}
       {finding.outdated && (state === 'idle' || state === 'ready') && (
         <p className="montage-muted" role="status">
