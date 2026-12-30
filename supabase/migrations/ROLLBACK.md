@@ -1,5 +1,18 @@
 # Rollback notes
 
+## 20270427100000 — what a content manager does not write
+
+No web and no edge function asks for it: either may go out before or after.
+
+To take it out: `supabase/rollback/20270427100000_content_manager_writes.sql` with
+`psql -v ON_ERROR_STOP=1`, **before** 20270422105000 and 20270422100000: they drop what its conditions ask,
+and the second stops with `CONTENT_MANAGER_CHECK_LEFT` if one is still there. No row is changed. A content
+manager then reaches again the writes that the triggers of the role do not stand on: a bulk launch,
+spending, runs, tags and 2FA keys of ad accounts, the names of launches.
+
+The file stops, changing nothing, if a line of its own is gone from one of the functions. The migration can
+be applied again after it.
+
 ## 20270424120000 — the levels of a re-stitch: the team's files, the space's, one's own
 
 The web and the edge function `space-storage` of before go out first: the new ones ask for functions
