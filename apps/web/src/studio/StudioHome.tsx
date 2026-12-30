@@ -9,6 +9,7 @@ import {
   Pencil,
   PenLine,
   Plus,
+  Replace,
   Rocket,
   Trash2
 } from 'lucide-react';
@@ -61,6 +62,7 @@ import type { LandingCard } from './landings';
 import { useFacts, useFactsOf, useTile } from './media/hooks';
 import type { MediaLibrary } from './montage/types';
 import { readyShelf, type ReadyEntry } from './project/store';
+import { askStitch, useStitchesAsked } from './stitch/asks';
 import type { StudioProjectSummary } from './project/types';
 import type { StudioTool } from './tools';
 import { formatTimelineMs } from './time';
@@ -178,6 +180,7 @@ export function StudioHome({
   // What stays travels to its new place when one is deleted or a copy comes.
   const order = (projects ?? []).map(project => project.id).join();
 
+  const stitches = useStitchesAsked();
   const everyReady = useMemo(() => readyShelf(projects ?? []), [projects]);
   const readyIds = useMemo(() => everyReady.map(video => video.id), [everyReady]);
   const facts = useFactsOf(media, readyIds);
@@ -500,6 +503,20 @@ export function StudioHome({
               teamId={teamId}
               onOpen={() => setPreviewing(video)}
               montageHref={routeFor(video.project.tool, video.project.id)}
+              stitching={
+                stitches.some(asked => asked.source.id === video.id)
+                  ? (percents.get(video.project.id) ?? 0)
+                  : null
+              }
+              onStitch={
+                video.stitched
+                  ? null
+                  : () =>
+                      askStitch(video.project.id, video.project.tool, {
+                        id: video.id,
+                        name: video.name
+                      })
+              }
             />
           ))}
         </ul>
@@ -926,12 +943,18 @@ function ReadyCard({
   media,
   teamId,
   montageHref,
+  stitching,
+  onStitch,
   onOpen
 }: {
   video: ReadyEntry;
   media: MediaLibrary;
   teamId: string;
   montageHref: string;
+  /** How far its stitch is; null while there is none. */
+  stitching: number | null;
+  /** Null for a video that is stitched already. */
+  onStitch: (() => void) | null;
   onOpen: () => void;
 }) {
   const { t, language } = useI18n();
@@ -965,7 +988,16 @@ function ReadyCard({
           {cardName(video.name)}
         </Link>
       }
-      meta={formatMoment(video.at, language)}
+      meta={
+        stitching === null ? (
+          formatMoment(video.at, language)
+        ) : (
+          <span className="studio-project-progress">
+            <Progress value={stitching} size="xs" color="primary" decorative flowing />
+            <span>{Math.round(stitching)}%</span>
+          </span>
+        )
+      }
       menuLabel={t('studioReadyMenu', { name: video.name })}
       items={[
         {
@@ -974,6 +1006,17 @@ function ReadyCard({
           icon: <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
           onSelect: () => navigateTo(inFolder(false))
         },
+        ...(onStitch
+          ? [
+              {
+                id: 'stitch',
+                label: t('stitcherOpStitch'),
+                icon: <Replace size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                disabled: stitching !== null,
+                onSelect: onStitch
+              } satisfies MenuEntry
+            ]
+          : []),
         ...(can('edit')
           ? [
               {

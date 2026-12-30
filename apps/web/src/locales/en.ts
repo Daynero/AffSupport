@@ -6646,6 +6646,8 @@ export const en = {
   studioLocal: 'To computer',
   studioPrepare: 'Preparing',
   studioRender: 'Rendering',
+  studioStitch: 'Stitching',
+  studioStitchSettle: 'Set up stitching',
   studioUpload: 'Uploading',
   studioVerify: 'Verifying file',
   studioStopping: 'Stopping…',

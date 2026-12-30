@@ -6618,6 +6618,8 @@ export const uk: Record<keyof typeof en, string> = {
   studioLocal: 'На комп’ютер',
   studioPrepare: 'Підготовка',
   studioRender: 'Рендер',
+  studioStitch: 'Зашивка',
+  studioStitchSettle: 'Налаштувати зашивку',
   studioUpload: 'Завантаження в простір',
   studioVerify: 'Перевірка файлу',
   studioStopping: 'Зупиняємо…',

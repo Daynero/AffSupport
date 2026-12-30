@@ -14,11 +14,12 @@ import { ExportPopover, type ExportPopoverProps } from '../studio/export/ExportP
 import type { MediaLibrary } from '../studio/montage/types';
 import type { OutsideVideos } from '../studio/montage/useOutsideVideos';
 import type { MontageHandle } from '../studio/montage/useMontage';
+import { endStitch, takeStitches, useStitchesAsked } from '../studio/stitch/asks';
 import { useMovieExport, type MovieExportOptions } from './useMovieExport';
 
 export interface InsertsExportProps
   extends
-    Omit<MovieExportOptions, 'media' | 'montage'>,
+    Omit<MovieExportOptions, 'media' | 'montage' | 'onStitchEnd'>,
     Pick<ExportPopoverProps, 'disabled' | 'quiet' | 'agent' | 'onPickFolder'> {
   montage: MontageHandle;
   media: MediaLibrary;
@@ -44,7 +45,18 @@ export function InsertsExport({
 }: InsertsExportProps) {
   const { t } = useI18n();
   const { scope, montage, media, voice } = options;
-  const made = useMovieExport(options);
+  const { id: projectId } = project;
+  const made = useMovieExport({
+    ...options,
+    onStitchEnd: useCallback(({ id }: { id: string }) => endStitch(projectId, id), [projectId])
+  });
+  // «Stitch» of the home's shelf: this project made the video, so its queue stitches it.
+  const asked = useStitchesAsked();
+  const { stitch } = made;
+  useEffect(() => {
+    for (const source of takeStitches(projectId)) stitch(source);
+  }, [asked, projectId, stitch]);
+  useEffect(() => () => endStitch(projectId), [projectId]);
   const { docs } = montage;
   const upload = useSyncExternalStore(
     outside.media.subscribe,
@@ -108,6 +120,7 @@ export function InsertsExport({
   }, [shown, busy, push, t]);
   return (
     <ExportPopover
+      teamId={options.teamId}
       model={model}
       variations={montage.docs.length}
       current={montage.index}

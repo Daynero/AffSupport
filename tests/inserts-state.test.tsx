@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => {
     asked: vi.fn(),
     captions: vi.fn(),
     toast: vi.fn(),
+    stitch: vi.fn(),
     spaceRoot: vi.fn(),
     hooksAndMusic: { hooks: [] as unknown[], music: [] as unknown[] },
     agentPercent: { value: null as number | null },
@@ -62,6 +63,11 @@ vi.mock('../apps/web/src/i18n', () => {
   const t = (key: string) => key;
   return { useI18n: () => ({ t, language: 'uk' }), creditsCountKey: () => 'x' };
 });
+vi.mock('../apps/web/src/studio/stitch/stitch', () => ({
+  STITCH_OFF: 'RESTITCH_NOT_CONFIGURED',
+  noPictures: () => ({ start: new Set(), end: new Set() }),
+  stitchVideo: mocks.stitch
+}));
 vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => vi.fn() }));
 vi.mock('../apps/web/src/components/toast', () => ({ useToasts: () => ({ push: mocks.toast }) }));
 vi.mock('../apps/web/src/credits/store', () => ({
@@ -1197,7 +1203,7 @@ describe('useMovieExport', () => {
     const { result } = harness();
     act(() => result.current.exporting.start([0, 1]));
     await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(1), { timeout: 3000 });
-    expect(result.current.exporting.waiting).toEqual([1]);
+    expect(result.current.exporting.waiting.map(item => item.variation)).toEqual([1]);
     // The montage is edited while the first is made: the second is still the one pressed for.
     act(() =>
       result.current.montage.editAll(doc => ({
@@ -1259,11 +1265,133 @@ describe('useMovieExport', () => {
     act(() => result.current.exporting.start([1]));
     await act(() => sleep(100));
     expect(mocks.download).not.toHaveBeenCalled();
-    expect(result.current.exporting.waiting).toEqual([1]);
+    expect(result.current.exporting.waiting.map(item => item.variation)).toEqual([1]);
     // The observer says the first one ended: the waiting one begins.
     await act(async () => mocks.finishers.at(-1)?.({ state: 'done', name: '', materialId: 'm0' }));
     await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(1), { timeout: 3000 });
     expect(result.current.ledger.results.map(entry => entry.id)).toContain('old-op');
+  });
+
+  describe('with stitching', () => {
+    type Request = {
+      source: { id: string; name: string };
+      ask: unknown;
+      had: object;
+      signal: AbortSignal;
+      started(id: string, folderId: string | null): void;
+    };
+    const asked = (at: number) => mocks.stitch.mock.calls[at] as [Request, (e: unknown) => void];
+    const stitches = (count: number) =>
+      waitFor(() => expect(mocks.stitch).toHaveBeenCalledTimes(count), { timeout: 3000 });
+    const end = (outcome: object) => act(async () => mocks.finishers.at(-1)?.(outcome));
+
+    beforeEach(() => {
+      localStorage.removeItem('soty.studio.stitch');
+      mocks.stitch.mockReset().mockResolvedValue(undefined);
+      let made = 0;
+      mocks.agentProcess.mockImplementation(async () => ({
+        state: 'succeeded',
+        materialId: `m${++made}`
+      }));
+    });
+
+    it('is off for a new person, and is remembered once switched', () => {
+      const first = harness();
+      expect(first.result.current.exporting.stitching.on).toBe(false);
+      act(() => first.result.current.exporting.stitching.setOn(true));
+      first.unmount();
+      expect(harness().result.current.exporting.stitching.on).toBe(true);
+    });
+
+    it('stitches each variation after its render, and keeps the clean videos', async () => {
+      const { result } = harness();
+      act(() => result.current.exporting.stitching.setOn(true));
+      act(() => result.current.exporting.start([0, 1]));
+      await stitches(1);
+      // The first one is finished whole before the second one is made.
+      expect(mocks.agentProcess).toHaveBeenCalledTimes(1);
+      expect(asked(0)[0].source.id).toBe('m1');
+      act(() => asked(0)[0].started('stitch-1', 'restitched-folder'));
+      expect(result.current.exporting.running?.variation).toBe(0);
+      await end({ state: 'done', name: 'a restitched.mp4', materialId: 's1' });
+      await stitches(2);
+      expect(asked(1)[0].source.id).toBe('m2');
+      // One set of drawn pictures for all of them: that is what keeps them different.
+      expect(asked(1)[0].had).toBe(asked(0)[0].had);
+      act(() => asked(1)[0].started('stitch-2', 'restitched-folder'));
+      await end({ state: 'done', name: 'b restitched.mp4', materialId: 's2' });
+      const { results } = result.current.exporting;
+      expect(results.map(entry => entry.materialId).sort()).toEqual(['m1', 'm2', 's1', 's2']);
+      const stitched = results.find(entry => entry.materialId === 's1')!;
+      expect(stitched.from).toBe('m1');
+      expect(stitched.stitch).toBeNull();
+      expect(stitched.href).toContain('restitched-folder');
+      // The clean one of a stitched pair does not ask to be stitched again.
+      expect(results.find(entry => entry.materialId === 'm1')!.stitch).toBeNull();
+    });
+
+    it('makes only the stitch again when only the stitch failed', async () => {
+      mocks.stitch.mockImplementationOnce(async (_: Request, failed: (e: unknown) => void) =>
+        failed(new Error('NETWORK'))
+      );
+      const { result } = harness();
+      act(() => result.current.exporting.stitching.setOn(true));
+      act(() => result.current.exporting.start([0]));
+      await waitFor(
+        () =>
+          expect(result.current.exporting.results.map(entry => entry.state).sort()).toEqual([
+            'done',
+            'failed'
+          ]),
+        { timeout: 3000 }
+      );
+      const failed = result.current.exporting.results.find(entry => entry.state === 'failed')!;
+      act(() => failed.stitch!());
+      await stitches(2);
+      expect(asked(1)[0].source.id).toBe('m1');
+      expect(mocks.agentProcess).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops a stitch that is being prepared, and the clean video stays', async () => {
+      mocks.stitch.mockImplementationOnce(
+        ({ signal }: Request, failed: (e: unknown) => void) =>
+          new Promise<void>(resolve =>
+            signal.addEventListener('abort', () => (failed(signal.reason), resolve()))
+          )
+      );
+      const { result } = harness();
+      act(() => result.current.exporting.stitching.setOn(true));
+      act(() => result.current.exporting.start([0]));
+      await stitches(1);
+      await act(async () => result.current.exporting.running?.cancel?.());
+      await waitFor(() => expect(result.current.exporting.running).toBeNull(), { timeout: 3000 });
+      const done = result.current.exporting.results.filter(entry => entry.state === 'done');
+      expect(done.map(entry => entry.materialId)).toEqual(['m1']);
+    });
+
+    it('lets a variation be made again while its earlier video is stitched', async () => {
+      const { result } = harness();
+      act(() => result.current.exporting.stitch({ id: 'old', name: 'old.mp4' }));
+      await stitches(1);
+      act(() => asked(0)[0].started('stitch-1', null));
+      act(() => result.current.exporting.start([0]));
+      expect(result.current.exporting.waiting).toEqual([
+        expect.objectContaining({ variation: 0, stitching: false })
+      ]);
+      // Pressed twice, one video is stitched once.
+      act(() => result.current.exporting.stitch({ id: 'old', name: 'old.mp4' }));
+      expect(result.current.exporting.waiting).toHaveLength(1);
+    });
+
+    it('does not stitch what is made for this computer', async () => {
+      mocks.local.mockImplementation(() => new Promise(() => undefined));
+      const { result } = harness();
+      act(() => result.current.exporting.stitching.setOn(true));
+      act(() => result.current.exporting.setTarget('local'));
+      act(() => result.current.exporting.start([0]));
+      await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(1), { timeout: 3000 });
+      expect(result.current.ledger.job?.stitch ?? null).toBeNull();
+    });
   });
 
   it('keeps a lost reply of the local agent as a job the observer will end', async () => {
@@ -1429,10 +1557,10 @@ describe('useMovieExport', () => {
     mocks.download.mockImplementationOnce(() => new Promise(resolve => (grant = resolve)));
     const { result } = harness();
     act(() => result.current.exporting.start([0, 1]));
-    act(() => result.current.exporting.drop(1));
+    act(() => result.current.exporting.drop(result.current.exporting.waiting[0]!.key));
     expect(result.current.exporting.waiting).toEqual([]);
     act(() => result.current.exporting.start([1]));
-    expect(result.current.exporting.waiting).toEqual([1]);
+    expect(result.current.exporting.waiting.map(item => item.variation)).toEqual([1]);
     // The permits are asked for last: stopped while the first one is on its way.
     await waitFor(() => expect(mocks.download).toHaveBeenCalled(), { timeout: 3000 });
     act(() => result.current.exporting.running?.cancel?.());

@@ -25,6 +25,7 @@ import type {
   ExportModel,
   ExportResult,
   ExportRun,
+  ExportWaiting,
   MovieJob,
   MovieOutcome,
   MovieRecord
@@ -38,7 +39,7 @@ import {
   showMovie
 } from '../studio/export/thisComputer';
 import { useMovieProgress } from '../studio/export/useMovieProgress';
-import { rememberStitch } from '../studio/stitch/remember';
+import { lastStitch, rememberStitch } from '../studio/stitch/remember';
 import {
   noPictures,
   stitchVideo,
@@ -93,8 +94,6 @@ export interface MovieExportOptions {
   reinsert?: { fps: number; captions: BurnedCaptions | null } | null;
   /** The space is told that its files changed. */
   notifyStateChanged(): void;
-  /** What is made is stitched too, like this; null: only made. */
-  stitch?: StitchAsk | null;
   /** A stitch has ended, well or not. */
   onStitchEnd?(source: StitchSource): void;
   flow?: string;
@@ -154,11 +153,13 @@ function orStopped(work: Promise<unknown>, signal: AbortSignal): Promise<void> {
 }
 
 interface WaitingStitch {
+  key: string;
   variation: number;
   source: NonNullable<MovieJob['source']>;
 }
 
 interface WaitingRender {
+  key: string;
   variation: number;
   doc: MontageDoc;
   /** How many variations the montage had, for the file's name. */
@@ -168,6 +169,9 @@ interface WaitingRender {
 }
 
 type Waiting = WaitingRender | WaitingStitch;
+
+const listed = (queue: readonly Waiting[]): ExportWaiting[] =>
+  queue.map(item => ({ key: item.key, variation: item.variation, stitching: 'source' in item }));
 
 interface Preparing {
   variation: number;
@@ -187,11 +191,16 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   const { push } = useToasts();
   const [flow] = useState(() => options.flow ?? crypto.randomUUID());
   const [target, setTarget] = useState(lastTarget);
-  const [waiting, setWaiting] = useState<readonly number[]>([]);
+  const [stitchOn, setStitchOn] = useState(lastStitch);
+  const [ask, setAsk] = useState<StitchAsk>({ duration: null });
+  const [waiting, setWaiting] = useState<readonly ExportWaiting[]>([]);
   const [preparing, setPreparing] = useState<Preparing | null>(null);
 
-  const live = useRef({ ...options, t, target });
-  live.current = { ...options, t, target };
+  // Stitched with the space's settings, and only in the space: a file of this computer is not.
+  const stitchWith = stitchOn && target === 'space' ? ask : null;
+
+  const live = useRef({ ...options, t, target, ask, stitchWith });
+  live.current = { ...options, t, target, ask, stitchWith };
 
   // Three things say what is going on, and `pump` looks at all of them before it starts anything:
   // a variation being prepared, a job that was accepted (also one found in the project when the
@@ -208,6 +217,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   const trace = useRef<ReturnType<typeof studioAttempt> | null>(null);
   /** The pictures given out already: the videos of one montage do not repeat them. */
   const pictures = useRef(noPictures());
+  /** The clean video a stitch being prepared is made from: no job stands for it yet. */
+  const drawing = useRef<string | null>(null);
   /** What a running export will leave in the journal, by job: written when it ends well. */
   const uses = useRef(new Map<string, ReturnType<typeof exportUses>>());
 
@@ -232,9 +243,11 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     };
   }, []);
 
-  const drop = useCallback((variation: number) => {
-    queue.current = queue.current.filter(item => item.variation !== variation);
-    setWaiting(queue.current.map(item => item.variation));
+  const drop = useCallback((key: string) => {
+    const gone = queue.current.find(item => item.key === key);
+    queue.current = queue.current.filter(item => item !== gone);
+    setWaiting(listed(queue.current));
+    if (gone && 'source' in gone) live.current.onStitchEnd?.(gone.source);
   }, []);
 
   /** A job found in the project on opening: the observer picks it up where it was left. */
@@ -285,9 +298,9 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
 
   const queueStitch = useCallback(
     (variation: number, source: NonNullable<MovieJob['source']>, first: boolean) => {
-      const item: WaitingStitch = { variation, source };
+      const item: WaitingStitch = { key: crypto.randomUUID(), variation, source };
       queue.current = first ? [item, ...queue.current] : [...queue.current, item];
-      setWaiting(queue.current.map(entry => entry.variation));
+      setWaiting(listed(queue.current));
     },
     []
   );
@@ -569,6 +582,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       total: 0,
       stopping: false
     };
+    drawing.current = source.id;
     preparingNow.current = mine;
     setPreparing(mine);
     trace.current = studioAttempt('stitch', flow, attempt.id);
@@ -590,8 +604,9 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         key: attempt.id,
         had: pictures.current,
         signal: controller.signal,
-        started: id => {
-          active = { ...attempt, id };
+        started: (id, folderId) => {
+          active = { ...attempt, id, folderId };
+          drawing.current = null;
           accepted(active);
         }
       },
@@ -603,6 +618,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           if (code !== 'PROCESS_FAILED') void finish(active, outcome);
           return;
         }
+        drawing.current = null;
         preparingNow.current = null;
         if (mounted.current) setPreparing(null);
         const stopped = controller.signal.aborted;
@@ -621,7 +637,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   const pump = useCallback(() => {
     if (preparingNow.current || activeJob.current || !mounted.current) return;
     const next = queue.current.shift();
-    setWaiting(queue.current.map(item => item.variation));
+    setWaiting(listed(queue.current));
     if (next) void preparer.current(next);
   }, []);
   pumpRef.current = pump;
@@ -631,27 +647,30 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const now = live.current;
       const docs = now.montage.snapshot();
       rememberTarget(now.target);
-      rememberStitch(Boolean(now.stitch));
+      // A stitch of an earlier video of the variation does not stand in the way of a new one.
+      const making = (entry: MovieJob | null) => (entry && !entry.source ? entry.index : null);
+      const prepared = preparingNow.current;
       for (const variation of variations) {
         const doc = docs[variation];
         // One that is waiting, being made or accepted already is not queued again.
         if (
           !doc ||
-          preparingNow.current?.variation === variation ||
-          activeJob.current?.index === variation ||
-          now.ledger.job?.index === variation ||
-          queue.current.some(item => item.variation === variation)
+          (prepared && !prepared.stitching && prepared.variation === variation) ||
+          making(activeJob.current) === variation ||
+          making(now.ledger.job) === variation ||
+          queue.current.some(item => 'doc' in item && item.variation === variation)
         )
           continue;
         queue.current.push({
+          key: crypto.randomUUID(),
           variation,
           doc,
           count: now.montage.docs.length,
           target: now.target,
-          stitch: now.stitch ?? null
+          stitch: now.stitchWith
         });
       }
-      setWaiting(queue.current.map(item => item.variation));
+      setWaiting(listed(queue.current));
       pump();
     },
     [pump]
@@ -662,6 +681,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const now = live.current;
       const same = (job: MovieJob | null) => job?.source?.id === source.id;
       if (
+        drawing.current === source.id ||
         same(activeJob.current) ||
         same(now.ledger.job) ||
         queue.current.some(item => 'source' in item && item.source.id === source.id)
@@ -672,7 +692,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       );
       queueStitch(
         made?.index ?? 0,
-        { id: source.id, name: source.name, ask: ask ?? now.stitch ?? { duration: null } },
+        { id: source.id, name: source.name, ask: ask ?? now.ask },
         false
       );
       pump();
@@ -746,7 +766,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           ? null
           : source
         : result.state === 'done' && result.materialId && !stitched.has(result.materialId)
-          ? { id: result.materialId, name: result.name, ask: { duration: null } }
+          ? { id: result.materialId, name: result.name, ask }
           : null;
       const text =
         result.state === 'done'
@@ -765,6 +785,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         target: record.target,
         state: result.state,
         text,
+        from: source?.id ?? null,
         at: record.finishedAt ?? record.started,
         materialId: result.state === 'done' ? (result.materialId ?? null) : null,
         href: linkFor(record),
@@ -776,10 +797,10 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
                   push({ tone: 'error', text: t('errorFileUnavailable') })
                 )
             : null,
-        stitch: again ? () => stitch(again, source ? again.ask : undefined) : null
+        stitch: again ? () => stitch(again, again.ask) : null
       };
     });
-  }, [ledger.results, linkFor, push, stitch, stitchFailure, t]);
+  }, [ask, ledger.results, linkFor, push, stitch, stitchFailure, t]);
 
   const [folder, setFolder] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -819,6 +840,15 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     running,
     waiting,
     drop,
+    stitching: {
+      on: stitchOn,
+      ask,
+      setOn: on => {
+        setStitchOn(on);
+        rememberStitch(on);
+      },
+      setAsk
+    },
     stitch,
     results
   };

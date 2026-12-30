@@ -80,7 +80,8 @@ async function drawFor(teamId: string, settings: TeamRestitchDefaults, had: Draw
       had[slot].add(materialId);
     }
   if (!videoEnd) return { defaults: settings, screens };
-  const { endKind: _video, ...rest } = settings;
+  const rest: TeamRestitchDefaults = { ...settings };
+  delete rest.endKind;
   const wanted = formOf(settings).endEnabled;
   const own = screens.kind === 'ready' && screens.screens.some(screen => screen.slot === 'end');
   return {
@@ -108,7 +109,7 @@ export interface StitchRequest {
   key: string;
   had: DrawnPictures;
   /** The space has the operation: from here its end is told by the operation itself. */
-  started(operationId: string): void;
+  started(operationId: string, folderId: string | null): void;
   signal: AbortSignal;
 }
 
@@ -121,6 +122,7 @@ export async function stitchVideo(
   failed: (error: unknown) => void
 ): Promise<void> {
   let operation: string | null = null;
+  let folder: string | null = null;
   try {
     const settings: TeamRestitchDefaults | null = await teamApi.getRestitchDefaults(teamId);
     if (!settings) throw new Error(STITCH_OFF);
@@ -141,10 +143,15 @@ export async function stitchVideo(
         operation = id;
         // Stopped while the pictures were being drawn: nothing is handed over.
         signal.throwIfAborted();
-        started(id);
+        started(id, folder);
       },
       client: {
         prepareRestitchScreens: () => Promise.resolve(screens),
+        ensureRestitchedFolder: async team => {
+          const found = await teamApi.ensureRestitchedFolder(team);
+          folder = found.materialId;
+          return found;
+        },
         runAgentProcess: startTeamAgentProcess,
         // Closed below, once the caller knows the reason: the space only knows «canceled».
         cancelOperation: () => Promise.resolve() as never

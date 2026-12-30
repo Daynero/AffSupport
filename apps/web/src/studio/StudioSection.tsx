@@ -20,6 +20,7 @@ import { LANDING_TOOL } from '../team/routes';
 import { useTeam } from '../team/TeamContext';
 import { briefOf, useCreateTaskForThing } from '../team/tasks/useCreateTaskForThing';
 import { useStudioWork } from './activity';
+import { useStitchesAsked } from './stitch/asks';
 import { studioDevice } from './device';
 import { studioAttempt } from './diagnostics';
 import { createTeamMedia } from './media/teamLibrary';
@@ -228,19 +229,32 @@ function Studio({
   const open = project ? (tools.find(entry => entry.id === tool) ?? null) : null;
   const openKey = open && project ? `${open.id}/${project}` : null;
 
+  // «Stitch» on the shelf is done by the project that made the video, out of sight.
+  const stitches = useStitchesAsked();
+
   // Every project opened since, kept for as long as it is the open one or is working.
   const [opened, setOpened] = useState<ReadonlyMap<string, Mounted>>(new Map());
   useEffect(() => {
     setOpened(current => {
       const next = new Map<string, Mounted>();
       for (const [key, entry] of current)
-        if (key === openKey || work.has(entry.project)) next.set(key, entry);
+        if (
+          key === openKey ||
+          work.has(entry.project) ||
+          stitches.some(asked => asked.projectId === entry.project)
+        )
+          next.set(key, entry);
+      for (const asked of stitches) {
+        const entry = tools.find(item => item.id === asked.tool);
+        const key = `${asked.tool}/${asked.projectId}`;
+        if (entry && !next.has(key)) next.set(key, { tool: entry, project: asked.projectId });
+      }
       if (open && project && openKey && !next.has(openKey))
         next.set(openKey, { tool: open, project });
       const same = next.size === current.size && [...next.keys()].every(key => current.has(key));
       return same ? current : next;
     });
-  }, [openKey, open, project, work]);
+  }, [openKey, open, project, work, stitches, tools]);
   const mounted = new Map(opened);
   if (open && project && openKey && !mounted.has(openKey))
     mounted.set(openKey, { tool: open, project });

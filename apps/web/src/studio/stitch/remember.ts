@@ -1,6 +1,6 @@
 const STITCH = 'soty.studio.stitch';
 
-/** Whether the last export of this browser was stitched; off for a new person. */
+/** Whether videos are stitched after an export, as this browser was last told; off at first. */
 export function lastStitch(): boolean {
   try {
     return localStorage.getItem(STITCH) === '1';
