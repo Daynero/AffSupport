@@ -192,6 +192,15 @@ describe('why a clip is where it is', () => {
     expect(placed).toMatchObject({ match: 'wish' });
   });
 
+  it('does not say that no folder shows the words when its share is full', () => {
+    const laid = lay(
+      cutOf(talk('Гори', 'Гори', 'Гори', 'Гори'), { shares: [{ folders: ['Гори'], share: 0.25 }] })
+    );
+    const others = laid.filter(({ match }) => match === 'none');
+    expect(others).toHaveLength(3);
+    for (const item of others) expect(item).not.toHaveProperty('about');
+  });
+
   it('is the wish for a share, unless the words are about it too', () => {
     const laid = lay(cutOf(talk('Гори', '-', 'Місто'), { shares: [city(0.67)] }));
     expect(laid.map(item => item.match)).toEqual(['words', 'wish', 'words']);

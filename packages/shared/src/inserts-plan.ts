@@ -945,11 +945,12 @@ function matchOf(
   if (heard.wish >= enough) return { match: 'wish' };
   if (heard.words >= enough) return { match: 'words' };
   if (wished) return { match: 'wish' };
-  const about = under.sort((a, b) => b.ms - a.ms).find(({ theme }) => theme.about)?.theme.about;
-  return {
-    match: heard.words + heard.near >= enough ? 'near' : 'none',
-    ...(about ? { about } : {})
-  };
+  const match = heard.words + heard.near >= enough ? 'near' : 'none';
+  const most = under.sort((a, b) => b.ms - a.ms).find(({ theme }) => theme.about)?.theme;
+  // `about` of an insert under other words says that no folder shows them. One that does, and
+  // stays away for its share or its clips, is not such.
+  const has = match === 'none' && most?.kind === 'theme' && most.folder;
+  return { match, ...(most?.about && !has ? { about: most.about } : {}) };
 }
 
 /** The words heard in each stretch, asked for in the video's order. */

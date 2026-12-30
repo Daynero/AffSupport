@@ -119,6 +119,8 @@ function Recipe({
       assisted
       laid={1}
       onLay={null}
+      wished={{ shares: [], apart: false, undone: '' }}
+      onWished={() => {}}
       onPick={what => {
         if (what === 'folder') recipe.addFolder({ id: 'root-1', name: 'Вставки' });
       }}
