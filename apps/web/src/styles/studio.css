@@ -36,6 +36,62 @@
   min-width: 0;
 }
 
+/* What is shown, and in which order: under the title, over the cards. */
+.studio-home-view {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* On a phone the kinds are wider than the row: they scroll under a finger, the order stays. */
+.studio-kinds {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.studio-kinds button {
+  flex: none;
+}
+
+.studio-kind-count {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-home-order {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.studio-shelf {
+  position: relative;
+}
+
+/* A part of the cards by time. The line that sticks is drawn as the heading it stands over. */
+.studio-group {
+  grid-column: 1 / -1;
+}
+
+.studio-group h3,
+.studio-group-line {
+  height: var(--control-height-sm);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--control-height-sm);
+}
+
+.studio-group-line {
+  position: sticky;
+  top: var(--topbar-h, 62px);
+  z-index: var(--layer-sticky);
+  margin-bottom: calc(-1 * var(--control-height-sm));
+  background: var(--color-surface);
+}
+
 .studio-home-none {
   margin: 0;
   color: var(--color-text-muted);

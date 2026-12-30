@@ -1,15 +1,14 @@
 import { filterBySearchQuery } from '@video-compressor/shared';
 import {
+  ArrowDownWideNarrow,
+  ChevronDown,
   Copy,
   Film,
-  FolderOpen,
   ListChecks,
   ListTodo,
   MoreHorizontal,
-  Pencil,
   PenLine,
   Plus,
-  Rocket,
   Trash2
 } from 'lucide-react';
 import {
@@ -19,51 +18,53 @@ import {
   useRef,
   useState,
   type ComponentType,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type RefObject,
-  type ReactNode
+  type RefObject
 } from 'react';
 import { ICON, ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { SelectionAct } from '../team/SelectionAct';
 import { useCardListSelection } from '../team/useCardListSelection';
 import { useCardMarqueeSelection } from '../team/useCardMarqueeSelection';
-import { useTeam } from '../team/TeamContext';
 import {
   Button,
-  Checkbox,
   ConfirmDialog,
-  ContextMenu,
   DropdownMenu,
   EmptyState,
   ErrorState,
-  FileName,
   IconButton,
-  Input,
-  Link,
-  Progress,
   SearchField,
   SegmentedControl,
   SelectionBar,
   Skeleton,
   type MenuEntry
 } from '../components/ui/index';
-import { formatMoment } from '../format';
-import { studioRemoveTitleKey, useI18n } from '../i18n';
+import { studioRemoveTitleKey, useI18n, type TranslationKey } from '../i18n';
 import { BeforeChange } from '../lib/before-change';
-import { askToUnlock, isLocked } from '../lib/feature-flags';
+import { askToUnlock } from '../lib/feature-flags';
 import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
-import { internalLink, navigateTo, plainClick } from '../lib/navigation';
-import { useLongPress } from '../lib/use-long-press';
-import { buildTeamRoute } from '../team/routes';
+import { boundedText, oneOf, persistedViewKey, usePersistedState } from '../team/persistedView';
+import { privateCacheActor } from '../team/private-cache-scope';
+import { LANDING_TOOL } from '../team/routes';
 import { useStudioPercent } from './activity';
+import {
+  HOME_ORDERS,
+  groupKey,
+  inOrder,
+  momentOf,
+  monthTitle,
+  timeGroup,
+  type HomeItem,
+  type HomeOrder,
+  type TimeGroup
+} from './home-order';
 import type { LandingCard } from './landings';
-import { useFacts, useFactsOf, useTile } from './media/hooks';
+import { useFactsOf } from './media/hooks';
 import type { MediaLibrary } from './montage/types';
 import { readyShelf, type ReadyEntry } from './project/store';
 import type { StudioProjectSummary } from './project/types';
+import { ProjectCard, ReadyCard, RecentLandingCard, type CardActs } from './StudioHomeCards';
+import { StudioGroupLine } from './StudioGroupLine';
 import type { StudioTool } from './tools';
-import { formatTimelineMs } from './time';
 import { useProjectBatch, type ProjectActs } from './useProjectBatch';
 
 /** The space's own viewer of a file. */
@@ -78,15 +79,39 @@ export const SEARCH_FROM = 9;
 export type Shelf = 'projects' | 'ready';
 const NO_LANDINGS: readonly LandingCard[] = [];
 const NOTHING: ReadonlySet<string> = new Set();
+/** Cards that fill the first screen, drawn whole at once; the rest as they come near. */
+const EARLY = 48;
+/** What a card or a heading is found by when it travels to its new place. */
+const MOVERS = '.studio-project, .studio-group';
+const EVERY_KIND = 'all';
+
+interface HomeEntry extends HomeItem {
+  project?: StudioProjectSummary;
+  landing?: LandingCard;
+}
+
+const ORDER_LABEL: Record<HomeOrder, TranslationKey> = {
+  recent: 'studioOrderRecent',
+  new: 'studioOrderNew',
+  name: 'teamExplorerSortName'
+};
+const GROUP_LABEL: Record<Extract<TimeGroup, string>, TranslationKey> = {
+  today: 'teamTasksToday',
+  yesterday: 'teamTasksYesterday',
+  week: 'studioThisWeek',
+  earlier: 'studioEarlier'
+};
+
 /** A press anywhere on the Studio's panel: a rectangle starts in its margins too. */
 export type PanelPress = RefObject<((event: ReactPointerEvent<HTMLElement>) => void) | null>;
 
 /**
- * The Studio's home: the person's projects as a quiet grid of frames, newest first, the way a
- * folder of work is drawn in Drive. A card is one link to its project; the menu on it carries
- * what is done to a project from outside (rename, copy, delete). Beside the montages there is a
- * second shelf, the finished videos they made, drawn with the same card; it appears with the
- * first one.
+ * The Studio's home: the person's projects as a quiet grid of frames, the way a folder of work is
+ * drawn in Drive. One press narrows it to a kind of work, another orders it (home-order.ts); both
+ * stay with the person in this space, and a search goes on within them. A card is one link to its
+ * project; the menu on it carries what is done to a project from outside (rename, copy, delete).
+ * Beside the montages there is a second shelf, the finished videos they made, drawn with the same
+ * card; it appears with the first one.
  */
 
 interface HomeProps {
@@ -159,24 +184,17 @@ export function StudioHome({
   const [previewing, setPreviewing] = useState<ReadyEntry | null>(null);
   const toolsAnchor = useRef<HTMLDivElement>(null);
 
-  // Soty answers after the montages are drawn: what it adds makes room by moving them there.
-  const given = landings?.items ?? NO_LANDINGS;
-  const [recent, setRecent] = useState(given);
+  const recent = landings?.items ?? NO_LANDINGS;
   const grid = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    if (given === recent) return;
-    rememberPlaces(grid.current, '.studio-project');
-    setRecent(given);
-  }, [given, recent]);
+  // Whatever moves the cards (Soty's answer, a new order, a search), they travel to their places.
   useLayoutEffect(() => {
     moveFromPlaces(grid.current);
   });
   // The ones that were there when the home was opened do not arrive.
-  const [known] = useState(() => new Set(given.map(one => one.id)));
-  const [first, setFirst] = useState<ReadonlySet<string> | null>(null);
-  if (projects && !first) setFirst(new Set(projects.map(project => project.id)));
-  // What stays travels to its new place when one is deleted or a copy comes.
-  const order = (projects ?? []).map(project => project.id).join();
+  const opened = useRef(false);
+  useEffect(() => {
+    if (projects) opened.current = true;
+  }, [projects]);
 
   const everyReady = useMemo(() => readyShelf(projects ?? []), [projects]);
   const readyIds = useMemo(() => everyReady.map(video => video.id), [everyReady]);
@@ -197,14 +215,72 @@ export function StudioHome({
     () => filterBySearchQuery(ready, query, item => [item.name]).items,
     [ready, query]
   );
-  const shownProjects = useMemo(
-    () => filterBySearchQuery(projects ?? [], query, item => [item.name]).items,
-    [projects, query]
+  // Everything on the shelf, montages and landings alike.
+  const entries = useMemo<HomeEntry[]>(
+    () => [
+      ...(projects ?? []).map(project => ({
+        id: project.id,
+        kind: project.tool,
+        name: project.name,
+        changedAt: project.updatedAt,
+        createdAt: project.createdAt || project.updatedAt,
+        project
+      })),
+      ...recent.map(landing => {
+        const changedAt = landing.savedAt ?? (Date.parse(landing.openedAt) || 0);
+        return {
+          id: landing.id,
+          kind: LANDING_TOOL,
+          name: landing.name,
+          changedAt,
+          createdAt: landing.since ?? changedAt,
+          landing
+        };
+      })
+    ],
+    [projects, recent]
   );
-  const shownLandings = useMemo(
-    () => filterBySearchQuery(recent, query, item => [item.name]).items,
-    [recent, query]
+  const viewKey = (name: string) =>
+    persistedViewKey(teamId, `studio.${name}.${privateCacheActor() ?? ''}`);
+  const [order, setOrder] = usePersistedState<HomeOrder>(
+    viewKey('order'),
+    'recent',
+    oneOf(HOME_ORDERS)
   );
+  const [wantedKind, setKind] = usePersistedState(viewKey('kind'), EVERY_KIND, boundedText(40));
+  const found = useMemo(
+    () => filterBySearchQuery(entries, query, item => [item.name]).items,
+    [entries, query]
+  );
+  // A kind is offered while there is a card of it, and says how many of them the search left.
+  const kinds = [
+    ...tools.map(tool => ({ id: tool.id, title: tool.title })),
+    { id: LANDING_TOOL, title: 'homeGroupLanding' as const }
+  ].filter(kind => entries.some(entry => entry.kind === kind.id));
+  const kind = kinds.some(one => one.id === wantedKind) ? wantedKind : EVERY_KIND;
+  const countOf = (id: string) =>
+    id === EVERY_KIND ? found.length : found.filter(entry => entry.kind === id).length;
+  const shown = useMemo(
+    () => inOrder(kind === EVERY_KIND ? found : found.filter(one => one.kind === kind), order),
+    [found, kind, order]
+  );
+  // A new day regroups them the next time the home is drawn.
+  const today = new Date().toDateString();
+  const parts = useMemo(() => {
+    const now = new Date();
+    const made: { key: string; title: string; from: number }[] = [];
+    if (order === 'name') return made;
+    for (const [from, entry] of shown.entries()) {
+      const group = timeGroup(momentOf(entry, order), now);
+      const key = groupKey(group);
+      if (made.at(-1)?.key === key) continue;
+      const title =
+        typeof group === 'string' ? t(GROUP_LABEL[group]) : monthTitle(group.month, now, language);
+      made.push({ key, title, from });
+    }
+    return made;
+  }, [shown, order, today, t, language]);
+  const partAt = new Map(parts.map(part => [part.from, part]));
   // Selecting many, the way launches are selected. A landing has nothing that is done to it here,
   // so it is not selected. Only what is on screen counts: a search lets go of what it hides.
   const root = useRef<HTMLDivElement>(null);
@@ -216,10 +292,8 @@ export function StudioHome({
   const batch = useProjectBatch(acts);
   const rows = useMemo(
     () =>
-      current === 'projects'
-        ? [...shownProjects].sort((one, other) => other.updatedAt - one.updatedAt)
-        : [],
-    [current, shownProjects]
+      current === 'projects' ? shown.flatMap(entry => (entry.project ? [entry.project] : [])) : [],
+    [current, shown]
   );
   const ids = useMemo(() => rows.map(project => project.id), [rows]);
   const chosen = rows.filter(project => picked.has(project.id));
@@ -293,12 +367,28 @@ export function StudioHome({
       onSelect: ask
     }
   ];
+  const latest = useRef<CardActs>(null!);
+  latest.current = {
+    rename: onRename,
+    duplicate: onDuplicate,
+    createTask: project => onCreateTask?.(project),
+    remove: setRemoving,
+    select,
+    bulkItems: () => bulkItems
+  };
+  const [cardActs] = useState<CardActs>(() => ({
+    rename: (project, name) => latest.current.rename(project, name),
+    duplicate: project => latest.current.duplicate(project),
+    createTask: project => latest.current.createTask(project),
+    remove: project => latest.current.remove(project),
+    select: (id, checked, shift) => latest.current.select(id, checked, shift),
+    bulkItems: () => latest.current.bulkItems()
+  }));
   // The bar stays while the work goes on, though what is deleted leaves the selection.
   const barCount = batch.run?.total ?? chosen.length;
 
-  const shownCount =
-    current === 'ready' ? shownReady.length : shownProjects.length + shownLandings.length;
-  const total = current === 'ready' ? ready.length : (projects?.length ?? 0) + recent.length;
+  const shownCount = current === 'ready' ? shownReady.length : shown.length;
+  const total = current === 'ready' ? ready.length : entries.length;
 
   // What can be started here: a montage in one of the tools, or a landing.
   const starts = [
@@ -359,7 +449,7 @@ export function StudioHome({
       </div>
     );
 
-  if (projects && projects.length === 0 && recent.length === 0 && given.length === 0)
+  if (projects && entries.length === 0)
     return (
       <EmptyState
         icon={<Film size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
@@ -373,7 +463,10 @@ export function StudioHome({
 
   return (
     <div className="studio-home" ref={root}>
-      <BeforeChange of={order} run={() => rememberPlaces(grid.current, '.studio-project')} />
+      <BeforeChange
+        of={[order, ...shown.map(entry => entry.id)].join()}
+        run={() => rememberPlaces(grid.current, MOVERS)}
+      />
       <div className={`team-board-controls${barCount > 0 ? ' is-selecting' : ''}`}>
         <div className="team-panel-heading studio-home-heading" inert={barCount > 0}>
           <div className="studio-home-lead">
@@ -481,6 +574,35 @@ export function StudioHome({
           }
         />
       </div>
+      {current === 'projects' && (!projects || entries.length > 1) && (
+        <div className="studio-home-view">
+          {kinds.length > 1 && (
+            <SegmentedControl
+              size="sm"
+              className="studio-kinds"
+              label={t('studioKinds')}
+              value={kind}
+              options={[{ id: EVERY_KIND, title: 'historyAreaAll' as const }, ...kinds].map(
+                one => ({
+                  value: one.id,
+                  label: (
+                    <>
+                      <span>{t(one.title)}</span>
+                      <span className="studio-kind-count">{countOf(one.id)}</span>
+                    </>
+                  )
+                })
+              )}
+              onChange={next => {
+                // What the new view does not show is not kept selected behind it.
+                setPicked(NOTHING);
+                setKind(next);
+              }}
+            />
+          )}
+          <OrderMenu order={order} onChange={setOrder} />
+        </div>
+      )}
       {!projects ? (
         <Skeleton
           className="studio-projects studio-projects-loading"
@@ -504,49 +626,50 @@ export function StudioHome({
           ))}
         </ul>
       ) : (
-        <ul ref={grid} className="studio-projects" data-selecting={selecting || undefined}>
-          {[
-            ...shownProjects.map(project => ({
-              at: project.updatedAt,
-              card: (
-                <ProjectCard
-                  key={project.id}
-                  project={project}
-                  tool={toolOf(project)}
-                  media={media}
-                  working={work.get(project.id) ?? ''}
-                  percent={percents.get(project.id) ?? null}
-                  href={routeFor(project.tool, project.id)}
-                  onRename={name => onRename(project, name)}
-                  onDuplicate={() => onDuplicate(project)}
-                  onCreateTask={onCreateTask && (() => onCreateTask(project))}
-                  onRemove={() => setRemoving(project)}
-                  arrived={!(first?.has(project.id) ?? true)}
-                  selection={{
-                    id: project.id,
-                    selected: selected.has(project.id),
-                    selecting,
-                    onSelect: (checked, shift) => select(project.id, checked, shift)
-                  }}
-                  bulkItems={chosen.length > 1 && selected.has(project.id) ? bulkItems : undefined}
-                />
-              )
-            })),
-            ...shownLandings.map(landing => ({
-              at: Date.parse(landing.openedAt) || 0,
-              card: (
+        <div className="studio-shelf">
+          {parts.length > 0 && <StudioGroupLine grid={grid} parts={parts} />}
+          <ul ref={grid} className="studio-projects" data-selecting={selecting || undefined}>
+            {shown.map((entry, index) => {
+              const part = partAt.get(index);
+              const card = entry.landing ? (
                 <RecentLandingCard
-                  key={landing.id}
-                  landing={landing}
-                  href={landings!.href(landing.id)}
-                  arrived={!known.has(landing.id)}
+                  key={entry.id}
+                  landing={entry.landing}
+                  at={momentOf(entry, order)}
+                  href={landings!.href(entry.id)}
+                  early={index < EARLY}
+                  arrived={opened}
                 />
-              )
-            }))
-          ]
-            .sort((one, other) => other.at - one.at)
-            .map(entry => entry.card)}
-        </ul>
+              ) : (
+                <ProjectCard
+                  key={entry.id}
+                  project={entry.project!}
+                  tool={toolOf(entry.project!)}
+                  media={media}
+                  working={work.get(entry.id) ?? ''}
+                  percent={percents.get(entry.id) ?? null}
+                  href={routeFor(entry.kind, entry.id)}
+                  at={momentOf(entry, order)}
+                  acts={cardActs}
+                  canCreateTask={Boolean(onCreateTask)}
+                  early={index < EARLY}
+                  arrived={opened}
+                  selected={selected.has(entry.id)}
+                  selecting={selecting}
+                  bulk={chosen.length > 1 && selected.has(entry.id)}
+                />
+              );
+              return part
+                ? [
+                    <li key={`part:${part.key}`} className="studio-group">
+                      <h3>{part.title}</h3>
+                    </li>,
+                    card
+                  ]
+                : card;
+            })}
+          </ul>
+        </div>
       )}
       {previewing && (
         <Viewer
@@ -587,415 +710,43 @@ export function StudioHome({
   );
 }
 
-interface CardSelection {
-  id: string;
-  selected: boolean;
-  /** Something is selected on the shelf. */
-  selecting: boolean;
-  onSelect: (checked: boolean, shift: boolean) => void;
-}
-
-/** What the two kinds of card have in common: the frame, the name, the date, the menu. */
-function Card({
-  picture,
-  fallback,
-  length,
-  main,
-  meta,
-  menuLabel,
-  items,
-  bulkItems,
-  bulkLabel,
-  selection,
-  selectLabel,
-  kind,
-  arrived
+/** The order of the cards: the Explorer's control, with one question in it. */
+function OrderMenu({
+  order,
+  onChange
 }: {
-  /** A landing's picture is a page: it is shown from its top. */
-  kind?: 'landing';
-  /** It came after the home was drawn. */
-  arrived?: boolean;
-  picture: string | null;
-  fallback: ReactNode;
-  length: number | null;
-  /** The name: the link that is the card, or the field it is being renamed in. */
-  main: ReactNode;
-  meta: ReactNode;
-  menuLabel?: string;
-  items?: MenuEntry[];
-  /** The right button on one of several selected cards acts on all of them. */
-  bulkItems?: MenuEntry[] | undefined;
-  bulkLabel?: string;
-  /** Absent where nothing is done to several at once. */
-  selection?: CardSelection;
-  selectLabel?: string;
+  order: HomeOrder;
+  onChange: (order: HomeOrder) => void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
-  const anchor = useRef<HTMLDivElement>(null);
-  const { byTouch, endsHold, onTouchMenu, ...hold } = useLongPress(
-    () => selection?.onSelect(true, false),
-    Boolean(selection)
-  );
-  // Over the link that is the card: ⌘/Ctrl and Shift select as they do on a launch, and so does a
-  // tap once a long press has begun a selection.
-  const selectInstead = (event: ReactMouseEvent) => {
-    const onName =
-      event.target instanceof Element && event.target.closest('.studio-project-link') !== null;
-    if (!selection || !onName) return;
-    const held = endsHold();
-    const modified = event.metaKey || event.ctrlKey || event.shiftKey;
-    if (!held && !modified && !(byTouch() && selection.selecting)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (!held) selection.onSelect(!selection.selected, event.shiftKey);
-  };
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
-    <li
-      className="studio-project"
-      data-kind={kind}
-      data-arrived={arrived || undefined}
-      data-project-id={selection?.id}
-      data-selected={selection?.selected || undefined}
-      {...hold}
-      onMouseDown={event => {
-        // Shift extends the selection of cards, not of the text between them.
-        if (selection && event.shiftKey && !(event.target instanceof HTMLInputElement))
-          event.preventDefault();
-      }}
-      onClickCapture={selectInstead}
-      onContextMenu={event => {
-        // The field a name is typed in has the browser's own menu, with «Paste».
-        if (!items || event.target instanceof HTMLInputElement) return;
-        if (selection && byTouch()) return onTouchMenu(event);
-        event.preventDefault();
-        setMenuAt({ x: event.clientX, y: event.clientY });
-      }}
-    >
-      <div className="studio-project-frame">
-        {picture ? <img src={picture} alt="" draggable={false} /> : fallback}
-        {length !== null && <span className="montage-tile-length">{formatTimelineMs(length)}</span>}
-      </div>
-      {selection && (
-        <Checkbox
-          className="studio-project-select team-task-card-select"
-          checked={selection.selected}
-          aria-label={selectLabel}
-          onChange={(checked, { shiftKey }) => selection.onSelect(checked, shiftKey)}
-        />
-      )}
-      <div className="studio-project-caption">
-        {main}
-        <span className="studio-project-meta">{meta}</span>
-      </div>
-      {items && menuLabel && (
-        <div ref={anchor} className="studio-project-actions">
-          <IconButton
-            size="sm"
-            variant="ghost"
-            label={menuLabel}
-            title=""
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(open => !open)}
-          >
-            <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          </IconButton>
-          <DropdownMenu
-            open={menuOpen}
-            onClose={() => setMenuOpen(false)}
-            anchor={anchor}
-            label={menuLabel}
-            items={items}
-          />
-          <ContextMenu
-            at={menuAt}
-            onClose={() => setMenuAt(null)}
-            label={(bulkItems && bulkLabel) || menuLabel}
-            items={bulkItems ?? items}
-          />
-        </div>
-      )}
-    </li>
-  );
-}
-
-/** The name drawn as the card's link: two lines, and the end of it always in view. */
-const cardName = (name: string) => <FileName name={name} lines={2} className="studio-name" />;
-
-/** A name being edited in place: Enter and leaving keep it, Escape does not. */
-function RenameField({
-  value,
-  label,
-  onDone
-}: {
-  value: string;
-  label: string;
-  onDone: (name: string | null) => void;
-}) {
-  const [text, setText] = useState(value);
-  const field = useRef<HTMLInputElement>(null);
-  const done = useRef(false);
-  // The menu that was used to get here gives focus back to its button as it closes; this waits
-  // for that, then takes it.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      field.current?.focus();
-      field.current?.select();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  const finish = (name: string | null) => {
-    if (done.current) return;
-    done.current = true;
-    onDone(name);
-  };
-  return (
-    <Input
-      ref={field}
-      size="sm"
-      value={text}
-      aria-label={label}
-      onChange={event => setText(event.target.value)}
-      onBlur={() => finish(text)}
-      onKeyDown={event => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          finish(text);
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          finish(null);
-        }
-      }}
-    />
-  );
-}
-
-/** A landing opened here before: its page and its name. Soty keeps it; nothing is done to it here. */
-function RecentLandingCard({
-  landing,
-  href,
-  arrived
-}: {
-  landing: LandingCard;
-  href: string;
-  arrived: boolean;
-}) {
-  const { t, language } = useI18n();
-  return (
-    <Card
-      kind="landing"
-      arrived={arrived}
-      picture={landing.picture}
-      fallback={<PenLine size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-      length={null}
-      main={
-        <Link
-          className="studio-project-link"
-          aria-label={landing.name}
-          href={href}
-          onClick={event => internalLink(event, href)}
-        >
-          {cardName(landing.name)}
-        </Link>
-      }
-      meta={`${t('studioLanding')} · ${formatMoment(Date.parse(landing.openedAt) || 0, language)}`}
-    />
-  );
-}
-
-function ProjectCard({
-  project,
-  tool,
-  media,
-  working,
-  percent,
-  href,
-  onRename,
-  onDuplicate,
-  onCreateTask,
-  onRemove,
-  arrived,
-  selection,
-  bulkItems
-}: {
-  arrived: boolean;
-  selection: CardSelection;
-  bulkItems: MenuEntry[] | undefined;
-  project: StudioProjectSummary;
-  tool: StudioTool | undefined;
-  media: MediaLibrary;
-  working: string;
-  /** How far an export of it is; null when nothing that can say is running. */
-  percent: number | null;
-  href: string;
-  onRename: (name: string) => void;
-  onDuplicate: () => void;
-  onCreateTask: (() => void) | undefined;
-  onRemove: () => void;
-}) {
-  const { t, language } = useI18n();
-  const picture = useTile(media, project.cover);
-  const [renaming, setRenaming] = useState(false);
-  const Icon = tool?.icon ?? Film;
-  const label = t('studioProjectMenu', { name: project.name });
-
-  return (
-    <Card
-      arrived={arrived}
-      selection={selection}
-      selectLabel={t('teamTaskSelectCard', { name: project.name })}
-      bulkItems={bulkItems}
-      bulkLabel={t('teamTaskBulkActions')}
-      picture={picture}
-      fallback={<Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-      length={project.durationMs}
-      main={
-        renaming ? (
-          <RenameField
-            value={project.name}
-            label={t('studioRename')}
-            onDone={name => {
-              setRenaming(false);
-              if (name !== null) onRename(name);
-            }}
-          />
-        ) : (
-          <Link
-            className="studio-project-link"
-            aria-label={project.name}
-            href={href}
-            onClick={event => {
-              if (!isLocked('studio') || !plainClick(event)) return internalLink(event, href);
-              event.preventDefault();
-              askToUnlock('studio', () => navigateTo(href));
-            }}
-          >
-            {cardName(project.name)}
-          </Link>
-        )
-      }
-      meta={
-        percent === null ? (
-          working || formatMoment(project.updatedAt, language)
-        ) : (
-          <span className="studio-project-progress">
-            <Progress value={percent} size="xs" color="primary" decorative flowing />
-            <span>{Math.round(percent)}%</span>
-          </span>
-        )
-      }
-      menuLabel={label}
-      items={[
-        {
-          id: 'rename',
-          label: t('studioRename'),
-          icon: <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-          onSelect: () => setRenaming(true)
-        },
-        {
-          id: 'duplicate',
-          label: t('quickCatalogDuplicate'),
-          icon: <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-          onSelect: onDuplicate
-        },
-        ...(onCreateTask
-          ? [
-              {
-                id: 'create-task',
-                label: t('launchesCreateTask'),
-                icon: <ListTodo size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-                onSelect: onCreateTask
-              }
-            ]
-          : []),
-        {
-          id: 'remove',
-          label: t('remove'),
-          icon: <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-          onSelect: onRemove
-        }
-      ]}
-    />
-  );
-}
-
-/** A finished video: the same card, and a press opens the file where it is. */
-function ReadyCard({
-  video,
-  media,
-  teamId,
-  montageHref,
-  onOpen
-}: {
-  video: ReadyEntry;
-  media: MediaLibrary;
-  teamId: string;
-  montageHref: string;
-  onOpen: () => void;
-}) {
-  const { t, language } = useI18n();
-  const { can } = useTeam();
-  const picture = useTile(media, video.id);
-  const length = useFacts(media, video.id)?.durationMs || null;
-  const inFolder = (open: boolean) =>
-    buildTeamRoute({
-      spaceId: teamId,
-      section: 'explorer',
-      query: { folderId: video.folderId ?? null, itemId: video.id, open }
-    });
-
-  return (
-    <Card
-      picture={picture}
-      fallback={<Film size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-      length={length}
-      main={
-        // Played right here; in a new tab, over its folder.
-        <Link
-          className="studio-project-link"
-          aria-label={video.name}
-          href={inFolder(true)}
-          onClick={event => {
-            if (!plainClick(event)) return;
-            event.preventDefault();
-            onOpen();
-          }}
-        >
-          {cardName(video.name)}
-        </Link>
-      }
-      meta={formatMoment(video.at, language)}
-      menuLabel={t('studioReadyMenu', { name: video.name })}
-      items={[
-        {
-          id: 'folder',
-          label: t('studioFolder'),
-          icon: <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-          onSelect: () => navigateTo(inFolder(false))
-        },
-        ...(can('edit')
-          ? [
-              {
-                id: 'launch',
-                label: t('studioLaunch'),
-                icon: <Rocket size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-                onSelect: () =>
-                  void import('../team/launches/launchSeed').then(launches =>
-                    launches.startLaunchWith(teamId, 'full', 'video', [
-                      { id: video.id, name: video.name }
-                    ])
-                  )
-              } satisfies MenuEntry
-            ]
-          : []),
-        {
-          id: 'montage',
-          label: t('studioOpenMontage'),
-          icon: <Film size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-          onSelect: () => navigateTo(montageHref)
-        }
-      ]}
-    />
+    <div className="studio-home-order">
+      <Button
+        ref={trigger}
+        variant="outline"
+        size="sm"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        leading={<ArrowDownWideNarrow {...ICON} />}
+        trailing={<ChevronDown {...ICON} />}
+        onClick={() => setOpen(value => !value)}
+      >
+        {t(ORDER_LABEL[order])}
+      </Button>
+      <DropdownMenu
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={trigger}
+        label={t('teamExplorerSortBy')}
+        items={HOME_ORDERS.map(one => ({
+          id: one,
+          label: t(ORDER_LABEL[one]),
+          checked: one === order,
+          onSelect: () => onChange(one)
+        }))}
+      />
+    </div>
   );
 }
