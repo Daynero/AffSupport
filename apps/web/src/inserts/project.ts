@@ -20,7 +20,7 @@ import {
   type InsertsAnswer,
   type InsertZoom
 } from '@video-compressor/shared';
-import { readBlurWish } from './blur-wish';
+import { readWish, wishFolders } from './mix-wish';
 import { studioDevice } from '../studio/device';
 import type { MovieJob, MovieRecord } from '../studio/export/types';
 import type { ClipFacts, MontageDoc, Picked } from '../studio/montage/types';
@@ -131,22 +131,27 @@ export function composeKey(setup: InsertsSetup): string {
   const folders = activeGroups(setup.folders)
     .map(group => [group.id, group.description.trim()] as const)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return JSON.stringify([setup.voice?.id ?? null, folders, paidWish(setup.wish)]);
+  return JSON.stringify([
+    setup.voice?.id ?? null,
+    folders,
+    readWish(setup.wish, wishFolders(setup)).rest
+  ]);
 }
-
-/** The part of a wish the model is asked with. */
-const paidWish = (wish: string) => readBlurWish(wish.trim()).rest.trim();
 
 /**
  * A key as it is made now, from one kept when the number of variations was its fourth part, or
- * when the words of blur were part of the wish.
+ * when the words of blur, or the shares of the folders, were part of the wish. The shares name
+ * folders, and those the montage takes from the team are not in the project: they are read where
+ * all of them are known and the keys are compared (`setup`).
  */
-function composeKeyOf(kept: string): string {
+export function composeKeyOf(kept: string, setup?: Pick<InsertsSetup, 'folders'>): string {
   try {
     const parts: unknown = JSON.parse(kept);
     if (!Array.isArray(parts) || (parts.length !== 3 && parts.length !== 4)) return kept;
     const [voice, folders, wish] = parts;
-    return JSON.stringify([voice, folders, typeof wish === 'string' ? paidWish(wish) : wish]);
+    const paid =
+      typeof wish === 'string' ? readWish(wish, setup ? wishFolders(setup) : []).rest : wish;
+    return JSON.stringify([voice, folders, paid]);
   } catch {
     return kept;
   }

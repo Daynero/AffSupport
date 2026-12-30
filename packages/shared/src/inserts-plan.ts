@@ -860,6 +860,8 @@ export function insertShares(
 /** How a share came out: what the person asked for, and what is on the timeline. */
 export interface ShareTally extends InsertShare {
   count: number;
+  /** How many the share comes to; null for one that says no number. */
+  wanted: number | null;
   total: number;
   /** The folders have fewer clips than the share asks for. */
   short: boolean;
@@ -881,6 +883,7 @@ export function tallyShares(
     return {
       ...share,
       count,
+      wanted: wanted[at] ?? null,
       total: placements.length,
       short: count < most && footage(clips, share) < most
     };

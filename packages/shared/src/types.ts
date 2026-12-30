@@ -132,6 +132,7 @@ export * from './inserts.js';
 export * from './inserts-ask.js';
 export * from './inserts-blur.js';
 export * from './inserts-captions.js';
+export * from './inserts-mix.js';
 export * from './inserts-plan.js';
 export * from './inserts-run.js';
 export * from './inserts-zoom.js';

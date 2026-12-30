@@ -134,7 +134,7 @@ describe('a share of the wish', () => {
     const laid = lay(cutOf(talk(...TWELVE.map(() => '-')), { clips: few, shares: [city(0.5)] }));
     expect(count(laid)).toBe(4);
     expect(tallyShares([city(0.5)], laid, few)).toEqual([
-      { ...city(0.5), count: 4, total: 12, short: true }
+      { ...city(0.5), count: 4, wanted: 6, total: 12, short: true }
     ]);
   });
 

@@ -82,6 +82,8 @@ const WORDS = (
     ['F', 'з|із|зі|с|со|від|от|після|после|with|from|after|між|между|between'],
     ['T', 'до|по|to|till|until'],
     ['P', 'на|at|by|of|рівн*'],
+    // How much of a folder there is (`mix-wish.ts`): nothing of its blur.
+    ['G', 'половин*|третин*|треть|трети|чверт*|четверть|четверти|half|quarters?'],
     ['S', 'секунд*|сек|seconds|secs?'],
     ['%', 'відсот*|процент*|percent'],
     ['O1', 'перш*|перв*|first'],
@@ -425,6 +427,8 @@ export function readBlurWish(text: string): BlurWish {
       const { mark } = piece;
       const letters = lettersOf(piece.tokens);
       if (piece.phrase || letters.includes('D')) break;
+      // «Блюр 15 %, 50 % міста»: the first number is of the blur, and the second of the city.
+      if (bare && own !== undefined && !denied && /^(?:Q|G)[IA]*[WC]/u.test(letters)) break;
       const list = mark === 'J';
       const strong = strongest(piece.tokens);
       // «Зніми блюр з міста і постав на адалт», «не розмивай місто, тільки адалт».
@@ -503,27 +507,33 @@ export function readBlurWish(text: string): BlurWish {
       });
   }
 
+  return { rest: textWithout(text, cuts), rules };
+}
+
+/** A wish without the pieces that were carried out, and without the commas they leave behind. */
+export function textWithout(
+  text: string,
+  cuts: readonly { readonly from: number; readonly to: number }[]
+): string {
   let rest = '';
   let at = 0;
-  for (const { from, to } of cuts.sort((a, b) => a.from - b.from)) {
+  for (const { from, to } of [...cuts].sort((a, b) => a.from - b.from)) {
     rest += `${text.slice(at, from)} `;
     at = to;
   }
-  return {
-    rest: (rest + text.slice(at))
-      .replace(/[^\S\n]+(?=[^\S\n]|[.,;!?])/gu, '')
-      .replace(/^(?:[\s.,;:!?…–—-]+|(?:і|й|та|и|а|але|но|and|but)\s+)+|[\s,;:–—-]+$/giu, ''),
-    rules
-  };
+  return (rest + text.slice(at))
+    .replace(/[^\S\n]+(?=[^\S\n]|[.,;!?])/gu, '')
+    .replace(/^(?:[\s.,;:!?…–—-]+|(?:і|й|та|и|а|але|но|and|but)\s+)+|[\s,;:–—-]+$/giu, '');
 }
 
 /** The one thing these words all name; a folder and a wish may say it differently. */
-const ADULT = /^(?:[ае]далт|adult|18\+?$|nsfw|xxx|ню$|nude|[еэ]роти|erotic|порн|porn)/u;
+export const ADULT = /^(?:[ае]далт|adult|18\+?$|nsfw|xxx|ню$|nude|[еэ]роти|erotic|порн|porn)/u;
 
-const wordsOf = (text: string) => text.toLocaleLowerCase('uk').match(/[\p{L}\p{N}+]+/gu) ?? [];
+export const wordsOf = (text: string) =>
+  text.toLocaleLowerCase('uk').match(/[\p{L}\p{N}+]+/gu) ?? [];
 
 /** «Міста» is «Місто»: the same word but for its ending. */
-function sameWord(a: string, b: string, loosely = false): boolean {
+export function sameWord(a: string, b: string, loosely = false): boolean {
   if (a === b || (ADULT.test(a) && ADULT.test(b))) return true;
   const short = Math.min(a.length, b.length);
   if (short < (loosely ? 3 : 4) || Math.abs(a.length - b.length) > 3) return false;

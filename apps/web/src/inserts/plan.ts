@@ -16,6 +16,7 @@ import {
   folderCovers,
   insertHookPool,
   pickOpenings,
+  reshareInserts,
   themePools,
   withBlurSaid,
   type FolderSights,
@@ -28,6 +29,7 @@ import {
   type ThemePool
 } from '@video-compressor/shared';
 import { readBlurWish, wishedBlurs, wishedHookBlur, type BlurRule } from './blur-wish';
+import { readWish, wishFolders } from './mix-wish';
 import { teamErrorMessageFor } from '../team/errors';
 import type { TranslationKey } from '../i18n';
 import {
@@ -211,8 +213,9 @@ export function planRequest(input: {
       text,
       atSeconds: Math.round(startMs / 100) / 10
     })),
-    // What the wish says of blur is carried out here, for nothing: the model is not told of it.
-    wish: readBlurWish(input.setup.wish).rest.trim(),
+    // What the wish says of blur, and of how much of a folder there is, is carried out here, for
+    // nothing: the model is not told of it.
+    wish: readWish(input.setup.wish, wishFolders(input.setup)).rest,
     ...(input.language ? { language: input.language } : {})
   };
 }
@@ -253,13 +256,7 @@ function blurFoldersOf(
   setup: Pick<InsertsSetup, 'folders'>,
   placements: readonly Pick<InsertPlacement, 'folder'>[]
 ): { name: string; description?: string }[] {
-  const described = new Map(
-    groupsOf(setup.folders).map(group => [group.id, group.description.trim()])
-  );
-  const read = readFolders(setup).map(({ id, name }) => ({
-    name,
-    description: described.get(id)
-  }));
+  const read = wishFolders(setup);
   const names = new Set(read.map(folder => folder.name));
   const themes = new Set(placements.map(item => item.folder).filter(name => !names.has(name)));
   return [...read, ...[...themes].map(name => ({ name }))];
@@ -286,10 +283,25 @@ export function wishBlurOf(
   };
 }
 
-/** The inserts of every document, around the hook it has. */
+/** What the wish says of how much of each folder there is, for `cutInserts`. */
+const sharesOf = (setup: Pick<InsertsSetup, 'wish' | 'folders'>) => ({
+  shares: readWish(setup.wish ?? '', wishFolders(setup)).shares
+});
+
+/** The inserts of a document that are the person's own, but for those its hook now covers. */
+export const ownIn = (
+  doc: Pick<MontageDoc, 'placements'> | undefined,
+  hook: MontageDoc['hook']
+): InsertPlacement[] =>
+  doc?.placements.filter(item => item.byHand && item.startMs >= (hook?.durationMs ?? 0)) ?? [];
+
+/**
+ * The inserts of every document, around the hook it has and the inserts in `own`, which count for
+ * the shares of the wish and are not among those returned.
+ */
 export function insertsOf(
   source: MontageSource,
-  docs: readonly Pick<MontageDoc, 'hook'>[]
+  docs: readonly (Pick<MontageDoc, 'hook'> & { own?: readonly InsertPlacement[] })[]
 ): InsertPlacement[][] {
   const { setup, answer, at, words, durationMs, standing = [] } = source;
   const cut = cutInserts(
@@ -306,6 +318,8 @@ export function insertsOf(
         ...standing.flatMap((doc, index) => exportUses({ ...doc, now: at + index }))
       ],
       from: standing.length,
+      ...sharesOf(setup),
+      own: docs.map(({ own = [] }) => own),
       ...(source.fixed ? { fixed: source.fixed } : {}),
       ...(source.avoid ? { avoid: source.avoid } : {})
     },
@@ -317,6 +331,41 @@ export function insertsOf(
   return cut.map(placements => {
     const blurs = wishBlur(placements);
     return placements.map((item, at) => withBlurSaid(item, blurs[at]));
+  });
+}
+
+/**
+ * The inserts of the documents with the shares of the wish as it is now: only what must go from
+ * one folder to another gets another clip, blurred as the wish says of it. It costs nothing.
+ */
+export function resharedInserts(
+  source: Omit<MontageSource, 'fixed' | 'standing' | 'avoid'>,
+  docs: readonly MontageDoc[]
+): (readonly InsertPlacement[])[] {
+  const { setup, answer, at, words, durationMs } = source;
+  const laid = reshareInserts(
+    {
+      answer,
+      words,
+      durationMs,
+      clips: source.clips.map(insertClipOf),
+      zoom: setup.zoom,
+      at,
+      history: historyOf(source),
+      ...sharesOf(setup)
+    },
+    docs
+  );
+  const folders = new Map(source.clips.map(clip => [clip.key, clip.folder]));
+  const wishBlur = wishBlurOf(setup, durationMs, key => folders.get(key));
+  if (!wishBlur) return laid;
+  return laid.map((placements, index) => {
+    const was = docs[index]!.placements;
+    if (placements === was) return was;
+    const blurs = wishBlur(placements);
+    return placements.map((item, at) =>
+      item.clipKey === was[at]?.clipKey ? item : withBlurSaid(item, blurs[at])
+    );
   });
 }
 
@@ -371,7 +420,11 @@ export function composedDocs(
       };
     })
     .slice(standing.length);
-  const inserts = insertsOf(source, docs);
+  const owned = docs.map(({ hook }, index) => ownIn(current[standing.length + index], hook));
+  const inserts = insertsOf(
+    source,
+    docs.map(({ hook }, index) => ({ hook, own: owned[index]! }))
+  );
   return [
     ...standing,
     ...docs.map((doc, index) => {
@@ -386,10 +439,8 @@ export function composedDocs(
         blurredAs(placements, inserts[index]!, hidden),
         doc.hook
       );
-      const mine = own?.placements.filter(
-        item => item.byHand && item.startMs >= (doc.hook?.durationMs ?? 0)
-      );
-      return mine?.length ? aroundOwn({ ...laid, placements: mine }, laid.placements) : laid;
+      const mine = owned[index]!;
+      return mine.length ? aroundOwn({ ...laid, placements: mine }, laid.placements) : laid;
     })
   ];
 }
@@ -412,7 +463,7 @@ export function otherClips(
     // Emptied by the person: there is nothing to put another clip in the place of.
     if (!fixed.length) return [...standing, doc];
     const [inserts] = insertsOf({ ...source, avoid, standing, ...(keepPlaces ? { fixed } : {}) }, [
-      doc
+      { hook: doc.hook, own: ownIn(doc, null) }
     ]);
     return [...standing, laidAround(doc, inserts!)];
   }, []);
