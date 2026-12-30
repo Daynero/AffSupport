@@ -75,8 +75,8 @@ export interface RestitchTimelineProps {
   end: RestitchTimelineSlot;
   duration: FinalDuration;
   onDurationChange: (duration: FinalDuration) => void;
-  /** Switches an end on or off, right on its clip. */
-  onToggle: (part: RestitchTimelineEnd, enabled: boolean) => void;
+  /** Switches an end on or off, right on its clip; without it the strip has no switches. */
+  onToggle?: (part: RestitchTimelineEnd, enabled: boolean) => void;
   /** Read-only: the clips still open their panels, the handle does not move. */
   disabled?: boolean;
   /**
@@ -198,20 +198,21 @@ export function RestitchTimeline({
 
   /* Each end carries its own switch, so what is on and what is off reads off the strip itself
      — both at once, without opening anything. */
-  const toggle = (part: RestitchTimelineEnd, enabled: boolean) => (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      aria-label={part === 'start' ? labels.start : labels.end}
-      title={labels.toggle(part, enabled)}
-      className="restitch-timeline-toggle"
-      disabled={disabled}
-      onClick={() => onToggle(part, !enabled)}
-    >
-      <span className="restitch-timeline-toggle-knob" aria-hidden="true" />
-    </button>
-  );
+  const toggle = (part: RestitchTimelineEnd, enabled: boolean) =>
+    onToggle && (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        aria-label={part === 'start' ? labels.start : labels.end}
+        title={labels.toggle(part, enabled)}
+        className="restitch-timeline-toggle"
+        disabled={disabled}
+        onClick={() => onToggle(part, !enabled)}
+      >
+        <span className="restitch-timeline-toggle-knob" aria-hidden="true" />
+      </button>
+    );
 
   if (loading) return <RestitchTimelineLoading labels={labels} />;
 

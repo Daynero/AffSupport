@@ -6,6 +6,7 @@ import {
   MoreHorizontal,
   Pencil,
   PenLine,
+  Replace,
   Rocket,
   Trash2
 } from 'lucide-react';
@@ -467,12 +468,18 @@ export function ReadyCard({
   media,
   teamId,
   montageHref,
+  stitching,
+  onStitch,
   onOpen
 }: {
   video: ReadyEntry;
   media: MediaLibrary;
   teamId: string;
   montageHref: string;
+  /** How far its stitch is; null while there is none. */
+  stitching: number | null;
+  /** Null for a video that is stitched already. */
+  onStitch: (() => void) | null;
   onOpen: () => void;
 }) {
   const { t, language } = useI18n();
@@ -506,7 +513,16 @@ export function ReadyCard({
           {cardName(video.name)}
         </Link>
       }
-      meta={formatMoment(video.at, language)}
+      meta={
+        stitching === null ? (
+          formatMoment(video.at, language)
+        ) : (
+          <span className="studio-project-progress">
+            <Progress value={stitching} size="xs" color="primary" decorative flowing />
+            <span>{Math.round(stitching)}%</span>
+          </span>
+        )
+      }
       menuLabel={t('studioReadyMenu', { name: video.name })}
       items={[
         {
@@ -515,6 +531,17 @@ export function ReadyCard({
           icon: <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
           onSelect: () => navigateTo(inFolder(false))
         },
+        ...(onStitch
+          ? [
+              {
+                id: 'stitch',
+                label: t('stitcherOpStitch'),
+                icon: <Replace size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                disabled: stitching !== null,
+                onSelect: onStitch
+              } satisfies MenuEntry
+            ]
+          : []),
         ...(can('edit')
           ? [
               {

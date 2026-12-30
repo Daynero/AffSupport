@@ -78,6 +78,7 @@ export {
 export {
   imageSelectionSupported,
   insertBlurSupported,
+  localStitchSupported,
   insertsExportSupported,
   reinsertSupported,
   cleanDeliverySupported,

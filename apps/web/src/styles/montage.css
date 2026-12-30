@@ -1124,6 +1124,41 @@
   list-style: none;
 }
 
+.montage-export-does {
+  display: flex;
+}
+
+.studio-stitch-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.studio-stitch:not(:empty) {
+  padding-block: var(--space-1) var(--space-2);
+}
+
+/* The strip in a window as narrow as this one: the blocks of the phone's strip. */
+.studio-stitch .restitch-timeline {
+  --timeline-start: calc(var(--space-6) * 2.5);
+  --timeline-video: calc(var(--space-6) * 2.75);
+  --timeline-break: var(--space-3);
+  --timeline-height: calc(var(--space-6) * 2.75);
+}
+.studio-stitch :is(.restitch-timeline-strip, .restitch-timeline-captions) {
+  column-gap: var(--space-1);
+}
+.studio-stitch .restitch-timeline-ruler span.is-minor {
+  display: none;
+}
+.studio-stitch .restitch-timeline-caption strong {
+  font-size: var(--text-caption);
+}
+.studio-stitch .restitch-timeline-caption.is-end > span {
+  white-space: normal;
+}
+
 /* A link that stands where an icon button would. */
 .montage-checks {
   display: flex;

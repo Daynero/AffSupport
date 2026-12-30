@@ -63,6 +63,7 @@ import { useFactsOf } from './media/hooks';
 import type { MediaLibrary } from './montage/types';
 import { readyShelf, type ReadyEntry } from './project/store';
 import type { StudioProjectSummary } from './project/types';
+import { askStitch, useStitchesAsked } from './stitch/asks';
 import { ProjectCard, ReadyCard, RecentLandingCard, type CardActs } from './StudioHomeCards';
 import { StudioGroupLine } from './StudioGroupLine';
 import type { StudioTool } from './tools';
@@ -199,6 +200,7 @@ export function StudioHome({
     if (projects) opened.current = true;
   }, [projects]);
 
+  const stitches = useStitchesAsked();
   const everyReady = useMemo(() => readyShelf(projects ?? []), [projects]);
   const readyIds = useMemo(() => everyReady.map(video => video.id), [everyReady]);
   const facts = useFactsOf(media, readyIds);
@@ -632,6 +634,20 @@ export function StudioHome({
               teamId={teamId}
               onOpen={() => setPreviewing(video)}
               montageHref={routeFor(video.project.tool, video.project.id)}
+              stitching={
+                stitches.some(asked => asked.source.id === video.id)
+                  ? (percents.get(video.project.id) ?? 0)
+                  : null
+              }
+              onStitch={
+                video.stitched
+                  ? null
+                  : () =>
+                      askStitch(video.project.id, video.project.tool, {
+                        id: video.id,
+                        name: video.name
+                      })
+              }
             />
           ))}
         </ul>

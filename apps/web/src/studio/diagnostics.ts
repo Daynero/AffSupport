@@ -10,6 +10,7 @@ export type StudioAction =
   | 'translate'
   | 'space'
   | 'local'
+  | 'stitch'
   | 'draft'
   | 'edit'
   | 'project';

@@ -11,7 +11,7 @@ import { InsertsExport, type InsertsExportProps } from '../apps/web/src/inserts/
 
 const state = vi.hoisted(() => ({
   running: null as null | { percent: number | null },
-  waiting: [] as number[],
+  waiting: [] as { key: string; variation: number; stitching: boolean }[],
   pushed: [] as { tone: string; text: string }[]
 }));
 
@@ -62,7 +62,7 @@ describe('leaving a montage that is exporting', () => {
   });
 
   it('counts a variation that only waits for its turn', () => {
-    state.waiting = [1];
+    state.waiting = [{ key: 'w1', variation: 1, stitching: false }];
     const screen = render(view(true));
     screen.rerender(view(false));
     expect(state.pushed).toHaveLength(1);

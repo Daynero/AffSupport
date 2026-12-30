@@ -805,6 +805,7 @@ const localMovies = new LocalMovieExports({
   saved: new SavedMovies(),
   ownFolder: () => writableUploadedOutputDir(UPLOADED_VIDEO_OUTPUT_FOLDER),
   render: teamDelegates.inserts,
+  stitch: restitchDelegate,
   transfer: teamCachedTransfer,
   actor: () => entitlementGate.currentActorId()
 });

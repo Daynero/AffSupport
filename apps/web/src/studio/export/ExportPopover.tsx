@@ -6,7 +6,7 @@
  * editor under it is never blocked.
  */
 
-import { ChevronDown, FileVideo, Folder, X } from 'lucide-react';
+import { ChevronDown, FileVideo, Folder, Replace, RotateCw, X } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
@@ -22,6 +22,8 @@ import {
 import { formatMoment } from '../../format';
 import { useI18n } from '../../i18n';
 import { internalLink } from '../../lib/navigation';
+import { StitchField } from '../stitch/StitchField';
+import type { StitchReady } from '../stitch/StitchPlan';
 import { useTile } from '../media/hooks';
 import type { MediaLibrary } from '../montage/types';
 import { nameOfFolder } from './thisComputer';
@@ -32,6 +34,7 @@ import { useExportNotice } from './useExportNotice';
 const RESULTS_SHOWN = 5;
 
 export interface ExportPopoverProps {
+  teamId: string;
   model: ExportModel;
   variations: number;
   /** The variation on screen: the one that is exported unless others are ticked. */
@@ -44,6 +47,8 @@ export interface ExportPopoverProps {
   quiet?: boolean;
   /** Stands in place of the button while a video cannot be made here; null when it can. */
   agent?: ReactNode;
+  /** The same, while videos are stitched on this computer: null when the app here can do it. */
+  stitchAgent?: ReactNode;
   onPickFolder(): void;
   /** The montage is on screen; a window left open behind it does not count as looking. */
   shown?: boolean;
@@ -52,6 +57,7 @@ export interface ExportPopoverProps {
 }
 
 export function ExportPopover({
+  teamId,
   model,
   variations,
   current,
@@ -60,6 +66,7 @@ export function ExportPopover({
   held = null,
   quiet = false,
   agent = null,
+  stitchAgent = null,
   onPickFolder,
   shown = true,
   cover = null
@@ -69,10 +76,14 @@ export function ExportPopover({
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<readonly number[] | null>(null);
   const [all, setAll] = useState(false);
-  const { running, waiting, results } = model;
+  const { running, waiting, results, stitching } = model;
+  const [stitchReady, setStitchReady] = useState<StitchReady>('reading');
+  const [settings, setSettings] = useState(false);
   useExportNotice(model, open && shown);
 
   const onSpace = model.target === 'space';
+  // Stitching is asked for and switched off in the space: its settings come before the export.
+  const settle = stitching.on && stitchReady === 'off';
   const selected = (chosen ?? [current]).filter(at => at < variations);
   const percent = running ? Math.round(running.percent ?? 0) : 0;
   const longest = t('montageExporting', { percent: 100 });
@@ -162,20 +173,33 @@ export function ExportPopover({
                     : t('studioDownloads')}
               </Button>
             </li>
+            <StitchField
+              teamId={teamId}
+              on={stitching.on}
+              onChange={stitching.setOn}
+              ask={stitching.ask}
+              onAsk={stitching.setAsk}
+              onReady={setStitchReady}
+              settings={settings}
+              onSettings={setSettings}
+            />
           </ul>
-          {agent ?? (
+          {agent ?? (!onSpace && stitching.on ? stitchAgent : null) ?? (
             <Button
               block
               color="primary"
-              disabled={selected.length === 0 || held !== null}
+              disabled={!settle && (selected.length === 0 || held !== null)}
               onClick={() => {
+                if (settle) return setSettings(true);
                 model.start(selected);
                 setChosen(null);
               }}
             >
-              {selected.length > 1
-                ? t('montageExportMany', { count: selected.length })
-                : t('insertsExport')}
+              {settle
+                ? t('studioStitchSettle')
+                : selected.length > 1
+                  ? t('montageExportMany', { count: selected.length })
+                  : t('insertsExport')}
             </Button>
           )}
         </div>
@@ -202,14 +226,18 @@ export function ExportPopover({
                 </span>
               </li>
             )}
-            {waiting.map(at => (
-              <li key={at} className="montage-export-row">
+            {waiting.map(({ key, variation, stitching: stitch }) => (
+              <li key={key} className="montage-export-row">
                 <Thumb library={library} file={cover} />
                 <span className="montage-source-copy">
-                  <strong>{t('insertsVariationTab', { number: at + 1 })}</strong>
-                  <span className="montage-muted">{t('montageExportWaiting')}</span>
+                  <strong>{t('insertsVariationTab', { number: variation + 1 })}</strong>
+                  <span className="montage-muted">
+                    {[stitch && t('studioStitch'), t('montageExportWaiting')]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
                 </span>
-                <IconButton size="sm" label={t('cancel')} onClick={() => model.drop(at)}>
+                <IconButton size="sm" label={t('cancel')} onClick={() => model.drop(key)}>
                   <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                 </IconButton>
               </li>
@@ -296,23 +324,38 @@ function ResultRow({
           {formatMoment(result.at, language)}
         </span>
       </span>
-      {result.href && (
-        <Link
-          // The same press as «Show in folder» of a file on this computer, and the same look.
-          className="ui-icon-button ui-icon-button--sm ui-color-neutral"
-          href={result.href}
-          aria-label={t('studioFolder')}
-          title={t('studioFolder')}
-          onClick={event => internalLink(event, result.href ?? '')}
-        >
-          <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </Link>
-      )}
-      {!result.href && result.show && (
-        <IconButton size="sm" label={t('studioFolder')} onClick={result.show}>
-          <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
-      )}
+      <span className="montage-export-does">
+        {result.stitch && (
+          <IconButton
+            size="sm"
+            label={t(result.state === 'done' ? 'stitcherOpStitch' : 'retry')}
+            onClick={result.stitch}
+          >
+            {result.state === 'done' ? (
+              <Replace size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            ) : (
+              <RotateCw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            )}
+          </IconButton>
+        )}
+        {result.href && (
+          <Link
+            // The same press as «Show in folder» of a file on this computer, and the same look.
+            className="ui-icon-button ui-icon-button--sm ui-color-neutral"
+            href={result.href}
+            aria-label={t('studioFolder')}
+            title={t('studioFolder')}
+            onClick={event => internalLink(event, result.href ?? '')}
+          >
+            <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </Link>
+        )}
+        {!result.href && result.show && (
+          <IconButton size="sm" label={t('studioFolder')} onClick={result.show}>
+            <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        )}
+      </span>
     </div>
   );
 }

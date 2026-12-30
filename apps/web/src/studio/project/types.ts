@@ -12,6 +12,8 @@ export interface ReadyVideo {
   at: number;
   /** The folder it was saved in; null for the space itself. Absent in the first records. */
   folderId?: string | null;
+  /** It came out of a stitch already. */
+  stitched?: true;
 }
 
 /** The most a project remembers of what it made. */

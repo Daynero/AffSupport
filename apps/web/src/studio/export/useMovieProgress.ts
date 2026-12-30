@@ -43,6 +43,8 @@ export function labelKey(input: {
   rendering: boolean;
   stopping: boolean;
   disconnected: boolean;
+  /** The job is a stitch, and not a render. */
+  stitching?: boolean;
 }): TranslationKey {
   const { stage } = input;
   return input.stopping
@@ -55,11 +57,13 @@ export function labelKey(input: {
           ? 'studioUpload'
           : stage === 'finalizing' || stage === 'completed'
             ? 'studioVerify'
-            : input.rendering
-              ? 'studioRender'
-              : stage === 'processing'
-                ? 'studioRead'
-                : 'studioPrepare';
+            : input.stitching && stage === 'processing'
+              ? 'studioStitch'
+              : input.rendering
+                ? 'studioRender'
+                : stage === 'processing'
+                  ? 'studioRead'
+                  : 'studioPrepare';
 }
 
 export function useMovieProgress(
@@ -210,7 +214,13 @@ export function useMovieProgress(
   const disconnected = lost || (!local && cloud.streamDisconnected);
   const stoppingNow = stopping === id && id !== null;
   const label = t(
-    labelKey({ stage, rendering: rendering !== null, stopping: stoppingNow, disconnected })
+    labelKey({
+      stage,
+      rendering: rendering !== null,
+      stopping: stoppingNow,
+      disconnected,
+      stitching: Boolean(job?.source)
+    })
   );
 
   const cancel = useCallback(async () => {

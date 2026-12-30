@@ -39,6 +39,17 @@ import { MontageBar } from '../apps/web/src/studio/montage/MontageBar';
 import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 const motion = vi.hoisted(() => ({ leaveCopy: vi.fn(), crossfadePart: vi.fn() }));
+/** What the space answers about its re-stitch: the settings themselves have tests of their own. */
+const stitchPlan = vi.hoisted(() => ({ ready: 'ready' as 'ready' | 'off' }));
+vi.mock('../apps/web/src/studio/stitch/StitchPlan', async () => {
+  const { useEffect } = await import('react');
+  return {
+    StitchPlan: ({ onReady, settings }: { onReady(ready: string): void; settings: boolean }) => {
+      useEffect(() => onReady(stitchPlan.ready), [onReady]);
+      return <p>{settings ? 'settings open' : 'strip'}</p>;
+    }
+  };
+});
 vi.mock('../apps/web/src/lib/auto-crossfade', async original => ({
   ...(await original<object>()),
   ...motion
@@ -652,6 +663,8 @@ describe('ClipsPanel', () => {
 
 const renderExport = (ui: React.ReactElement) => render(<ToastProvider>{ui}</ToastProvider>);
 
+const inLine = (variation: number) => ({ key: `w${variation}`, variation, stitching: false });
+
 const exportModel = (over: Partial<ExportModel> = {}): ExportModel => ({
   target: 'space',
   setTarget: vi.fn(),
@@ -663,6 +676,8 @@ const exportModel = (over: Partial<ExportModel> = {}): ExportModel => ({
   running: null,
   waiting: [],
   drop: vi.fn(),
+  stitching: { on: false, ask: { duration: null }, setOn: vi.fn(), setAsk: vi.fn() },
+  stitch: vi.fn(),
   results: [],
   ...over
 });
@@ -673,6 +688,7 @@ describe('ExportPopover', () => {
     const model = exportModel({ start });
     renderExport(
       <ExportPopover
+        teamId="space"
         model={model}
         variations={2}
         current={1}
@@ -694,6 +710,7 @@ describe('ExportPopover', () => {
     const model = exportModel({ target: 'local', start });
     renderExport(
       <ExportPopover
+        teamId="space"
         model={model}
         variations={3}
         current={2}
@@ -724,6 +741,7 @@ describe('ExportPopover', () => {
     // The montage has nothing to export any more, and what is being made is still led to.
     const { container } = renderExport(
       <ExportPopover
+        teamId="space"
         model={model}
         variations={1}
         current={0}
@@ -741,6 +759,7 @@ describe('ExportPopover', () => {
     const [drop, chooseFolder, show] = [vi.fn(), vi.fn(), vi.fn()];
     const popover = (over: Partial<ExportModel>) => (
       <ExportPopover
+        teamId="space"
         model={exportModel({ target: 'local', drop, chooseFolder, ...over })}
         variations={3}
         current={0}
@@ -759,17 +778,101 @@ describe('ExportPopover', () => {
     unmount();
     const done: ExportResult = {
       ...{ id: 'a', variation: 0, target: 'local', state: 'done', text: 'a.mp4', at: 1 },
-      ...{ materialId: null, href: null, show }
+      ...{ materialId: null, href: null, show, from: null, stitch: null }
     };
-    renderExport(popover({ folder: '/Users/ada/Ролики', waiting: [1, 2], results: [done] }));
+    renderExport(
+      popover({ folder: '/Users/ada/Ролики', waiting: [inLine(1), inLine(2)], results: [done] })
+    );
     await user.click(screen.getByRole('button', { name: /^Export/ }));
     expect(screen.getByRole('button', { name: 'Ролики', hidden: true })).toBeTruthy();
     const out = screen.getAllByRole('button', { name: 'Cancel', hidden: true });
     expect(out).toHaveLength(2);
     await user.click(out[1]!);
-    expect(drop).toHaveBeenCalledWith(2);
+    expect(drop).toHaveBeenCalledWith('w2');
     await user.click(screen.getByRole('button', { name: 'Show in folder', hidden: true }));
     expect(show).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ExportPopover with stitching', () => {
+  const stitching = (on: boolean, setOn = vi.fn()) => ({
+    on,
+    setOn,
+    ask: { duration: null },
+    setAsk: vi.fn()
+  });
+  const show = (over: Partial<ExportModel>, stitchAgent: React.ReactNode = null) =>
+    renderExport(
+      <ExportPopover
+        teamId="space"
+        model={exportModel(over)}
+        variations={1}
+        current={0}
+        library={library}
+        disabled={false}
+        stitchAgent={stitchAgent}
+        onPickFolder={vi.fn()}
+      />
+    );
+  const open = () => userEvent.click(screen.getByRole('button', { name: /^Export/ }));
+
+  it('is switched in the window', async () => {
+    const setOn = vi.fn();
+    show({ stitching: stitching(false, setOn) });
+    await open();
+    await userEvent.click(screen.getByRole('switch', { name: 'Stitching', hidden: true }));
+    expect(setOn).toHaveBeenCalledWith(true);
+    expect(screen.queryByText('strip')).toBeNull();
+  });
+
+  it('asks for a newer app only where that app is the one to stitch', async () => {
+    const cases = [
+      ['local', true, true],
+      ['local', false, false],
+      ['space', true, false]
+    ] as const;
+    for (const [target, on, asked] of cases) {
+      const { unmount } = show({ target, stitching: stitching(on) }, <p>old app</p>);
+      await open();
+      expect(Boolean(screen.queryByText('old app'))).toBe(asked);
+      // The button in the window; the one that opens it is there always.
+      expect(screen.getAllByRole('button', { name: 'Export', hidden: true })).toHaveLength(
+        asked ? 1 : 2
+      );
+      unmount();
+    }
+  });
+
+  it('leads to the settings when the space has none, and exports nothing', async () => {
+    stitchPlan.ready = 'off';
+    const start = vi.fn();
+    show({ start, stitching: stitching(true) });
+    await open();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Set up stitching', hidden: true })
+    );
+    expect(await screen.findByText('settings open')).toBeTruthy();
+    expect(start).not.toHaveBeenCalled();
+    stitchPlan.ready = 'ready';
+  });
+
+  it('offers to stitch a clean video, and to repeat a stitch that failed', async () => {
+    const [stitch, again] = [vi.fn(), vi.fn()];
+    const base = { variation: 0, target: 'space', at: 1, href: null, show: null } as const;
+    show({
+      results: [
+        { ...base, id: 'a', state: 'done', text: 'a.mp4', materialId: 'm1', from: null, stitch },
+        {
+          ...base,
+          ...{ id: 'b', state: 'failed', text: 'No', materialId: null, from: 'm2', stitch: again }
+        }
+      ] as ExportResult[]
+    });
+    await open();
+    await userEvent.click(screen.getByRole('button', { name: 'Stitch', hidden: true }));
+    expect(stitch).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Repeat', hidden: true }));
+    expect(again).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -779,6 +882,7 @@ describe('ExportPopover when the montage is not made yet', () => {
     cleanup();
     renderExport(
       <ExportPopover
+        teamId="space"
         model={model}
         variations={1}
         current={0}
@@ -801,6 +905,7 @@ describe('ExportPopover when the montage is not made yet', () => {
   it('puts the app’s note where the export button stands when a video cannot be made here', async () => {
     renderExport(
       <ExportPopover
+        teamId="space"
         model={model}
         variations={1}
         current={0}
@@ -867,7 +972,7 @@ describe('useExportNotice', () => {
   });
 
   it('tells a whole queue as one piece of news, when its last video ends', () => {
-    const { push, rerender } = watch(quietModel({ running: run, waiting: [1] }));
+    const { push, rerender } = watch(quietModel({ running: run, waiting: [inLine(1)] }));
     // The first one ended and the second is running: nothing yet.
     rerender({
       model: quietModel({ running: run, results: [result('a', 'done')] }),
@@ -880,6 +985,21 @@ describe('useExportNotice', () => {
     });
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith(expect.objectContaining({ text: '2 videos are ready' }));
+  });
+
+  it('counts a video and its stitched one as one video', () => {
+    const { push, rerender } = watch(quietModel({ running: run }));
+    rerender({
+      model: quietModel({
+        results: [
+          result('s', 'done', { materialId: 's1', from: 'm1' }),
+          result('a', 'done', { materialId: 'm1' })
+        ]
+      }),
+      looking: false
+    });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith(expect.objectContaining({ text: 'The video is ready' }));
   });
 
   it('says nothing while the export window is open: the person is looking at it', () => {

@@ -4,6 +4,7 @@
  */
 
 import type { Picked } from '../montage/types';
+import type { StitchAsk, StitchSource } from '../stitch/terms';
 
 export interface ExportRun {
   variation: number;
@@ -32,6 +33,18 @@ export interface ExportResult {
   href: string | null;
   /** Shows it in its folder on this computer; null when it was not saved here. */
   show: (() => void) | null;
+  /** The clean video it was stitched from: its `materialId`, or the `id` of one of this computer. */
+  from: string | null;
+  /** Stitches it, or stitches again what did not come out; null when there is nothing to. */
+  stitch: (() => void) | null;
+}
+
+/** One that waits for its turn. A variation may wait twice: to be made, and to be stitched. */
+export interface ExportWaiting {
+  key: string;
+  variation: number;
+  /** It is made already and waits to be stitched. */
+  stitching: boolean;
 }
 
 export interface ExportModel {
@@ -48,9 +61,18 @@ export interface ExportModel {
   start(variations: readonly number[]): void;
   running: ExportRun | null;
   /** Still to be made after the running one. */
-  waiting: readonly number[];
-  /** Takes a waiting variation out. */
-  drop(variation: number): void;
+  waiting: readonly ExportWaiting[];
+  /** Takes a waiting one out, by its key. */
+  drop(key: string): void;
+  /** What is made is stitched next, with the space's own settings but for `ask`. */
+  stitching: {
+    on: boolean;
+    ask: StitchAsk;
+    setOn(on: boolean): void;
+    setAsk(ask: StitchAsk): void;
+  };
+  /** Stitches a finished video; a second press while it waits changes nothing. */
+  stitch(source: StitchSource): void;
   /** Newest first. */
   results: readonly ExportResult[];
 }
@@ -68,6 +90,14 @@ export interface MovieJob {
    * person's other computers too. Absent in a job from before that.
    */
   device?: string;
+  /** The render's: the finished video is stitched next, like this. */
+  stitch?: StitchAsk;
+  /** The stitch's: the finished video it is made from, and how. Absent in a render. */
+  source?: StitchSource & {
+    ask: StitchAsk;
+    /** It goes on from a render: the two are one export with one number. */
+    chained?: boolean;
+  };
 }
 
 export type MovieOutcome =

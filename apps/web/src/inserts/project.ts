@@ -199,7 +199,8 @@ export function readyOf(results: readonly MovieRecord[]): ReadyVideo[] {
               id: record.result.materialId,
               name: record.result.name,
               at: record.finishedAt ?? record.started,
-              folderId: record.folderId
+              folderId: record.folderId,
+              ...(record.source ? { stitched: true as const } : {})
             }
           ]
         : []
@@ -477,6 +478,11 @@ function fact(value: unknown): value is ClipFacts {
   );
 }
 
+const stitchAsk = (value: unknown) =>
+  isObj(value) &&
+  (value.duration === null ||
+    (isObj(value.duration) && isNum(value.duration.low) && isNum(value.duration.high)));
+
 function job(value: unknown): value is MovieJob {
   return (
     isObj(value) &&
@@ -484,7 +490,16 @@ function job(value: unknown): value is MovieJob {
     (value.target === 'space' || value.target === 'local') &&
     isNum(value.index) &&
     isNum(value.started) &&
-    (value.folderId === null || isStr(value.folderId))
+    (value.folderId === null || isStr(value.folderId)) &&
+    (value.stitch === undefined || stitchAsk(value.stitch)) &&
+    (value.source === undefined ||
+      (isObj(value.source) &&
+        isStr(value.source.id) &&
+        isStr(value.source.name) &&
+        (value.source.target === undefined ||
+          value.source.target === 'space' ||
+          value.source.target === 'local') &&
+        stitchAsk(value.source.ask)))
   );
 }
 
