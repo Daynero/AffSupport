@@ -393,11 +393,19 @@
   .restitch-timeline.is-start-off {
     --timeline-start: calc(var(--space-6) * 2.25);
   }
+  /* The final part is narrower than its own bubble here: from its end inwards, never past it. */
+  .restitch-timeline-bubble,
+  .restitch-timeline-bubble[data-edge] {
+    right: 0;
+    left: auto;
+    transform: none;
+  }
   .restitch-timeline-strip,
   .restitch-timeline-captions {
     column-gap: var(--space-1);
   }
-  .restitch-timeline-ruler span.is-minor {
+  /* The two ends are all the marks there is room for. */
+  .restitch-timeline-ruler span:not(:first-child, :last-child) {
     display: none;
   }
   .restitch-timeline-caption strong {

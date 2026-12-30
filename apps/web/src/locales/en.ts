@@ -3860,6 +3860,7 @@ export const en = {
   restitchLevelNone: 'nothing yet',
   restitchLevelIdle: 'not used',
   restitchLevelOn: '{on} of {all} on',
+  restitchLevelOnShort: '{on} of {all}',
   restitchLevelManage: 'Manage',
   restitchLevelFold: 'Fold: {name}',
   restitchLevelUnfold: 'Unfold: {name}',
@@ -3890,7 +3891,7 @@ export const en = {
   crewRestitch: 'Team re-stitch',
   crewRestitchCount: 'Pictures: {images}',
   crewRestitchCountVideos: 'Pictures: {images} · videos: {videos}',
-  crewRestitchTaking: 'Used by {taking} of {spaces}',
+  crewRestitchTaking: 'In use in {taking} of {spaces} spaces',
   crewRestitchPlace: '{name}: place {place} of {total}',
   teamRestitchAxisBreak:
     'The first frame and the video are not to scale; the final picture is in minutes',

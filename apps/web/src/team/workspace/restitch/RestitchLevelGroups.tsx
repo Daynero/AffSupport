@@ -200,11 +200,14 @@ function SharedLevel({
             ? t('restitchLevelNone')
             : idle
               ? t('restitchLevelIdle')
-              : t('restitchLevelOn', { on: switchedOn(read?.files, files, on), all })
+              : t(narrow ? 'restitchLevelOnShort' : 'restitchLevelOn', {
+                  on: switchedOn(read?.files, files, on),
+                  all
+                })
         }
       >
         {onManage && (
-          <Button size="sm" variant="ghost" onClick={onManage}>
+          <Button className="restitch-level-manage" size="sm" variant="ghost" onClick={onManage}>
             {t('restitchLevelManage')}
           </Button>
         )}

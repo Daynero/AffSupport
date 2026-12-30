@@ -4,7 +4,7 @@
  */
 
 import { useEffect } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { RestitchPoolFile } from '../../../api/team-restitch-pools';
 import { ICON_STROKE } from '../../../components/icons';
 import { FadeImage, IconButton, Modal, Switch } from '../../../components/ui/index';
@@ -55,6 +55,11 @@ export function RestitchFileViewer({
       className="restitch-viewer"
       title={file.name}
       onClose={onClose}
+      headerAction={
+        <IconButton label={t('teamClose')} title="" size="sm" onClick={onClose}>
+          <X strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      }
       footer={
         <div className="restitch-viewer-foot">
           <IconButton

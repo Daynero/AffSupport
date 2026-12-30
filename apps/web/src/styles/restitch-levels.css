@@ -177,6 +177,10 @@
   transform: translateX(var(--space-3));
 }
 
+.restitch-viewer .ui-modal-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .restitch-viewer-stage {
   display: flex;
   align-items: center;
@@ -262,12 +266,21 @@
   .restitch-level-mode {
     flex: 1 0 100%;
   }
+  /* The arrow keeps its place at the end of the first line; what does not fit goes under it. */
+  .restitch-level-fold {
+    order: 1;
+  }
+  .restitch-level-manage {
+    order: 2;
+    margin-inline-start: auto;
+  }
   .restitch-level-files {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  /* As wide as a finger, and short of the middle of the tile: that is where the file is opened. */
   .restitch-file-switch {
     width: calc(var(--space-6) + var(--space-5));
-    height: calc(var(--space-6) + var(--space-5));
+    height: calc(var(--space-6) + var(--space-1));
   }
   .crew-restitch {
     grid-template-columns: minmax(0, 1fr);

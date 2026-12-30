@@ -329,6 +329,8 @@ describe('the levels of re-stitch files in the settings of a space', () => {
     const second = within(await screen.findByRole('dialog', { name: 'b.jpg' }));
     fireEvent.click(second.getByRole('switch', { name: 'Брати у свої відео' }));
     await waitFor(() => expect(server.switchFiles).toHaveBeenCalledWith(team, ['content-b'], true));
+    fireEvent.click(second.getByRole('button', { name: 'Закрити' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'b.jpg' })).toBeNull());
   });
 
   it('tell whose settings leave one’s own files out, and take them into one’s own hands', async () => {

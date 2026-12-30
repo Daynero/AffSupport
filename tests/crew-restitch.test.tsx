@@ -72,7 +72,7 @@ it('counts the files of the team, and how many of its spaces take them', async (
   );
   open();
   expect(await (await end()).findByText('Картинок: 2 · відео: 3')).toBeTruthy();
-  expect(screen.getByText('Беруть: 5 із 7')).toBeTruthy();
+  expect(screen.getByText('Беруть простори: 5 із 7')).toBeTruthy();
 });
 
 it('says nothing of takers while the head is alone', async () => {

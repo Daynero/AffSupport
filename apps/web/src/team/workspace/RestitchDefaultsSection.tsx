@@ -800,7 +800,7 @@ export function RestitchDefaultsSection({
               value.low === value.high
                 ? t(restitchMinutesKey(language, value.high), { span: value.high })
                 : t('teamRestitchValueRandom', { span: spanText(value) }),
-            unit: t('minutesUnit')
+            unit: t('launchesMinutesShort')
           }}
         />
         {loaded ? (
