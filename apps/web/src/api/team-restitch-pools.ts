@@ -204,6 +204,8 @@ export interface CatalogRestitchAuthor {
   /** Whose files the catalog's videos are made with; null: whoever's computer is at work. */
   who: 'me' | 'space' | 'person' | null;
   name: string | null;
+  /** The end the catalog was given when it was made; null: the settings' own. */
+  end: 'image' | 'video' | null;
 }
 
 export async function readCatalogRestitchAuthor(
@@ -215,7 +217,8 @@ export async function readCatalogRestitchAuthor(
   const who = data.who;
   return {
     who: who === 'me' || who === 'space' || who === 'person' ? who : null,
-    name: textOrNull(data.name)
+    name: textOrNull(data.name),
+    end: data.end === 'image' || data.end === 'video' ? data.end : null
   };
 }
 

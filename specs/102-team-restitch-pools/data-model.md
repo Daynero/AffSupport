@@ -25,7 +25,7 @@
 | `private.space_variant_set_person(set)`                | за ким набір варіацій                               |
 | `private.restitch_pools_basis(team, person, settings)` | що рівні додають до основи каталогу; null — нічого  |
 | `private.reads_pool(user, source, material)`           | чи можна читати файл голови                         |
-| `private.restitch_pool_freeze(team, member)`           | записує чинний стан перед першою зміною             |
+| `private.restitch_pool_freeze(team, member, slot)`     | записує чинний стан перед першою зміною             |
 
 ## RPC вебу
 

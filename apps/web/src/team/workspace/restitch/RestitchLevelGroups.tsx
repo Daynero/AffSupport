@@ -21,7 +21,8 @@ import {
   FadeImage,
   IconButton,
   SegmentedControl,
-  Skeleton
+  Skeleton,
+  Switch
 } from '../../../components/ui/index';
 import { formatDuration } from '../../../format';
 import { useI18n } from '../../../i18n';
@@ -189,7 +190,9 @@ function SharedLevel({
   const read = levels.sharedFiles(slot, group.level);
   const files = read?.files.filter(file => (file.kind === 'video') === video) ?? [];
   const limit = narrow ? SHOWN_NARROW : SHOWN;
-  const shown = whole ? files : files.slice(0, limit);
+  // A button that would bring out one file more takes the place of that file.
+  const cut = !whole && files.length > limit + 1;
+  const shown = cut ? files.slice(0, limit) : files;
   const name = t(LEVEL_KEYS[group.level]);
   return (
     <section className="restitch-level" data-idle={idle || undefined} aria-label={name}>
@@ -242,7 +245,7 @@ function SharedLevel({
           ) : (
             <Skeleton shape="tile" label={t('loading')} />
           )}
-          {!whole && files.length > limit && (
+          {cut && (
             <Button
               className="restitch-level-more"
               size="sm"
@@ -307,19 +310,13 @@ function SharedFile({
           <span className="restitch-file-length">{clock(file.durationMs)}</span>
         ) : null}
       </button>
-      {/* The press reaches a finger's width around the drawn switch. */}
-      <button
-        type="button"
-        role="switch"
+      <Switch
+        size="sm"
         className="restitch-file-switch"
-        aria-checked={!file.off}
+        checked={!file.off}
         aria-label={t('restitchFileSwitch', { name: file.name })}
-        onClick={() => onSwitch(!file.off)}
-      >
-        <span className="restitch-file-track" aria-hidden="true">
-          <span className="restitch-file-knob" />
-        </span>
-      </button>
+        onChange={taken => onSwitch(!taken)}
+      />
     </li>
   );
 }

@@ -468,6 +468,29 @@ describe('a person’s own files', () => {
     expect(await pool(buyer, LONER, 'start')).toEqual(['space:s1.png', 'space:s2.png']);
   });
 
+  it('leave the end nobody came to with Soty’s standard one', async () => {
+    const written = () =>
+      v<string[]>(
+        `(select coalesce(array_agg(slot || ':' || mode order by slot), '{}')
+            from private.restitch_pool_choices where team_id = $1 and user_id = $2)`,
+        [buyer, MATE]
+      );
+    expect(await written()).toEqual([]);
+    const end = async () => [await pool(buyer, MATE, 'end'), await pool(buyer, MATE, 'video')];
+    expect(await end()).toEqual([[], []]);
+    // A picture for the start says nothing of the end.
+    await mine(MATE, buyer, 'start', 'm1.png');
+    expect(await written()).toEqual(['start:own']);
+    expect(await end()).toEqual([[], []]);
+    expect((await pools(MATE, buyer)).end).toMatchObject({ mode: 'own', canChoose: true });
+    // Files put there and taken away are the person's word: from here on the nearest level goes.
+    await mine(MATE, buyer, 'end', 'm1.png');
+    expect(await pool(buyer, MATE, 'end')).toEqual(['mine:m1.png']);
+    await mine(MATE, buyer, 'end');
+    expect(await written()).toEqual(['end:own', 'start:own']);
+    expect(await pool(buyer, MATE, 'end')).toEqual(await pool(buyer, BUYER, 'end'));
+  });
+
   it('stay as they go when the settings go over to the owner’s and back', async () => {
     const drawn = await pool(buyer, MATE, 'start');
     await as(MATE, 'public.set_my_restitch_use_owner($1, true)', [buyer]);
@@ -520,11 +543,17 @@ describe('switched off', () => {
   });
 
   it('all of it is Soty’s standard ending, not the files of another level', async () => {
+    const taking = async () =>
+      (await as<{ taking: number }>(HEAD, 'public.crew_restitch_sources($1)', [home])).taking;
     await choose(BUYER, buyer, 'start', 'shared');
+    const taken = await taking();
     await off(BUYER, buyer, ['c1.png', 'c2.png']);
     expect(await pool(buyer, BUYER, 'start')).toEqual([]);
     expect((await effective(buyer, BUYER)).builtin).toMatchObject({ start: true });
+    // Nor is the space counted among those who take the team's files.
+    expect(await taking()).toBe(taken - 1);
     await off(BUYER, buyer, ['c1.png', 'c2.png'], false);
+    expect(await taking()).toBe(taken);
     expect((await effective(buyer, BUYER)).builtin).toMatchObject({ start: false });
   });
 });
@@ -653,7 +682,7 @@ describe('a catalog', () => {
   const who = (id: string, old: string | null) =>
     v<string | null>('private.catalog_restitch_person($1, $2)', [id, old]);
   const author = (user: string, id: string) =>
-    as<{ who: string | null; name: string | null }>(
+    as<{ who: string | null; name: string | null; end: string | null }>(
       user,
       'public.catalog_restitch_author($1, $2)',
       [buyer, id]
@@ -673,9 +702,28 @@ describe('a catalog', () => {
     expect(await who(catalogs['old.csv']!, BUYER)).toBe(BUYER);
     expect(await who(catalogs['old.csv']!, MATE)).toBe(MATE);
     for (const at of [BUYER, MATE, null]) expect(await who(catalogs['new.csv']!, at)).toBe(LONER);
-    expect(await author(BUYER, catalogs['new.csv']!)).toEqual({ who: 'person', name: 'loner' });
-    expect(await author(LONER, catalogs['new.csv']!)).toEqual({ who: 'me', name: null });
-    expect(await author(LONER, catalogs['old.csv']!)).toEqual({ who: null, name: null });
+    expect(await author(BUYER, catalogs['new.csv']!)).toEqual({
+      who: 'person',
+      name: 'loner',
+      end: null
+    });
+    expect(await author(LONER, catalogs['new.csv']!)).toEqual({ who: 'me', name: null, end: null });
+    expect(await author(LONER, catalogs['old.csv']!)).toEqual({ who: null, name: null, end: null });
+    // The end it was given when it was made stands over the settings of today.
+    const intent = await put(
+      `insert into private.catalog_generation_intents
+         (team_id, video_material_id, actor_id, request_key, request_digest, request_payload, variant, checkpoint)
+       values ($1::uuid, $2::uuid, $3::uuid, 'catalog:end', repeat('0', 64), $4::jsonb, 1,
+               jsonb_build_object('materialId', $2::uuid)) returning id as v`,
+      [
+        buyer,
+        catalogs['new.csv']!,
+        LONER,
+        JSON.stringify({ restitchEnabled: true, restitchTail: 'video' })
+      ]
+    );
+    expect(await author(LONER, catalogs['new.csv']!)).toMatchObject({ who: 'me', end: 'video' });
+    await plain('delete from private.catalog_generation_intents where id = $1', [intent]);
     // Whoever's request it is asked in: a round pressed by another is of the same person.
     const asked = await basis(catalogs['new.csv']!);
     for (const user of [BUYER, MATE, LONER])
@@ -688,7 +736,11 @@ describe('a catalog', () => {
   it('goes over to the owner when its author can no longer work here', async () => {
     await role(LONER, 'viewer');
     expect(await who(catalogs['new.csv']!, MATE)).toBe(BUYER);
-    expect(await author(LONER, catalogs['new.csv']!)).toEqual({ who: 'space', name: null });
+    expect(await author(LONER, catalogs['new.csv']!)).toEqual({
+      who: 'space',
+      name: null,
+      end: null
+    });
     await role(LONER, 'editor');
   });
 

@@ -297,7 +297,7 @@ drop function private.crew_pool_user(), private.restitch_crew(uuid), private.res
   private.space_variant_set_person(uuid), private.restitch_pools_basis(uuid, uuid, jsonb),
   private.draw_restitch_or_standard(uuid, uuid, jsonb, uuid[]), private.draw_restitch_tails(uuid, uuid, uuid[]),
   private.pool_reader(uuid, uuid), private.reads_pool(uuid, uuid, uuid), private.restitch_pool_member(uuid),
-  private.restitch_pool_freeze(uuid, uuid), private.restitch_pool_slot(uuid, uuid, text),
+  private.restitch_pool_freeze(uuid, uuid, text), private.restitch_pool_slot(uuid, uuid, text),
   private.crew_pool_manager(uuid);
 drop table private.crew_restitch_sources, private.restitch_pool_choices, private.restitch_pool_offs;
 

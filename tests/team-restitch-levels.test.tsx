@@ -254,14 +254,14 @@ describe('the levels of re-stitch files in the settings of a space', () => {
     const level = await crewLevel();
     const one = await switchOf(level, 'a.jpg');
     fireEvent.click(one);
-    await waitFor(() => expect(one.getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() => expect((one as HTMLInputElement).checked).toBe(false));
     expect(level.getByText('увімкнено 1 з 2')).toBeTruthy();
     await waitFor(() => expect(server.switchFiles).toHaveBeenCalledWith(team, ['content-a'], true));
     const after = pools();
     after.end.groups[2] = group('crew', 2, { imagesOff: 1, takenImages: 1 });
     answer(after);
     expect(await (await end()).findByText('Щоразу одна з 2')).toBeTruthy();
-    expect(one.getAttribute('aria-checked')).toBe('false');
+    expect((one as HTMLInputElement).checked).toBe(false);
   });
 
   it('put the switch back when the server refuses', async () => {
@@ -270,7 +270,7 @@ describe('the levels of re-stitch files in the settings of a space', () => {
     const one = await switchOf(await crewLevel(), 'a.jpg');
     fireEvent.click(one);
     await waitFor(() => expect(server.switchFiles).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(one.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect((one as HTMLInputElement).checked).toBe(true));
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
 
@@ -389,19 +389,24 @@ describe('what goes in, beside a launch’s and a catalog’s own switch', () =>
     );
     server.author.mockImplementation(async (_team: string, catalogId: string) =>
       catalogId === 'mine'
-        ? { who: 'me', name: null }
-        : catalogId === 'space'
-          ? { who: 'space', name: null }
-          : catalogId === 'person'
-            ? { who: 'person', name: 'Олена' }
-            : { who: null, name: null }
+        ? { who: 'me', name: null, end: null }
+        : catalogId === 'mine-video'
+          ? { who: 'me', name: null, end: 'video' }
+          : catalogId === 'space'
+            ? { who: 'space', name: null, end: null }
+            : catalogId === 'person'
+              ? { who: 'person', name: 'Олена', end: null }
+              : { who: null, name: null, end: null }
     );
     const { rerender, container } = render(line('mine'));
     expect(await screen.findByText('Щоразу одна з 3')).toBeTruthy();
+    // It keeps the end it was made with, and the settings of today have pictures.
+    rerender(line('mine-video'));
+    expect(await screen.findByText('Відео Soty')).toBeTruthy();
     rerender(line('space'));
-    expect(await screen.findByText('Картинки простору')).toBeTruthy();
+    expect(await screen.findByText('Зашивка простору')).toBeTruthy();
     rerender(line('person'));
-    expect(await screen.findByText('Картинки: Олена')).toBeTruthy();
+    expect(await screen.findByText('Зашивка: Олена')).toBeTruthy();
     // A catalog of before follows whoever's computer is at work: nobody is named.
     rerender(line('before'));
     await waitFor(() => expect(container.textContent).toBe(''));

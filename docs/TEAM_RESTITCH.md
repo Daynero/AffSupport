@@ -202,7 +202,8 @@ code relies on.
   `teamId`; the page must fetch it from that space.
 - **Nothing moved with the migration.** Without a row in `private.restitch_pool_choices` the old
   reading stands. The first change a person makes in the new window writes that reading down
-  (`private.restitch_pool_freeze`).
+  (`private.restitch_pool_freeze`). An end with no file under settings of one's own is Soty's standard one;
+  it is left unwritten, and stays so, until the person comes to that very end.
 - **A page opened before 102** cannot fetch the team's files. It gets `RESTITCH_CLIENT_OUTDATED` when
   they are all there is to draw, and never sees them otherwise.
 - **The basis of a catalog** names the team's sources, not what their folders hold: a file dropped into

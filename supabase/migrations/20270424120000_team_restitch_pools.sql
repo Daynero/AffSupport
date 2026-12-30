@@ -727,20 +727,24 @@ end;
 $$;
 
 -- What stands for a person today, written down before they change anything: after it their settings no
--- longer say whose files go. Files that lie unused stay unused until they are asked for.
-create function private.restitch_pool_freeze(p_team uuid, p_member uuid) returns void
+-- longer say whose files go. Files that lie unused stay unused until they are asked for. Settings of one's
+-- own with no file at an end mean Soty's standard one there, and no word of the three says that: such an
+-- end is left unwritten, and stays as it is, until the person comes to it (p_slot; null: to neither).
+create function private.restitch_pool_freeze(p_team uuid, p_member uuid, p_slot text) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 begin
   perform pg_advisory_xact_lock(hashtextextended('restitch_pool:' || p_team || ':' || coalesce(p_member::text, ''), 0));
   if p_member is null then return; end if;
   insert into private.restitch_pool_choices (team_id, user_id, slot, mode)
-  select p_team, p_member, slots.name,
-         case when exists (select 1 from public.team_member_restitch_preferences as p
-                            where p.team_id = p_team and p.user_id = p_member and not p.use_owner) then 'own'
-              when exists (select 1 from public.team_restitch_sources as s
-                            where s.team_id = p_team and s.user_id = p_member and s.slot = slots.name) then 'shared'
-              else 'own' end
+  select p_team, p_member, slots.name, case when stands.files and not stands.strict then 'shared' else 'own' end
     from unnest(array['start', 'end']) as slots(name)
+    cross join lateral (
+      select exists (select 1 from public.team_member_restitch_preferences as p
+                      where p.team_id = p_team and p.user_id = p_member and not p.use_owner) as strict,
+             exists (select 1 from public.team_restitch_sources as s
+                      where s.team_id = p_team and s.user_id = p_member and s.slot = slots.name) as files
+    ) as stands
+   where stands.files or not stands.strict or slots.name = p_slot
   on conflict do nothing;
 end;
 $$;
@@ -887,7 +891,7 @@ begin
   if p_slot is null or p_slot not in ('start', 'end') or p_mode is null or p_mode not in ('own', 'both', 'shared') then
     raise exception 'RESTITCH_INVALID' using errcode = '22023';
   end if;
-  perform private.restitch_pool_freeze(p_team, member);
+  perform private.restitch_pool_freeze(p_team, member, p_slot);
   insert into private.restitch_pool_choices as c (team_id, user_id, slot, mode) values (p_team, member, p_slot, p_mode)
   on conflict (team_id, user_id, slot) do update set mode = excluded.mode, updated_at = clock_timestamp()
     where c.mode is distinct from excluded.mode;
@@ -934,7 +938,7 @@ language plpgsql volatile security definer set search_path = '' as $$
 declare
   member uuid := private.restitch_pool_member(p_team);
 begin
-  perform private.restitch_pool_freeze(p_team, member);
+  perform private.restitch_pool_freeze(p_team, member, p_slot);
   if member is null then
     perform public.set_restitch_sources(p_team, p_slot, p_items);
   else
@@ -950,7 +954,7 @@ declare
   member uuid := private.restitch_pool_member(p_team);
 begin
   if member is null then raise exception 'RESTITCH_FORBIDDEN' using errcode = '42501'; end if;
-  perform private.restitch_pool_freeze(p_team, member);
+  perform private.restitch_pool_freeze(p_team, member, null);
   return public.set_member_restitch_use_owner(p_team, p_use_owner);
 end;
 $$;
@@ -971,7 +975,9 @@ begin
   return jsonb_build_object(
     'who', case when person is null then null when person = auth.uid() then 'me'
                 when person = owner then 'space' else 'person' end,
-    'name', case when person <> auth.uid() and person <> owner then private.person_label(person) end);
+    'name', case when person <> auth.uid() and person <> owner then private.person_label(person) end,
+    -- The end this catalog was given when it was made; null: the settings' own.
+    'end', private.catalog_restitch_choice(p_team, p_catalog) ->> 'end');
 end;
 $$;
 
@@ -1021,7 +1027,7 @@ begin
       select count(*) from private.crew_spaces as c
        where c.home_id = p_home and exists (
          select 1 from public.teams as t, unnest(array['start', 'end', 'video']) as pool(name),
-                       lateral private.restitch_pool_all(c.team_id, t.owner_id, pool.name) as f
+                       lateral private.restitch_pool(c.team_id, t.owner_id, pool.name) as f
           where t.id = c.team_id and f.level = 'crew')));
 end;
 $$;
@@ -1091,7 +1097,7 @@ begin
     'private.space_variant_set_person(uuid)', 'private.restitch_pools_basis(uuid, uuid, jsonb)',
     'private.draw_restitch_or_standard(uuid, uuid, jsonb, uuid[])', 'private.draw_restitch_tails(uuid, uuid, uuid[])',
     'private.pool_reader(uuid, uuid)', 'private.reads_pool(uuid, uuid, uuid)',
-    'private.restitch_pool_member(uuid)', 'private.restitch_pool_freeze(uuid, uuid)',
+    'private.restitch_pool_member(uuid)', 'private.restitch_pool_freeze(uuid, uuid, text)',
     'private.restitch_pool_slot(uuid, uuid, text)', 'private.crew_pool_manager(uuid)',
     'public.draw_restitch_pool_screens(uuid, text, uuid[])', 'public.restitch_pools(uuid)',
     'public.restitch_pool_files(uuid, text, text)', 'public.set_restitch_pool_choice(uuid, text, text)',

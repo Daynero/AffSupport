@@ -100,8 +100,7 @@
 .restitch-file-open:hover {
   border-color: var(--color-neutral-border-strong);
 }
-.restitch-file-open:focus-visible,
-.restitch-file-switch:focus-visible {
+.restitch-file-open:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
@@ -131,49 +130,38 @@
 }
 
 /* The press is wider than what is drawn of the switch. */
+/* The inventory's switch, drawn small in the corner; the press reaches a finger's width around it. */
 .restitch-file-switch {
   position: absolute;
   top: 0;
   right: 0;
-  display: flex;
   align-items: flex-start;
   justify-content: flex-end;
   width: calc(var(--space-5) * 2);
-  min-width: 0;
   height: calc(var(--space-4) * 2);
-  min-height: 0;
   padding: var(--space-1);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  cursor: pointer;
 }
-.restitch-file-track {
-  display: flex;
-  align-items: center;
+.restitch-file .ui-switch-track {
   box-sizing: border-box;
   width: calc(var(--space-5) * 1.4);
   height: var(--space-4);
   padding: var(--space-px);
   border: 1px solid var(--color-neutral-border-strong);
-  border-radius: var(--radius-full);
   background: var(--color-neutral-surface);
   box-shadow: var(--shadow-sm);
 }
-.restitch-file-knob {
+.restitch-file .ui-switch-thumb {
   flex: none;
   width: var(--space-3);
   height: var(--space-3);
-  border-radius: var(--radius-full);
-  background: var(--color-neutral-text-muted);
-  transition: transform var(--motion-fast) var(--ease-out-curve);
+  margin-inline-start: 0;
 }
-.restitch-file-switch[aria-checked='true'] .restitch-file-track {
+.restitch-file .ui-switch[data-selected='true'] .ui-switch-track {
   border-color: var(--color-secondary-solid);
   background: var(--color-secondary-solid);
 }
-.restitch-file-switch[aria-checked='true'] .restitch-file-knob {
-  background: var(--color-white);
+.restitch-file .ui-switch[data-selected='true'] .ui-switch-thumb {
+  margin-inline-start: 0;
   transform: translateX(var(--space-3));
 }
 
@@ -280,7 +268,7 @@
   /* As wide as a finger, and short of the middle of the tile: that is where the file is opened. */
   .restitch-file-switch {
     width: calc(var(--space-6) + var(--space-5));
-    height: calc(var(--space-6) + var(--space-1));
+    height: calc(var(--space-6) + var(--space-2));
   }
   .crew-restitch {
     grid-template-columns: minmax(0, 1fr);

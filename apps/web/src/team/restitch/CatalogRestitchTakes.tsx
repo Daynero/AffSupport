@@ -32,8 +32,11 @@ export function CatalogRestitchTakes({ teamId, catalogId }: { teamId: string; ca
   }, [teamId, catalogId, known]);
 
   if (!pools || !author?.who) return null;
-  if (author.who === 'me')
-    return <RestitchTakes pools={pools} slot="end" video={pools.endKind === 'video'} />;
+  if (author.who === 'me') {
+    // A catalog keeps the end it was made with, whatever the settings say since.
+    const video = (author.end ?? pools.endKind) === 'video';
+    return pools.endOn ? <RestitchTakes pools={pools} slot="end" video={video} /> : null;
+  }
   if (author.who === 'person' && !author.name) return null;
   return (
     <p className="restitch-takes">
