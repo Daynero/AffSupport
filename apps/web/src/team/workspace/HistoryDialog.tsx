@@ -109,7 +109,29 @@ const PAGE = 50;
 /** The same person doing the same thing to the same object within this is one line. */
 const FOLD_MS = 10 * 60 * 1000;
 
+/** What a person's own agent did where the space had no line of its own for it (soty-mcp). */
+const AGENT_WORK: Record<string, [Exclude<Area, 'all'>, TranslationKey]> = {
+  'agent.create_launch': ['accounts', 'historyAgentLaunchCreated'],
+  'agent.update_launch': ['accounts', 'historyAgentLaunchChanged'],
+  'agent.edit_launch_result': ['accounts', 'historyAgentLaunchChanged'],
+  'agent.copy_launch': ['accounts', 'historyAgentLaunchCopied'],
+  'agent.generate_launches': ['accounts', 'historyAgentGenerated'],
+  'agent.cancel_generation': ['accounts', 'historyAgentGenerationStopped'],
+  'agent.archive_launch': ['accounts', 'historyAgentLaunchArchived'],
+  'agent.edit_dictionary': ['accounts', 'historyAgentDictionary'],
+  'agent.set_finance': ['accounts', 'historyAgentFinance'],
+  'agent.save_account': ['accounts', 'historyAgentAccount'],
+  'agent.save_task': ['tasks', 'historyAgentTask'],
+  'agent.update_catalogs': ['files', 'historyCatalogUpdated'],
+  'agent.get_file_link': ['files', 'historyAgentFileLink'],
+  'agent.change_files': ['files', 'historyAgentFiles'],
+  'agent.describe_file': ['files', 'historyAgentFiles'],
+  'agent.upload_file': ['files', 'historyAgentUpload'],
+  'agent.finish_upload': ['files', 'historyAgentUpload']
+};
+
 function areaOf(action: string): Exclude<Area, 'all'> | 'storage' {
+  if (AGENT_WORK[action]) return AGENT_WORK[action][0];
   if (action.startsWith('task.')) return 'tasks';
   if (action.startsWith('catalog.')) return 'files';
   if (action.startsWith('agent.')) return 'accounts';
@@ -160,6 +182,7 @@ function fold(events: readonly TeamAuditEventSummary[]): Line[] {
       last.event.subjectLabel === event.subjectLabel &&
       // Spaces joining one after another differ only in the name their line carries.
       last.event.target.note === event.target.note &&
+      last.event.target.via === event.target.via &&
       last.event.result === event.result &&
       Date.parse(last.event.occurredAt) - Date.parse(event.occurredAt) < FOLD_MS
     ) {
@@ -296,7 +319,8 @@ export function HistoryDialog({
     ) {
       return t('historyCatalogCreated');
     }
-    const key = WORK_LABEL[event.action] ?? ACTION_LABEL[event.action];
+    const key =
+      WORK_LABEL[event.action] ?? AGENT_WORK[event.action]?.[1] ?? ACTION_LABEL[event.action];
     return key ? t(key) : event.action;
   };
 
@@ -420,6 +444,7 @@ export function HistoryDialog({
                     )}
                     <span className="history-actor">
                       {event.actorLabel ?? t('teamFormerMember')}
+                      {event.target.via === 'agent' && ` · ${t('historyViaAgent')}`}
                     </span>
                     <time dateTime={event.occurredAt}>{time(event.occurredAt)}</time>
                   </li>

@@ -1595,6 +1595,24 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'attempt_id is the translation id. requested/blocked/reused are operation_stage_completed with action_identifier; blocked carries error_code (TRANSLATION_ALLOWANCE_EXCEEDED and the rest). The server rows (analytics_transcript_translations) and the model-call ledger (analytics_ai_usage_daily) are authoritative for completion, failure codes and cost: `npm run analytics -- ai-usage`.'
   },
   {
+    id: 'agent_access.call',
+    tool: 'team',
+    title: 'A person’s own agent works in Soty through an access key (soty-mcp)',
+    stages: ['access_made', 'call_started', 'call_ended', 'access_ended'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    source: 'authoritative_table',
+    producerStatus: 'emitted',
+    unobservable: [
+      'requests with an unknown key and calls over the rate limit (they leave no row)',
+      'arguments, names and answers (never collected)',
+      'what the agent did with an answer'
+    ],
+    note: '`npm run analytics -- agent-access <email|access-id|call-id> --json` reads analytics_agent_accesses and analytics_agent_access_calls: which tool, the client, how it ended and with which code; without a subject it gives keys, tools, refusals and clients of the period. What a write changed is in the space history (details.via = agent).'
+  },
+  {
     id: 'assistant.launch',
     tool: 'team',
     title: 'Launch assistant: a message to drafts, review and «Запустити N» (064)',

@@ -2323,6 +2323,38 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
       }
     ])
   ),
+  ...Object.fromEntries(
+    (
+      [
+        [
+          'ACCESS_KEY_UNKNOWN',
+          'The key is wrong, revoked or over. The call left no row; `agent-access <email>` shows the accesses of the person with their ends.'
+        ],
+        [
+          'ACCESS_SPACE_CLOSED',
+          'The access was not opened to this space, or the person is no longer a member of it.'
+        ],
+        [
+          'RATE_LIMITED',
+          'Over 120 calls or 40 changes a minute, 10 000 calls a day, or 400 steps in one call. Refused before a row is written.'
+        ],
+        [
+          'TEAM_TRANSPORT_UNAVAILABLE',
+          'The function did not get an answer from the database. A repeat with the same request_id finishes the change once.'
+        ]
+      ] as const
+    ).map(([code, check]) => [
+      `mcp:call:${code}`,
+      {
+        files: [
+          'supabase/functions/mcp/access.ts',
+          'supabase/functions/mcp/tool.ts',
+          'supabase/migrations/20270426100000_agent_access.sql'
+        ],
+        check
+      }
+    ])
+  ),
   'tariff:commercial:review_required': {
     files: [
       'supabase/migrations/20261207110000_commercial_access_guards.sql',

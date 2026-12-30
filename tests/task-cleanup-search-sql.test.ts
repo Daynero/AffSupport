@@ -343,11 +343,14 @@ it('undone, the older bodies stand and nothing of the search is left', async () 
   await searchTaskFiles(db);
   await db.root('begin');
   try {
-    const undo = readFileSync(
-      'supabase/rollback/20270408_task_files_are_searched_for_in_portions.sql',
-      'utf8'
-    ).replace(/^(begin|commit);$/gm, '');
-    await db.db.exec(undo);
+    // The newest first: a later migration has lines of its own in the list this one takes back.
+    for (const undo of [
+      '20270426100000_agent_access.sql',
+      '20270408_task_files_are_searched_for_in_portions.sql'
+    ])
+      await db.db.exec(
+        readFileSync(`supabase/rollback/${undo}`, 'utf8').replace(/^(begin|commit);$/gm, '')
+      );
     // A montage named it, and only the search would have brought it back.
     expect(
       await db.root('select lifecycle from public.team_materials where id=$1', [awaited])

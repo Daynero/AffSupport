@@ -122,6 +122,10 @@ means no client emits that event today — treat it as unknown, never as zero.
 
 Use `npm run analytics -- global-images --json` for confirmed catalog+image uses, issued URL slots and the informational5000 threshold. Use `--cleanup` for the immutable T0/deadline and retained/deleted/unknown/external-untouched status. Counters are exact decimal strings; they are not ad impressions. `--as-of` cannot reconstruct historical mutable counters. No reporting command activates or cleans the pool.
 
+### A person's own agent (MCP access keys)
+
+For what somebody's Claude or Codex did in Soty through an access key, why it was refused, or whether a key was ever used, run `npm run analytics -- agent-access <email|access-id|call-id> --json`; without a subject it gives keys, tools, refusals by code and clients for the period. Arguments, names and answers are never stored. A request with an unknown key and a call over the rate limit leave no row. The server is `supabase/functions/mcp`; what a key may reach is the table `private.agent_access_functions`.
+
 ### Claude usage and transcript translation (063)
 
 For the launch assistant and credits (064), use `npm run analytics -- assistant <command-id> --json` for one command (status, reason code, model calls with tokens and cost, the credit debit/refund, the month hold) or `assistant --period 7d --json` for refusals by code and credits by feature. Messages, plans, cards and links are never read. The AI budget itself (limit, grants, pilot spaces, the assistant switch) is the admin tab «AI-бюджет», backed by `public.admin_ai_*` functions that check `is_admin()`.

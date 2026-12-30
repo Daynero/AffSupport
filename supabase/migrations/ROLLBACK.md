@@ -8614,3 +8614,12 @@ Adds the view `public.analytics_crew_spaces` and the column `trial` at the end o
 Changes one condition of `public.list_team_audit_events`; no row and no grant changes. Taking it out
 (`supabase/rollback/20270425100000_team_audit_membership.sql`) opens the history of every space to any
 signed-in person who knows its id, so do it only if an owner or an admin is refused.
+
+## 20270426100000 — a person's own agent works in Soty through a key
+
+Adds four tables `private.agent_access_*`, the functions behind them, a trigger that marks a line of a
+space's history as an agent's, and the cron job `soty-agent-access-sweep`; no row that exists is
+rewritten. To stop every agent without taking it out:
+`update private.agent_access_keys set revoked_at = now() where revoked_at is null;`. To take it out, take
+the edge function `mcp` out first and run `supabase/rollback/20270426100000_agent_access.sql`: the keys
+and the journal of the agents are lost, what the agents made stays.

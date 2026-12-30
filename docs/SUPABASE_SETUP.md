@@ -210,10 +210,17 @@ Supabase автоматично надає функції її server-side proje
 Задеплойте всі командні функції:
 
 ```bash
-for fn in team-invitations drive-connect drive-oauth-callback catalog-sync drive-transfer drive-ops library-ops tariff-notices team-recovery transcript-translate; do
+for fn in team-invitations drive-connect drive-oauth-callback catalog-sync drive-transfer drive-ops library-ops tariff-notices team-recovery transcript-translate mcp; do
   npx supabase functions deploy "$fn" --project-ref YOUR_PROJECT_REF --use-api
 done
 ```
+
+### Доступ для агента людини (MCP)
+
+Функція `mcp` розгортається з `verify_jwt = false` (так записано в `supabase/config.toml`): людину
+впізнають за її ключем доступу, а не за JWT. Спершу міграція `20270426100000_agent_access.sql`, тоді
+функція. Нових секретів немає: вона бере сховище й посилання на файли з тих самих змінних, що
+`space-storage`.
 
 ### Переклад транскриптів (063)
 

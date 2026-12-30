@@ -104,6 +104,11 @@ verify_jwt = false
 [functions.assistant]
 verify_jwt = false
 
+# Soty for a person's own agent: the caller has no JWT, only an access key, which the function
+# checks against its hash on every request.
+[functions.mcp]
+verify_jwt = false
+
 # Per-action user JWT or scoped desktop credential is verified by the handler.
 [functions.team-recovery]
 verify_jwt = false
