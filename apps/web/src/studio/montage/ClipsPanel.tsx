@@ -23,6 +23,7 @@ import {
 } from 'react';
 import { Button, ContextMenu, FileTrigger, SearchField, Spinner } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
+import { warmUploadDialogs } from '../../team/explorer/lazyUploadDialogs';
 import { prefersReducedMotion } from '../../lib/navigation';
 import { useSprite, useTile } from '../media/hooks';
 import { spriteBackground } from '../media/sprites';
@@ -159,7 +160,7 @@ export function ClipsPanel({
           />
         )}
         <FileTrigger acceptedFileTypes={VIDEO_FILES} onSelect={onFiles}>
-          <Button block size="sm" variant="soft">
+          <Button block size="sm" variant="soft" onClick={warmUploadDialogs}>
             {t('launchCreativeComputer')}
           </Button>
         </FileTrigger>

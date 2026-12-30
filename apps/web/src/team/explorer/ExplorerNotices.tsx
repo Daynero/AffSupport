@@ -8,7 +8,7 @@ import { KindFilterMenu } from './KindFilterMenu';
 import { SortMenu } from './SortMenu';
 import type { ExplorerSort } from './sort';
 import { LazyUploadVideoQuestion } from './lazyUploadDialogs';
-import type { UploadVideoQuestion as VideoQuestion } from './useExplorerUploads';
+import type { UploadVideoQuestion as VideoQuestion } from './useUploadVideoQuestion';
 
 /**
  * What is true about the open folder right now, over the list (070, FR-009, T015): the notice

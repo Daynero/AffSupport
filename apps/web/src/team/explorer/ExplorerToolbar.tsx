@@ -50,12 +50,6 @@ import { useToolbarFit } from './useToolbarFit';
 import { warmUploadDialogs } from './lazyUploadDialogs';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { registerExplorerCommands } from './explorerCommands';
-import {
-  rememberVideoChoice,
-  useCanTrimUpload,
-  useSavedVideoChoice,
-  type UploadVideoChoice
-} from './uploadVideoChoice';
 import type { ProcessableFolder } from '../processing/processScope';
 
 /**
@@ -175,16 +169,6 @@ export function ExplorerToolbar({
 }) {
   const { t } = useI18n();
   const ownFilePicker = useRef<FileTriggerHandle>(null);
-  // Where the videos of a drop go (090, FR-024): kept per space, changed here. Without the local
-  // app there is nothing to choose, so the two lines are not drawn.
-  const canTrim = useCanTrimUpload(process ? { process: true } : null);
-  const videoChoice = useSavedVideoChoice(teamId) ?? 'original';
-  const videoChoiceItem = (choice: UploadVideoChoice, label: string) => ({
-    id: `video-${choice}`,
-    label,
-    checked: videoChoice === choice,
-    onSelect: () => rememberVideoChoice(teamId, choice)
-  });
   const filePicker = filePickerRef ?? ownFilePicker;
   // The command palette's way in (`runExplorerCommand`): the same acts as the buttons below, only
   // where the buttons are there, and in the caller's gesture so the file picker may open.
@@ -517,14 +501,7 @@ export function ExplorerToolbar({
                     trackMaterialAction({ action: 'upload_folder', surface: 'toolbar', teamId });
                     onPickFolder();
                   }
-                },
-                ...(canTrim
-                  ? [
-                      'separator' as const,
-                      videoChoiceItem('original', t('teamUploadVideoOriginal')),
-                      videoChoiceItem('trim', t('teamUploadVideoTrim'))
-                    ]
-                  : [])
+                }
               ]}
             />
           </>

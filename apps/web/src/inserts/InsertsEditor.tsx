@@ -38,6 +38,8 @@ import { freeProjectName } from '../studio/project/store';
 import type { ProjectStore, StudioProject } from '../studio/project/types';
 import type { ProjectModel } from '../studio/project/useProject';
 import { useTeam } from '../team/TeamContext';
+import { warmUploadDialogs } from '../team/explorer/lazyUploadDialogs';
+import type { UploadVideoChoice } from '../team/explorer/uploadVideoChoice';
 import { AgentNote } from './AgentNote';
 import { InsertsExport } from './InsertsExport';
 import type { InsertsSetup } from './job';
@@ -97,7 +99,7 @@ export function InsertsEditor({
   const guide = useKnowledgeAnchor(replacing ? 'studio-reinsert' : 'studio-inserts');
   const { t } = useI18n();
   const { push } = useToasts();
-  const { revision, notifyStateChanged } = useTeam();
+  const { revision, notifyStateChanged, permissions } = useTeam();
   const { connection, toolContracts } = useAgentStatus();
   const [flow] = useState(() => crypto.randomUUID());
   const { data } = project;
@@ -134,7 +136,13 @@ export function InsertsEditor({
     index: data.variation,
     count: setup.variations
   });
-  const outside = useOutsideVideos({ teamId, space, montage, flow });
+  const outside = useOutsideVideos({
+    teamId,
+    space,
+    montage,
+    flow,
+    mayTrim: permissions?.process === true
+  });
   const { media } = outside;
   const { answer, at } = data;
   const untouched = data.composed === null && !data.docs.some(isLaid);
@@ -300,16 +308,22 @@ export function InsertsEditor({
   const [bringing, setBringing] = useState(false);
   /** The window the video is chosen in, made anew: what it was open for has been chosen. */
   const [pickers, setPickers] = useState(0);
-  const { bring } = outside;
-  const bringAgain = useRef<(files: readonly File[]) => Promise<void>>(async () => undefined);
+  const { ask, bring, cut, failed } = outside;
+  const bringAgain = useRef<typeof bringVideo>(async () => undefined);
   const bringVideo = useCallback(
-    async (files: readonly File[]) => {
+    async (files: readonly File[], answered?: UploadVideoChoice) => {
       if (!files[0] || bringing) return;
       setPickers(count => count + 1);
       setBringing(true);
       const [file] = files;
       const chosen = here.current.voiceId;
-      const brought = await bring(file, () => void bringAgain.current([file]));
+      const choice = answered ?? (await ask([file]));
+      const made = choice === 'trim' ? await cut([file]) : null;
+      for (const { cause } of made?.failed ?? [])
+        failed(file.name, cause, () => void bringAgain.current([file], 'trim'));
+      const ready = choice === 'original' ? file : made?.ready[0];
+      const brought =
+        ready && (await bring(ready, () => void bringAgain.current([ready], 'original')));
       setBringing(false);
       if (!brought) return;
       const now = here.current;
@@ -325,7 +339,7 @@ export function InsertsEditor({
           : {})
       });
     },
-    [bring, bringing, push, t]
+    [ask, bring, bringing, cut, failed, push, t]
   );
   bringAgain.current = bringVideo;
 
@@ -450,7 +464,7 @@ export function InsertsEditor({
               allowsMultiple={false}
               onSelect={files => void bringVideo(files)}
             >
-              <Button variant="soft" disabled={bringing}>
+              <Button variant="soft" disabled={bringing} onClick={warmUploadDialogs}>
                 {t('launchCreativeComputer')}
               </Button>
             </FileTrigger>

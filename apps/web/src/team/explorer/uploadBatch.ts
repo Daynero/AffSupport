@@ -1,26 +1,14 @@
 import { teamErrorMessageFor } from '../errors';
 import type { TranslationKey } from '../../i18n';
-import type { UploadVideoChoice } from './uploadVideoChoice';
 
 /**
  * Small, self-contained parts of the explorer's upload hook (070), kept apart so
- * `useExplorerUploads.ts` stays under 800 lines: the placeholder settle delay, the shape of
- * the question a drop with videos waits on, and the words for a failed upload.
+ * `useExplorerUploads.ts` stays under 800 lines: the placeholder settle delay and
+ * the words for a failed upload.
  */
 
 /** How long a finished placeholder waits for its real row before it goes anyway. */
 export const SETTLE_MS = 3000;
-
-/** The one question a drop with videos in it waits on (070): how many, and the answer. */
-export interface UploadVideoQuestion {
-  /** Which drop is asking; a new one is a new question, not the old one changed. */
-  id: number;
-  /** The space asking: the answer is kept for it. */
-  teamId: string;
-  videos: number;
-  /** `null` is Esc: the whole drop is called off, nothing goes up. */
-  settle: (choice: UploadVideoChoice | null) => void;
-}
 
 /**
  * Why a whole upload failed, when every file failed for the same known reason (070 T069): a

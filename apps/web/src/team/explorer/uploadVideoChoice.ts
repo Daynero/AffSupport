@@ -1,9 +1,7 @@
-import { useSyncExternalStore } from 'react';
 import {
   classifyMaterial,
   DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
   toolContractCompatible,
-  type TeamPermissions,
   type TeamRestitchDefaults
 } from '@video-compressor/shared';
 import { useOptionalAgent } from '../../AgentContext';
@@ -12,49 +10,28 @@ import { useOptionalAgent } from '../../AgentContext';
  * What happens to the videos in a drop: kept as they are, or put in the space with the
  * stitching cut off.
  *
- * The first drop with videos into a space asks once (070); the answer is then kept for that
- * space (090, FR-024) so the question does not come back with every drop. It is changed in the
- * menu of «Завантажити», where the current one is marked.
+ * Every drop with videos asks (owner, 2026-12-30): an answer kept for the space hid the choice
+ * for good. The last answer of the space only stands first in the question, where Enter takes it.
  */
 export type UploadVideoChoice = 'original' | 'trim';
 
 const CHOICE_KEY = 'soty.upload-video-choice.v2:';
 
-const listeners = new Set<() => void>();
-
-/** The space's kept answer, or `null` while it has never been asked. */
-export function savedVideoChoice(teamId: string): UploadVideoChoice | null {
-  try {
-    const value = localStorage.getItem(CHOICE_KEY + teamId);
-    return value === 'trim' || value === 'original' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
+/** The space's last answer; "original" while there was none. */
 export function lastVideoChoice(teamId: string): UploadVideoChoice {
-  return savedVideoChoice(teamId) ?? 'original';
+  try {
+    return localStorage.getItem(CHOICE_KEY + teamId) === 'trim' ? 'trim' : 'original';
+  } catch {
+    return 'original';
+  }
 }
 
 export function rememberVideoChoice(teamId: string, choice: UploadVideoChoice): void {
   try {
     localStorage.setItem(CHOICE_KEY + teamId, choice);
   } catch {
-    // A browser that refuses storage asks again next time; nothing else changes.
+    // A browser that refuses storage puts «Original» first next time; nothing else changes.
   }
-  for (const listener of listeners) listener();
-}
-
-/** The space's kept choice for the toolbar menu; it follows a change made anywhere. */
-export function useSavedVideoChoice(teamId: string): UploadVideoChoice | null {
-  return useSyncExternalStore(
-    listener => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-    () => savedVideoChoice(teamId),
-    () => null
-  );
 }
 
 /** By the same classifier the space files materials with, so "video" means one thing. */
@@ -87,13 +64,18 @@ export function unstitchDefaults(): TeamRestitchDefaults {
   };
 }
 
-export function useCanTrimUpload(permissions: Pick<TeamPermissions, 'process'> | null): boolean {
+/**
+ * Whether the local app can cut the stitching now: it is `closed`, or too `old` for it. Read
+ * while the question stands, so opening Soty meanwhile turns the answer on.
+ */
+export function useTrimReadiness(): 'ready' | 'closed' | 'old' {
   const agent = useOptionalAgent();
   const contracts = agent?.toolContracts ?? {};
-  return (
-    Boolean(permissions?.process) &&
-    agent?.teamWorkspaceAvailable === true &&
+  if (agent?.connection === 'agent_update_required') return 'old';
+  if (agent?.connection !== 'connected') return 'closed';
+  return agent.teamWorkspaceAvailable === true &&
     toolContractCompatible('stitcher', contracts) &&
     (contracts.teamUploadTrim ?? 0) >= 1
-  );
+    ? 'ready'
+    : 'old';
 }

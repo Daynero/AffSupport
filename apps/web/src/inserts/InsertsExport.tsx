@@ -93,7 +93,10 @@ export function InsertsExport({
       : // An export that waits is work until it has started, or the montage would be let go of.
         upload !== null || held
         ? t('montageUploading', { percent: upload ?? 99 })
-        : doing,
+        : // Closed now, the montage would lose the place these are to stand in.
+          outside.cutting
+          ? t('teamTrimQueueTitle')
+          : doing,
     percent
   );
   const was = useRef(shown);

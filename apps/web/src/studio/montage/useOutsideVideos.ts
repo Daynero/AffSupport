@@ -10,11 +10,17 @@ import { SPACE_TASK_DROP_FOLDER_NAME } from '@video-compressor/shared';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../../team/errors';
+import type { UploadVideoChoice } from '../../team/explorer/uploadVideoChoice';
+import {
+  useUploadVideoQuestion,
+  type UploadVideoQuestion
+} from '../../team/explorer/useUploadVideoQuestion';
 import { studioAttempt } from '../diagnostics';
 import { browserVideoFacts } from '../media/browserFacts';
 import { createLocalVideos, isLocalKey, sameFile } from '../media/localVideos';
 import { filesOf, withClipKey, withClipReturned } from './document';
 import type { ClipFacts, MontageDoc, SpaceMedia } from './types';
+import { useCutting, type CutFiles } from './useCutting';
 import type { MontageHandle } from './useMontage';
 
 /** What the file dialogs offer: the formats Soty takes for its video tools. */
@@ -37,6 +43,15 @@ export interface OutsideVideos {
   media: SpaceMedia;
   /** The files taken here, for the clips' tab: the latest first. */
   clips: readonly ClipFacts[];
+  /** «Original or cut?» about videos just let go or picked, while it waits for its answer. */
+  question: UploadVideoQuestion | null;
+  /** Asks it, once for all of them; null calls the whole thing off. */
+  ask(files: readonly File[]): Promise<UploadVideoChoice | null>;
+  /** Cuts the stitching off; null when the montage was closed meanwhile. */
+  cut(files: readonly File[]): Promise<CutFiles | null>;
+  cutting: { done: number; total: number } | null;
+  /** Tells the person that a file did not get into the space, and gives the words back. */
+  failed(name: string, cause: unknown, again?: () => void): string;
   /**
    * Reads the files; what cannot be used is told to the person and left out. `ready`: what else
    * to wait for; the files are looked up once more after it.
@@ -69,17 +84,26 @@ export function useOutsideVideos({
   teamId,
   space,
   montage,
-  flow
+  flow,
+  mayTrim
 }: {
   teamId: string;
   space: SpaceMedia;
   montage: Pick<MontageHandle, 'rewrite'>;
   flow: string;
+  /** The person may process files in this space. */
+  mayTrim: boolean;
 }): OutsideVideos {
   const { t } = useI18n();
   const { push } = useToasts();
   const said = useRef({ t, push });
   said.current = { t, push };
+  const { question, ask: askAbout } = useUploadVideoQuestion(teamId, mayTrim);
+  const ask = useCallback<OutsideVideos['ask']>(
+    files => askAbout(files.filter(isVideoFile).length),
+    [askAbout]
+  );
+  const { cutting, cut } = useCutting(flow, isVideoFile);
   const [locals] = useState(() => createLocalVideos(space));
   const [clips, setClips] = useState<readonly ClipFacts[]>([]);
   const alive = useRef(true);
@@ -183,18 +207,20 @@ export function useOutsideVideos({
     [locals, take]
   );
 
-  const failure = useCallback((name: string, cause: unknown, again: () => void) => {
+  const failed = useCallback<OutsideVideos['failed']>((name, cause, again) => {
     const { t: say, push: tell } = said.current;
+    const text = say('montageFileFailed', {
+      name,
+      reason: teamErrorCodeOf(cause)
+        ? teamErrorMessageFor(cause, say, 'r2')
+        : say('studioActionFailed')
+    });
     tell({
       tone: 'error',
-      text: say('montageFileFailed', {
-        name,
-        reason: teamErrorCodeOf(cause)
-          ? teamErrorMessageFor(cause, say, 'r2')
-          : say('studioActionFailed')
-      }),
-      action: { label: say('retry'), run: again }
+      text,
+      ...(again ? { action: { label: say('retry'), run: again } } : {})
     });
+    return text;
   }, []);
 
   /** Uploads a file taken here, once however often it is asked for. Null: it did not get there. */
@@ -246,7 +272,7 @@ export function useOutsideVideos({
             withClipReturned(doc, clip.key, stoodIn(stood, variation), space.facts)
           );
           setClips(now => now.filter(item => item.key !== clip.key));
-          if (alive.current) failure(clip.name, cause, () => runs.forEach(run => run(file)));
+          if (alive.current) failed(clip.name, cause, () => runs.forEach(run => run(file)));
           letGo(clip.key);
           return null;
         }
@@ -255,7 +281,7 @@ export function useOutsideVideos({
       sent.current.set(clip.key, work);
       return work;
     },
-    [change, failure, flow, letGo, locals, space, teamId]
+    [change, failed, flow, letGo, locals, space, teamId]
   );
 
   const keep = useCallback<OutsideVideos['keep']>(
@@ -336,6 +362,11 @@ export function useOutsideVideos({
     () => ({
       media: locals.media,
       clips,
+      question,
+      ask,
+      cut,
+      cutting,
+      failed,
       read,
       keep,
       into,
@@ -350,6 +381,22 @@ export function useOutsideVideos({
       pending,
       lost: keys => keys.some(key => gone.current.has(key))
     }),
-    [locals, clips, read, keep, into, forget, bring, saved, waits, pending]
+    [
+      locals,
+      clips,
+      question,
+      ask,
+      cut,
+      cutting,
+      failed,
+      read,
+      keep,
+      into,
+      forget,
+      bring,
+      saved,
+      waits,
+      pending
+    ]
   );
 }

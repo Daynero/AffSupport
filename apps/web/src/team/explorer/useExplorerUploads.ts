@@ -37,14 +37,10 @@ import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
 import type { UploadFile } from './ExplorerDropZone';
 import type { ExplorerShellClient } from './ExplorerShell';
-import {
-  isVideoUpload,
-  rememberVideoChoice,
-  savedVideoChoice,
-  type UploadVideoChoice
-} from './uploadVideoChoice';
+import { isVideoUpload } from './uploadVideoChoice';
 import { prepareTrimmedUpload } from './trimmedUpload';
-import { failedReason, type UploadVideoQuestion } from './uploadBatch';
+import { failedReason } from './uploadBatch';
+import { useUploadVideoQuestion } from './useUploadVideoQuestion';
 import { roomAfterUpload, roomForUpload } from './uploadRoom';
 import { usePendingUploads } from './usePendingUploads';
 import { quotaRefusalOf, readRoomToast, withRoom } from '../pool/refusal';
@@ -56,8 +52,6 @@ import {
   withUnread,
   type UploadTally
 } from './pendingUploadState';
-
-export type { UploadVideoQuestion };
 
 /**
  * Files into the open folder, out of `ExplorerShell` (070, FR-001): a drop or a pick of loose
@@ -77,8 +71,7 @@ export function useExplorerUploads({
   onRetryComplete,
   onChanged,
   changed,
-  onFolderCreated,
-  canTrim = false
+  onFolderCreated
 }: {
   teamId: string;
   client: ExplorerShellClient;
@@ -94,13 +87,6 @@ export function useExplorerUploads({
   changed: () => void;
   /** The new-folder window closes once the folder exists. */
   onFolderCreated: () => void;
-  /**
-   * Whether the videos of a drop can have their stitching cut (070): the person may process
-   * here and the local app can run the re-stitch. Without it there is one answer, and no
-   * question is asked.
-   */
-  canTrim?: boolean;
-  /** The trims a drop asked for, once its videos are in the space. */
 }) {
   const { t, language } = useI18n();
   // The scale's words, read by the upload when it runs (a fresh object each render).
@@ -136,40 +122,9 @@ export function useExplorerUploads({
   } | null>(null);
 
   /** The question about the videos in a drop, while it waits for an answer (070). */
-  const [videoQuestion, setVideoQuestion] = useState<UploadVideoQuestion | null>(null);
-  /**
-   * Asks once for the space. No videos, or nothing but "original" possible: no question. The
-   * answer is kept per space (090, FR-024) and changed in the upload menu, so the question is
-   * not asked again with every drop.
-   */
-  /* A second drop while the first is still being asked about waits its turn, like the name
-     collisions do: one question on screen, each answer for its own drop. */
-  const questionTurn = useRef<Promise<unknown>>(Promise.resolve());
-  const questionCount = useRef(0);
-  const askAboutVideos = useCallback(
-    (videos: number): Promise<UploadVideoChoice | null> => {
-      if (videos === 0 || !canTrim) return Promise.resolve('original');
-      const kept = savedVideoChoice(teamId);
-      if (kept) return Promise.resolve(kept);
-      const asked = questionTurn.current.then(
-        () =>
-          new Promise<UploadVideoChoice | null>(resolve => {
-            setVideoQuestion({
-              id: ++questionCount.current,
-              teamId,
-              videos,
-              settle: choice => {
-                setVideoQuestion(null);
-                if (choice) rememberVideoChoice(teamId, choice);
-                resolve(choice);
-              }
-            });
-          })
-      );
-      questionTurn.current = asked;
-      return asked;
-    },
-    [canTrim, teamId]
+  const { question: videoQuestion, ask: askAboutVideos } = useUploadVideoQuestion(
+    teamId,
+    permissions?.process === true
   );
 
   /** Files dropped on the content area, or picked from the "Add files" input. */
