@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { windowOpen } from '../lib/layerHost';
 
 /** What Shift takes: the run from the last ticked card to this one, or this one alone. */
 export function cardSelectionRange(
@@ -23,7 +24,7 @@ export function cardShortcutBlocked(target: EventTarget | null): boolean {
       target.closest(
         'input:not([type="checkbox"]),textarea,select,[contenteditable="true"],[role="textbox"],[role="combobox"]'
       )) ||
-    document.querySelector('[role="dialog"],[role="menu"],[role="listbox"]') ||
+    windowOpen('[role="dialog"],[role="menu"],[role="listbox"]') ||
     window.getSelection()?.toString()
   );
 }

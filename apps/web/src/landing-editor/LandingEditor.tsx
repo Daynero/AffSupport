@@ -51,6 +51,7 @@ import { useOptionalToasts } from '../components/toast';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { Alert, Button, ConfirmDialog, Spinner } from '../components/ui/index';
 import type { TranslationKey } from '../i18n';
+import { windowOpen } from '../lib/layerHost';
 import { repaint } from '../lib/repaint';
 import { LANDING_TOOL, parseTeamRoute } from '../team/routes';
 import {
@@ -378,7 +379,7 @@ export function LandingEditor({
       const key = historyKey(event);
       // Under another tab of the space the landing stays open, and the keys are that tab's.
       if (!key || isTyping(event.target) || root.current?.closest('[hidden]')) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (windowOpen()) return;
       event.preventDefault();
       if (key === 'redo') steps.current.putBack();
       else steps.current.takeBack();

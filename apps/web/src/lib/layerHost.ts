@@ -80,3 +80,10 @@ const onFullScreen = (changed: () => void) => {
 /** `popupHost` for a layer that is on the page all the time and has to follow the full screen. */
 export const usePopupHost = (): HTMLElement | null =>
   useSyncExternalStore(onFullScreen, popupHost, () => null);
+
+/**
+ * Whether a window (or a menu, by `what`) is open for the person. One that is only kept is not:
+ * a montage that is being exported stays in the page, hidden, and the keys are not its.
+ */
+export const windowOpen = (what = '[role="dialog"]'): boolean =>
+  [...document.querySelectorAll(what)].some(found => !found.closest('[hidden]'));
