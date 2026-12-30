@@ -36,6 +36,7 @@ import { ensureRestitchImages } from './images';
 import { prepareRestitchScreens } from './screens';
 import { nativeManualRestitchSupported, runNativeManualRestitch } from './native-delivery';
 import { announceRestitchPrep } from '../workspace/restitch/useRestitchReadiness';
+import { isR2Space } from '../../api/space-storage';
 import { restitchSourceVersion } from './restitch-version';
 
 export type RestitchDeliveryPhase =
@@ -51,7 +52,8 @@ export type RestitchDeliveryState =
       /** How far through the phase, 0–100, when the agent has said. */
       progress?: number;
     }
-  | { kind: 'delivered'; fileName: string }
+  /** `videoLeftOut`: the space ends its videos with a video, which this way of re-stitching cannot. */
+  | { kind: 'delivered'; fileName: string; videoLeftOut?: boolean }
   | { kind: 'failed'; message: string }
   /** The space has no defaults yet; the caller raises the toast that offers to set them. */
   | { kind: 'unconfigured' };
@@ -316,7 +318,9 @@ export function useRestitchDelivery(teamId: string) {
         if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
         if (controller.signal.aborted) throw new Error('PROCESS_CANCELED');
 
+        // The app's own way asks a connected Drive for the pictures, and an R2 space has none.
         const native =
+          !isR2Space(teamId) &&
           known.sourceMode === 'drive' &&
           known.operation !== 'unstitch' &&
           (await nativeManualRestitchSupported());
@@ -382,7 +386,11 @@ export function useRestitchDelivery(teamId: string) {
         // Asked once, then never again for this space.
         if (saved.destination) rememberFolder(teamId, saved.destination);
         setWatching(null);
-        set(target.materialId, { kind: 'delivered', fileName: saved.fileName });
+        set(target.materialId, {
+          kind: 'delivered',
+          fileName: saved.fileName,
+          ...(known.endEnabled && known.endKind === 'video' ? { videoLeftOut: true } : {})
+        });
         if (flow) completeTeamWorkflow(flow, { outcome: 'success', retryable: false });
       } catch (error) {
         const canceled =

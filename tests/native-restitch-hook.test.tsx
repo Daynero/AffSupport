@@ -4,12 +4,15 @@ import { act, renderHook, cleanup } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   native: vi.fn(async () => ({ saved: true, fileName: 'qa.mp4', destination: '/test' })),
-  cancel: vi.fn(async () => true)
+  cancel: vi.fn(async () => true),
+  download: vi.fn(async () => ({ saved: true, fileName: 'qa.mp4', destination: '/test' })),
+  r2: false,
+  endKind: undefined as 'video' | undefined
 }));
 vi.mock('../apps/web/src/api/client', () => ({
   agentCanRestitch: async () => 'yes',
   cancelTeamDownload: mocks.cancel,
-  downloadTeamFileWithAgent: vi.fn(),
+  downloadTeamFileWithAgent: mocks.download,
   toolEventUrl: () => ''
 }));
 vi.mock('../apps/web/src/api/useAgentEventStream', () => ({ useAgentEventStream: () => {} }));
@@ -23,7 +26,13 @@ vi.mock('../apps/web/src/analytics/service', () => ({
 }));
 vi.mock('../apps/web/src/analytics/errors', () => ({ trackToolError: vi.fn() }));
 vi.mock('../apps/web/src/team/restitch/images', () => ({ ensureRestitchImages: vi.fn() }));
-vi.mock('../apps/web/src/team/restitch/screens', () => ({ prepareRestitchScreens: vi.fn() }));
+vi.mock('../apps/web/src/team/restitch/screens', () => ({
+  prepareRestitchScreens: vi.fn(async () => ({ kind: 'ready', screens: [{ slot: 'start' }] }))
+}));
+vi.mock('../apps/web/src/api/space-storage', async load => ({
+  ...(await load<typeof import('../apps/web/src/api/space-storage')>()),
+  isR2Space: () => mocks.r2
+}));
 vi.mock('../apps/web/src/team/restitch/native-delivery', () => ({
   nativeManualRestitchSupported: async () => true,
   runNativeManualRestitch: mocks.native
@@ -33,7 +42,9 @@ vi.mock('../apps/web/src/api/team', () => ({
     getRestitchDefaults: async () => ({
       configured: true,
       sourceMode: 'drive',
-      operation: 'restitch'
+      operation: 'restitch',
+      endEnabled: true,
+      endKind: mocks.endKind
     }),
     getMaterialRestitchPrep: async () => new Map(),
     requestDownload: async () => ({ kind: 'agent', transferUrl: '/test', grant: {} })
@@ -44,6 +55,8 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.clearAllMocks();
+  mocks.r2 = false;
+  mocks.endKind = undefined;
 });
 it('admits a real click after StrictMode replays mounting effects instead of treating it as canceled', async () => {
   const wrapper = ({ children }: PropsWithChildren) => <StrictMode>{children}</StrictMode>;
@@ -136,4 +149,25 @@ it('keeps a double click on the same material within one pending configuration r
     await first;
   });
   expect(mocks.native).toHaveBeenCalledOnce();
+});
+
+it('takes an R2 space past the way that asks for a connected Drive (102)', async () => {
+  mocks.r2 = true;
+  mocks.endKind = 'video';
+  const { result } = renderHook(() => useRestitchDelivery('team'));
+  await act(() =>
+    result.current.deliver({ materialId: 'video', fileName: 'qa.mp4', driveVersion: null })
+  );
+  expect(mocks.native).not.toHaveBeenCalled();
+  expect(mocks.download).toHaveBeenCalledWith(
+    expect.objectContaining({
+      process: expect.objectContaining({ screens: [{ slot: 'start' }], teamId: 'team' })
+    })
+  );
+  // The end video cannot go this way, and the person is told so.
+  expect(result.current.states.video).toEqual({
+    kind: 'delivered',
+    fileName: 'qa.mp4',
+    videoLeftOut: true
+  });
 });

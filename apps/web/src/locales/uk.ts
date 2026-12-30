@@ -3726,6 +3726,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchPhaseStitching: 'Зашиваємо…',
   teamRestitchPhaseSaving: 'Зберігаємо…',
   teamRestitchDelivered: 'Збережено як {name}',
+  teamRestitchDeliveredNoVideo: 'Збережено як {name}, без відео в кінці',
   teamRestitchToastNotConfigured: 'Перезашивка не налаштована для цього простору',
   teamRestitchToastConfigure: 'Налаштувати зараз',
   teamRestitchToastAskManager: 'Налаштувати може керівник простору.',

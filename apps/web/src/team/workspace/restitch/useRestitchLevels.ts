@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RestitchSlot } from '@video-compressor/shared';
+import { analytics } from '../../../analytics/service';
 import {
   chooseRestitchPool,
   readRestitchPoolFiles,
@@ -129,7 +130,14 @@ export function useRestitchLevels(
       setModes(now => ({ ...now, [slot]: mode }));
       change(
         () => chooseRestitchPool(teamId, slot, mode),
-        () => setModes(now => (now[slot] === mode ? { ...now, [slot]: undefined } : now))
+        done => {
+          if (done)
+            analytics.track('setting_changed', {
+              setting_name: 'restitch_pool_choice',
+              setting_value: `${slot}_${mode}`
+            });
+          setModes(now => (now[slot] === mode ? { ...now, [slot]: undefined } : now));
+        }
       );
     },
     [change, teamId]
@@ -140,6 +148,11 @@ export function useRestitchLevels(
       change(
         () => switchRestitchFiles(teamId, [content], off),
         done => {
+          if (done)
+            analytics.track('setting_changed', {
+              setting_name: 'restitch_pool_file',
+              setting_value: off ? 'off' : 'on'
+            });
           if (done)
             setFiles(
               known =>

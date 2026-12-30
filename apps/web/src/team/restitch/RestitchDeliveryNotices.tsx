@@ -57,7 +57,9 @@ export function RestitchDeliveryNotices({
       if (state.kind === 'delivered') {
         return {
           tone: 'success' as const,
-          text: t('teamRestitchDelivered', { name: state.fileName })
+          text: t(state.videoLeftOut ? 'teamRestitchDeliveredNoVideo' : 'teamRestitchDelivered', {
+            name: state.fileName
+          })
         };
       }
       if (state.kind === 'failed') return { tone: 'error' as const, text: state.message };

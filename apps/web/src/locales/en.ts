@@ -3747,6 +3747,7 @@ export const en = {
   teamRestitchPhaseStitching: 'Re-stitching…',
   teamRestitchPhaseSaving: 'Saving…',
   teamRestitchDelivered: 'Saved as {name}',
+  teamRestitchDeliveredNoVideo: 'Saved as {name}, without the video at the end',
   teamRestitchToastNotConfigured: 'Re-stitching is not set up for this space',
   teamRestitchToastConfigure: 'Set it up now',
   teamRestitchToastAskManager: 'A space manager can set it up.',

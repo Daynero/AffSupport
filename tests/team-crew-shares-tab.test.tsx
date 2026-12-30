@@ -29,6 +29,11 @@ vi.mock('../apps/web/src/api/crew-shares', async load => ({
   ...(await load<typeof import('../apps/web/src/api/crew-shares')>()),
   crewSharesApi: { read: server.readShares, give: server.give }
 }));
+// The files of a re-stitch have a test of their own (crew-restitch).
+vi.mock('../apps/web/src/api/team-restitch-pools', async load => ({
+  ...(await load<typeof import('../apps/web/src/api/team-restitch-pools')>()),
+  readCrewRestitchSources: async () => null
+}));
 const { TeamInsertsTab } = await import('../apps/web/src/team/inserts/TeamInsertsTab');
 const { CrewMembership } = await import('../apps/web/src/team/inserts/CrewView');
 
