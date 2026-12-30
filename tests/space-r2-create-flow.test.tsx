@@ -87,10 +87,11 @@ describe('the create wizard', () => {
       const client = makeClient({ createR2Space });
       const onCreated = vi.fn();
       wizard(client, onCreated);
-      expect(await screen.findByText('Step 1 of 1')).toBeTruthy();
-      expect(screen.getByText(/ready as soon as it has a name/u)).toBeTruthy();
+      expect(await screen.findByText(/ready as soon as it has a name/u)).toBeTruthy();
+      // One step is not counted, and its button says what it does.
+      expect(screen.queryByText(/Step \d+ of \d+/u)).toBeNull();
       expect(screen.queryByText(/On Soty storage|Google Drive/u)).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
       await waitFor(() => expect(onCreated).toHaveBeenCalledWith(R2_SPACE.id));
       expect(createR2Space).toHaveBeenCalledWith(
         'My space',
@@ -99,12 +100,12 @@ describe('the create wizard', () => {
     }
   );
 
-  it('at the limit says why before Continue (20261229400000)', async () => {
+  it('at the limit says why before Create (20261229400000)', async () => {
     const r2SpaceAllowance = vi.fn(async () => ({ maxSpaces: 1, ownedSpaces: 1 }));
     const client = makeClient({ r2SpaceAllowance, createR2Space: vi.fn() });
     wizard(client);
     expect(await screen.findByText('You may have at most 1 space on Soty storage.')).toBeTruthy();
-    const proceed = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    const proceed = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
     expect(proceed.disabled).toBe(true);
     fireEvent.submit(proceed.closest('form')!);
     expect(client.createR2Space).not.toHaveBeenCalled();
@@ -120,7 +121,7 @@ describe('the create wizard', () => {
     wizard(makeClient({ r2SpaceAllowance, createR2Space }));
     expect(await screen.findByText(/A space needs a plan/u)).toBeTruthy();
     expect(screen.queryByText(/at most/u)).toBeNull();
-    const proceed = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    const proceed = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
     expect(proceed.disabled).toBe(true);
     fireEvent.submit(proceed.closest('form')!);
     expect(createR2Space).not.toHaveBeenCalled();
@@ -133,7 +134,7 @@ describe('the create wizard', () => {
     wizard(makeClient({ r2SpaceAllowance, createR2Space }), onCreated);
     await waitFor(() => expect(r2SpaceAllowance).toHaveBeenCalled());
     expect(screen.queryByText(/comes with a plan/u)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(R2_SPACE.id));
   });
 
@@ -146,7 +147,7 @@ describe('the create wizard', () => {
     });
     wizard(makeClient({ r2SpaceAllowance, createR2Space }));
     await waitFor(() => expect(r2SpaceAllowance).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText(/A space needs a plan/u)).toBeTruthy();
     expect(r2SpaceAllowance).toHaveBeenCalledTimes(2);
   });
@@ -158,7 +159,7 @@ describe('the create wizard', () => {
     wizard(makeClient({ r2SpaceAllowance, createR2Space }), onCreated);
     await waitFor(() => expect(r2SpaceAllowance).toHaveBeenCalled());
     expect(screen.queryByText(/at most/u)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(R2_SPACE.id));
   });
 
@@ -171,11 +172,11 @@ describe('the create wizard', () => {
     });
     wizard(makeClient({ r2SpaceAllowance, createR2Space }));
     await waitFor(() => expect(r2SpaceAllowance).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText(/as many spaces on Soty storage as you may/u)).toBeTruthy();
     expect(await screen.findByText('You may have at most 2 spaces on Soty storage.')).toBeTruthy();
     expect(r2SpaceAllowance).toHaveBeenCalledTimes(2);
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(
+    expect((screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement).disabled).toBe(
       true
     );
   });

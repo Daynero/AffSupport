@@ -12,7 +12,10 @@ import { SPACE_SHOWS, TOOL_SHOWS } from '../apps/web/src/hive/show/stories';
 import type { SceneOptions } from '../apps/web/src/hive/wall-scene';
 import PublicHomePage from '../apps/web/src/PublicHomePage';
 
-vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
+vi.mock('../apps/web/src/auth/AuthContext', () => ({
+  useAuth: () => ({ session: null }),
+  useOptionalAuth: () => null
+}));
 
 const gate = vi.hoisted(() => ({
   shut: new Set<string>(),

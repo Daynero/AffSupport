@@ -95,6 +95,9 @@ describe('the object noun', () => {
     'crewLeave',
     'crewAskInvites',
     'crewAddedBySoty',
+    // What a space is told before it joins, and the mark beside its name after.
+    'crewJoinPlain',
+    'teamSpaceInCrew',
     'historyCrewJoined',
     'historyCrewLeft',
     'insertsOfTeam',

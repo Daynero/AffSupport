@@ -6,17 +6,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 /** What of the start page was fetched, and who is looking. */
 const seen = vi.hoisted(() => ({ wall: 0, tools: 0, space: 0, signedIn: false }));
 
-vi.mock('../apps/web/src/auth/AuthContext', () => ({
-  AuthProvider: ({ children }: { children: React.ReactNode }) => children,
-  useAuth: () =>
+vi.mock('../apps/web/src/auth/AuthContext', () => {
+  const auth = () =>
     seen.signedIn
       ? {
           status: 'authenticated',
           session: { user: { id: 'someone' } },
           profile: { account_status: 'active' }
         }
-      : { status: 'unauthenticated', session: null, profile: null }
-}));
+      : { status: 'unauthenticated', session: null, profile: null };
+  return {
+    AuthProvider: ({ children }: { children: React.ReactNode }) => children,
+    useAuth: auth,
+    useOptionalAuth: auth
+  };
+});
 vi.mock('../apps/web/src/auth/promo-after-sign-in', () => ({ afterSignIn: async () => undefined }));
 vi.mock('../apps/web/src/components/HoneycombField', () => ({ HoneycombField: () => null }));
 vi.mock('../apps/web/src/ProtectedSoty', () => ({

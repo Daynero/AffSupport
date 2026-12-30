@@ -238,7 +238,7 @@ describe('space switcher', () => {
 });
 
 describe('create wizard', () => {
-  it('a second Continue after a lost reply asks with the same key, so one space is made', async () => {
+  it('a second Create after a lost reply asks with the same key, so one space is made', async () => {
     const created = makeTeam({
       id: '20000000-0000-4000-8000-0000000000c2',
       name: 'Media buyers',
@@ -256,12 +256,12 @@ describe('create wizard', () => {
     await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
     await user.clear(screen.getByLabelText(/Space name/));
     await user.type(screen.getByLabelText(/Space name/), 'Media buyers');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
     // The step stays, with what was typed.
     await waitFor(() => expect(createR2Space).toHaveBeenCalledTimes(1));
     expect(await screen.findByLabelText(/Space name/)).toHaveProperty('value', 'Media buyers');
 
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(createR2Space).toHaveBeenCalledTimes(2));
     expect(createR2Space.mock.calls[1]).toEqual(createR2Space.mock.calls[0]);
   });
