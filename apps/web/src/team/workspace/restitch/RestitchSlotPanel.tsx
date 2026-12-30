@@ -16,6 +16,7 @@ import type {
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import {
+  Button,
   Collapse,
   Input,
   RadioGroup,
@@ -25,9 +26,13 @@ import {
 } from '../../../components/ui/index';
 import { parseMillisecondsInput } from '../../../components/ImageEmbeddingSection';
 import type { RestitchPoolVideos } from '../../../api/team';
-import { useI18n } from '../../../i18n';
+import { useI18n, type TranslationKey } from '../../../i18n';
 import { RestitchSourcePool, type RestitchSourcePoolClient } from '../RestitchSourcePool';
+import { RestitchTakes } from '../../restitch/RestitchTakes';
+import { countOf, ownLevel, takenOf } from '../../restitch/restitchPools';
 import { BUILTIN_PICTURES, builtinSlot, type RestitchForm } from './restitch-form';
+import { RestitchLevelGroups } from './RestitchLevelGroups';
+import type { RestitchLevels } from './useRestitchLevels';
 
 export function RestitchSlotPanel({
   teamId,
@@ -44,7 +49,10 @@ export function RestitchSlotPanel({
   storage,
   allRefused = false,
   videos = null,
-  loading = false
+  loading = false,
+  levels = null,
+  onOwnSettings,
+  onManageCrew
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -69,12 +77,22 @@ export function RestitchSlotPanel({
    * and shimmers where its switch, its pictures and its length will be — no guess in between.
    */
   loading?: boolean;
+  /** The team's, the space's and one's own files (102); null where there are no levels. */
+  levels?: RestitchLevels | null;
+  /** Takes the lengths and switches into one's own hands; absent when they already are. */
+  onOwnSettings?: () => void;
+  onManageCrew?: () => void;
 }) {
   const { t } = useI18n();
   const enabled = slot === 'start' ? form.startEnabled : form.endEnabled;
   const videoEnd = slot === 'end' && form.endKind === 'video';
   // A video end with no video of its own in the pool falls back to Soty's shared one.
-  const builtin = videoEnd ? enabled && videos?.count === 0 : builtinSlot(enabled, pool);
+  const builtin = levels
+    ? enabled && takenOf(levels.pools, levels.pools[slot], videoEnd).total === 0
+    : videoEnd
+      ? enabled && videos?.count === 0
+      : builtinSlot(enabled, pool);
+  const overruled = levels && onOwnSettings ? overruledBy(levels, slot, enabled, videoEnd) : null;
 
   if (loading)
     return (
@@ -93,6 +111,35 @@ export function RestitchSlotPanel({
       </section>
     );
 
+  const own = pool && (
+    <RestitchSourcePool
+      teamId={teamId}
+      slot={slot}
+      pool={pool}
+      editable={poolsEditable}
+      client={poolClient}
+      onChange={onPoolChange}
+      thumbnailFor={thumbnailFor}
+      folderCoverFor={folderCoverFor}
+      storage={storage}
+      videos={videos}
+      videoMode={videoEnd}
+      allRefused={allRefused}
+      counted={!levels}
+      builtin={
+        builtin
+          ? videoEnd
+            ? // Beside the pool's pictures: they are not videos, so Soty's video still stands in.
+              { picture: null, label: t('teamRestitchBuiltinVideoName'), alongside: true }
+            : {
+                picture: BUILTIN_PICTURES[slot],
+                label: t('teamRestitchBuiltinName'),
+                alongside: Boolean(levels)
+              }
+          : null
+      }
+    />
+  );
   return (
     <section
       className={`team-restitch-slot team-restitch-slot-${slot}${enabled ? '' : ' is-off'}`}
@@ -131,31 +178,30 @@ export function RestitchSlotPanel({
           />
         )}
       </div>
+      {overruled && (
+        <p className="restitch-overruled" role="status">
+          <span>{t(overruled)}</span>
+          <Button size="sm" variant="outline" onClick={onOwnSettings}>
+            {t('restitchOwnSettings')}
+          </Button>
+        </p>
+      )}
       <Collapse open={enabled}>
         <div className="team-restitch-slot-body">
-          {pool && (
-            <RestitchSourcePool
-              teamId={teamId}
-              slot={slot}
-              pool={pool}
-              editable={poolsEditable}
-              client={poolClient}
-              onChange={onPoolChange}
-              thumbnailFor={thumbnailFor}
-              folderCoverFor={folderCoverFor}
-              storage={storage}
-              videos={videos}
-              videoMode={videoEnd}
-              allRefused={allRefused}
-              builtin={
-                builtin
-                  ? videoEnd
-                    ? // Beside the pool's pictures: they are not videos, so Soty's video still stands in.
-                      { picture: null, label: t('teamRestitchBuiltinVideoName'), alongside: true }
-                    : { picture: BUILTIN_PICTURES[slot], label: t('teamRestitchBuiltinName') }
-                  : null
-              }
-            />
+          {levels ? (
+            <>
+              <RestitchTakes pools={levels.pools} slot={slot} video={videoEnd} />
+              <RestitchLevelGroups
+                levels={levels}
+                slot={slot}
+                video={videoEnd}
+                editable={poolsEditable}
+                own={own}
+                onManage={onManageCrew}
+              />
+            </>
+          ) : (
+            own
           )}
           {/* The final picture's length is the strip's own slider; only the start's is here. */}
           {slot === 'start' && <StartLength form={form} onForm={onForm} disabled={!formEditable} />}
@@ -163,6 +209,20 @@ export function RestitchSlotPanel({
       </Collapse>
     </section>
   );
+}
+
+/** One's own files are here, and the space's settings leave them out: what they say instead. */
+function overruledBy(
+  { pools }: RestitchLevels,
+  slot: RestitchSlot,
+  enabled: boolean,
+  video: boolean
+): TranslationKey | null {
+  const mine = pools[slot].groups.find(group => group.level === ownLevel(pools));
+  if (!mine || mine.images + mine.videos === 0) return null;
+  if (!enabled) return slot === 'start' ? 'restitchSpaceStartOff' : 'restitchSpaceEndOff';
+  if (slot === 'start' || countOf(mine, video).all > 0) return null;
+  return video ? 'restitchSpaceEndVideo' : 'restitchSpaceEndPicture';
 }
 
 /** One frame, or a length in milliseconds — the stitcher's own control, unchanged. */

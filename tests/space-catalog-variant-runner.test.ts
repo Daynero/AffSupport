@@ -9,6 +9,7 @@ import {
   SPACE_VARIANTS_TOGETHER,
   SPACE_VARIANTS_UNREACHABLE,
   SPACE_VARIANTS_UNREACHABLE_RETRY_MAX_MS,
+  prepareVariantScreens,
   runSpaceCatalogVariants,
   runSpaceVariantSets,
   spaceVariantsRetryMs,
@@ -16,6 +17,7 @@ import {
   type SpaceCatalogVariantsDeps,
   type SpaceVariantSetWork
 } from '../apps/web/src/team/product-catalog/spaceCatalogVariants';
+import { TeamApiError } from '../apps/web/src/api/team';
 import { spaceLaunchVariantSets } from '../apps/web/src/team/launches/useSpaceLaunchVariants';
 import { reportAgentLinked } from '../apps/web/src/api/agent-link';
 import { analytics } from '../apps/web/src/analytics/service';
@@ -337,6 +339,53 @@ describe('handing an R2 catalog’s variations to the agent', () => {
       screens: [],
       teamId: TEAM
     });
+  });
+
+  it('a set that emptied during the work gets Soty’s standard ending, as on the server', async () => {
+    const draw = vi.fn(async () => {
+      throw new TeamApiError('RESTITCH_POOL_EMPTY', false);
+    });
+    const f = deps({
+      prepareScreens: (teamId, known) =>
+        prepareVariantScreens(teamId, known, {
+          draw,
+          grant: vi.fn() as never,
+          capable: async () => 'yes'
+        })
+    });
+    expect(await runSpaceCatalogVariants({ ...input(), count: 1 }, f.deps)).toEqual({
+      kind: 'done'
+    });
+    expect(vi.mocked(f.deps.process).mock.calls[0]![0].options).toEqual({
+      defaults: {
+        ...defaults,
+        startEnabled: false,
+        endEnabled: true,
+        automaticEndFrame: true,
+        startImageIds: [],
+        endImageIds: [],
+        builtin: { version: 1, start: true, end: true }
+      },
+      prepared: null,
+      screens: [],
+      teamId: TEAM
+    });
+  });
+
+  it('a redraw that finds nothing left still stops: the pictures were refused', async () => {
+    const picture = { slot: 'end', materialId: 'p', checksum: 'c' };
+    const draw = vi.fn(async (_team: string, options?: { exclude?: readonly string[] }) => {
+      if (options?.exclude?.length) throw new TeamApiError('RESTITCH_POOL_EMPTY', false);
+      return { sourceMode: 'drive', screens: [picture] } as never;
+    });
+    await expect(
+      prepareVariantScreens(TEAM, defaults as never, {
+        draw,
+        refusals: async () => [picture] as never,
+        grant: vi.fn() as never,
+        capable: async () => 'yes'
+      })
+    ).rejects.toMatchObject({ code: 'RESTITCH_POOL_EMPTY' });
   });
 
   it('syncs the owner’s library first when the space draws no pool pictures', async () => {

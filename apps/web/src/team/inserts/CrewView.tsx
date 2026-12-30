@@ -197,7 +197,7 @@ export function CrewView({
         open={leaving !== null}
         nested
         title={t('crewRemoveTitle', { name: leaving?.name ?? '' })}
-        body={t('crewRemoveBody')}
+        body={[t('crewRemoveBody'), t('crewRestitchEnds')].join(' ')}
         confirmLabel={t('crewRemove')}
         cancelLabel={t('cancel')}
         onCancel={() => setLeaving(null)}
@@ -416,7 +416,7 @@ export function CrewMembership({
         open={leaving}
         nested
         title={t('crewLeaveTitle')}
-        body={[afterLeaving, t('crewRemoveBody')].filter(Boolean).join(' ')}
+        body={[afterLeaving, t('crewRemoveBody'), t('crewRestitchEnds')].filter(Boolean).join(' ')}
         confirmLabel={t('crewLeave')}
         cancelLabel={t('cancel')}
         onCancel={() => setLeaving(false)}

@@ -381,7 +381,19 @@ export function SpaceSettings({
         )}
 
         {tab === 'restitch' && (
-          <RestitchDefaultsSection teamId={teamId} client={client} readRow={readRestitchRow} />
+          <RestitchDefaultsSection
+            teamId={teamId}
+            client={client}
+            readRow={readRestitchRow}
+            onManageCrew={
+              keepsInserts
+                ? () => {
+                    setTab('inserts');
+                    onTabChange?.('inserts');
+                  }
+                : undefined
+            }
+          />
         )}
 
         {tab === 'product-catalog' && (

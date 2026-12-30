@@ -36,11 +36,15 @@ export function useRefusedPools(
   scope: 'owner' | 'self',
   listing: RestitchSourcesListing | null,
   connected: boolean,
-  client: RefusedPoolsClient
+  client: RefusedPoolsClient,
+  /** How many pictures each end is drawn from, where the shared ones count too (102). */
+  drawn?: Record<RestitchSlot, number>
 ): ReadonlySet<RestitchSlot> {
   const [refused, setRefused] = useState<ReadonlySet<RestitchSlot>>(NONE);
   const count = client.restitchPoolRefused;
   const readKey = client.screenRefusals;
+  const drawnStart = drawn?.start;
+  const drawnEnd = drawn?.end;
   useEffect(() => {
     if (!connected || !count || !listing) {
       setRefused(NONE);
@@ -53,7 +57,9 @@ export function useRefusedPools(
       const found = new Set<RestitchSlot>();
       for (const slot of ['start', 'end'] as const) {
         const pool = listing.pools[slot];
-        if (pool.state === 'empty' || pool.eligibleCount === 0) continue;
+        const all = slot === 'start' ? drawnStart : drawnEnd;
+        if (all === undefined ? pool.state === 'empty' || pool.eligibleCount === 0 : all === 0)
+          continue;
         const mine = new Map<string, { materialId: string; checksum: string }>();
         for (const item of known)
           if (item.slot === slot)
@@ -81,6 +87,6 @@ export function useRefusedPools(
       active = false;
     };
     // The client's two functions, not the object: a client rebuilt per render reads once.
-  }, [teamId, scope, listing, connected, count, readKey]);
+  }, [teamId, scope, listing, connected, count, readKey, drawnStart, drawnEnd]);
   return refused;
 }

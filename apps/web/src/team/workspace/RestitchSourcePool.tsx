@@ -79,7 +79,8 @@ export function RestitchSourcePool({
   storage,
   allRefused = false,
   videos = null,
-  videoMode = false
+  videoMode = false,
+  counted = true
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -113,6 +114,8 @@ export function RestitchSourcePool({
   videos?: RestitchPoolVideos | null;
   /** The end is a video (086): the pool is counted in videos, not pictures. */
   videoMode?: boolean;
+  /** False where the numbers stand elsewhere (102): only what is wrong with the files is said. */
+  counted?: boolean;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -140,23 +143,29 @@ export function RestitchSourcePool({
   const overlap =
     pool.sources.reduce((sum, source) => sum + source.imageCount, 0) > pool.eligibleCount;
 
+  const note = !counted
+    ? null
+    : videoMode
+      ? t('teamRestitchPoolVideos', { count: videos?.count ?? 0 })
+      : pool.state === 'empty'
+        ? t(pool.sources.length === 0 ? 'teamRestitchPoolNone' : 'teamRestitchPoolEmpty')
+        : t('teamRestitchPoolEligible', { count: pool.eligibleCount });
+  const problems = [
+    pool.state === 'partial' &&
+      unavailable > 0 &&
+      t('teamRestitchPoolPartial', { count: unavailable }),
+    skipped > 0 && t('teamRestitchPoolSkipped', { count: skipped }),
+    overlap && t('teamRestitchPoolOverlap'),
+    pool.overLimit && t('teamRestitchPoolOverLimit')
+  ].filter(problem => typeof problem === 'string');
+
   return (
     <div className={`team-restitch-pool team-restitch-pool-${slot}`} data-state={pool.state}>
-      <p className="team-inline-note" role="status">
-        {videoMode
-          ? t('teamRestitchPoolVideos', { count: videos?.count ?? 0 })
-          : pool.state === 'empty'
-            ? pool.sources.length === 0
-              ? t('teamRestitchPoolNone')
-              : t('teamRestitchPoolEmpty')
-            : t('teamRestitchPoolEligible', { count: pool.eligibleCount })}
-        {pool.state === 'partial' &&
-          unavailable > 0 &&
-          ` ${t('teamRestitchPoolPartial', { count: unavailable })}`}
-        {skipped > 0 && ` ${t('teamRestitchPoolSkipped', { count: skipped })}`}
-        {overlap && ` ${t('teamRestitchPoolOverlap')}`}
-        {pool.overLimit && ` ${t('teamRestitchPoolOverLimit')}`}
-      </p>
+      {(note !== null || problems.length > 0) && (
+        <p className="team-inline-note" role="status">
+          {[note, ...problems].filter(Boolean).join(' ')}
+        </p>
+      )}
       {allRefused && <Alert color="warning">{t('teamRestitchPoolAllRefused')}</Alert>}
       {(pool.sources.length > 0 || builtin) && (
         <ul className="team-restitch-tiles">
