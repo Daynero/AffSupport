@@ -12,6 +12,7 @@ import { blankData, composeKey, type InsertsProjectData } from '../apps/web/src/
 import type { MovieOutcome } from '../apps/web/src/studio/export/types';
 import type { ClipFacts, MontageDoc, SpaceMedia } from '../apps/web/src/studio/montage/types';
 import { projectStore } from '../apps/web/src/studio/project/store';
+import { SAVE_DELAY_MS } from '../apps/web/src/studio/project/useProject';
 import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
 import { primeCellsVisible } from '../apps/web/src/credits/access';
@@ -250,7 +251,8 @@ describe('the editor of auto inserts', () => {
     await act(async () => mocks.ends.at(-1)!({ state: 'done', name: 'voice.mp4' }));
     // Told on the screen, where its file is opened from; the montage is not written again.
     expect(await screen.findByText('The video is ready')).toBeTruthy();
-    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+    // Past the moment a change is written at.
+    await act(() => new Promise(resolve => setTimeout(resolve, SAVE_DELAY_MS + 100)));
     expect(await store.list()).toEqual([]);
   });
 
