@@ -331,6 +331,17 @@ function keyframeNear(profile: SourceProfile, time: number): number | null {
 }
 
 /**
+ * A keyframe's time as ffprobe can seek to it: rounded up to the millisecond, never down.
+ *
+ * ffprobe goes to the last keyframe at or before the time it is given. At thirty frames a
+ * second a keyframe can sit at 11.333333, and 11.333 is before it: the read landed one whole
+ * group earlier, in the moving body, and a real held screen was weighed as footage and kept.
+ */
+function seekableSeconds(seconds: number): string {
+  return (Math.ceil(seconds * 1000 - 1e-6) / 1000).toFixed(3);
+}
+
+/**
  * The median video packet in a short window, in bytes.
  *
  * The median rather than the mean: the window begins on a keyframe, so one of its ~60 frames
@@ -351,7 +362,7 @@ async function typicalFrameBytes(
       '-select_streams',
       'v',
       '-read_intervals',
-      `${from.toFixed(3)}%+${seconds.toFixed(3)}`,
+      `${seekableSeconds(from)}%+${seconds.toFixed(3)}`,
       '-show_entries',
       'packet=size',
       '-of',
