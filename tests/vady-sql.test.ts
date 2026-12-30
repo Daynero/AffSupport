@@ -2585,7 +2585,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
       expect(rows[0]!.evidence).toMatchObject({ kind: 'new', code: 'watch_new' });
     });
 
-    // 20270424100000: the board's read that lost the line, finding a7d873ae.
+    // 20270421120000: the board's read that lost the line, finding a7d873ae.
     describe('the dropped line of the task board', () => {
       const LINE = 'tasks:task_list:TEAM_TRANSPORT_UNAVAILABLE';
       const crowd = Array.from({ length: 12 }, () => id(11));

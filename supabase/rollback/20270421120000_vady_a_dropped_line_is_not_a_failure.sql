@@ -1,4 +1,4 @@
--- Takes 20270424100000 back: the check of 20261231925000, then the function only it called.
+-- Takes 20270421120000 back: the check of 20261231925000, then the function only it called.
 begin;
 set local lock_timeout = '1950ms';
 
