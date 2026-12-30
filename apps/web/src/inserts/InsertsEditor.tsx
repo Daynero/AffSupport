@@ -245,6 +245,7 @@ export function InsertsEditor({
     montage,
     // A montage whose answer was not kept can be made again, not laid by another rhythm.
     composed: answer && (!themeless || extending) ? data.composed : null,
+    answer,
     at,
     onComposed: made => update({ data: { ...made, docs: [...outside.saved(made.docs)] } }),
     flow,

@@ -32,7 +32,7 @@ import type { MontageDoc } from '../studio/montage/types';
 import type { MontageHandle } from '../studio/montage/useMontage';
 import type { InsertsSetup } from './job';
 import type { PlanModel } from './model';
-import { composedDocs, planRequest } from './plan';
+import { composedDocs, insertsOf, planRequest } from './plan';
 import { composeKey, REINSERT_TOOL, type InsertsMode } from './project';
 import type { ReadingHandle } from './useReading';
 
@@ -45,6 +45,8 @@ export interface PlanOptions {
   montage: Pick<MontageHandle, 'snapshot' | 'replace' | 'index' | 'kept' | 'show'>;
   /** The `composeKey` the answer the project has was paid for; null when it has none. */
   composed: string | null;
+  /** The answer the inserts are laid from, also when it is not this recipe's any more. */
+  answer: InsertsAnswer | null;
   /** When it was composed: variations added to it are laid from the same moment. */
   at: number;
   /** The montage was made: the project keeps these. */
@@ -119,6 +121,23 @@ export function usePlan(options: PlanOptions): PlanModel {
 
   const read = reading.voice === 'ready' && reading.clips === 'ready' && clips.length > 0;
   const roomMs = (analysis?.durationMs ?? 0) - openMs - timing.leadInSeconds * 1000;
+  const { answer, scope, at, montage } = options;
+  // An empty lane the person made is their own; this one is what the answer comes to.
+  const empty = montage.kept[montage.index]?.placements.length === 0;
+  const unmatched = useMemo(
+    () =>
+      timing.mode === 'auto' &&
+      !replacing &&
+      empty &&
+      read &&
+      answer !== null &&
+      analysis !== null &&
+      insertsOf(
+        { scope, setup, answer, at, clips, words: analysis.words, durationMs: analysis.durationMs },
+        [{ hook: null }]
+      )[0].length === 0,
+    [timing, replacing, empty, read, answer, analysis, scope, setup, at, clips]
+  );
   const problem: PlanModel['problem'] = !read
     ? null
     : longestFillMs === 0
@@ -215,5 +234,5 @@ export function usePlan(options: PlanOptions): PlanModel {
     press.saveTranscript();
   }, [pay, replacing]);
 
-  return { state, problem, price, adding, missing, error, run, places };
+  return { state, problem, unmatched, price, adding, missing, error, run, places };
 }

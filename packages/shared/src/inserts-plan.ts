@@ -4,7 +4,8 @@
  * The voiceover is cut into phrases (`speechPhrases`). The AI says of each which folder shows
  * what is being talked about (`inserts-ask.ts`). `layInserts` turns that into inserts: while the
  * talk stays on one thing that thing is on screen, one clip after another when it takes several;
- * where the words name nothing the folders have, an insert comes by the rhythm.
+ * where the words name nothing the folders have, an insert comes by the rhythm (in the `auto`
+ * mode, none does: the video is seen).
  *
  * Nothing on the picture blinks, whatever the answer, the rhythm and the clips are:
  * - an insert is seen for `INSERT_SHOWN_MIN_MS` to `INSERT_SHOWN_MAX_MS`;
@@ -19,6 +20,7 @@ import type { InsertsAiPlan } from './inserts-ask.js';
 import {
   clipRoomMs,
   clipsOffered,
+  DEFAULT_INSERT_APART_SECONDS,
   DEFAULT_INSERT_TIMING,
   folderCovers,
   INSERT_HOOK_MIN_MS,
@@ -53,28 +55,51 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
  * or three inserts go one after another before the speaker is back; without pauses it is as
  * long as an insert may be.
  */
-export const INSERT_EVERY_SECONDS: Readonly<Record<InsertTimingMode, readonly [number, number]>> = {
+export const INSERT_EVERY_SECONDS: Readonly<
+  Record<Exclude<InsertTimingMode, 'auto'>, readonly [number, number]>
+> = {
   fixed: [INSERT_SHOWN_MIN_MS / 1000 + 1, 60],
   full: [INSERT_SHOWN_MIN_MS / 1000, INSERT_SHOWN_MAX_MS / 1000]
 };
+/** The quickest a range may begin with: some of its inserts follow one another in every mode. */
+export const INSERT_RANGE_FROM_SECONDS = INSERT_SHOWN_MIN_MS / 1000;
+/** How far apart the inserts of `auto` may be asked to begin. */
+export const INSERT_APART_SECONDS: readonly [number, number] = [INSERT_SHOWN_MIN_MS / 1000, 60];
 /** The gap before the first insert: none at all, or within these. */
 export const INSERT_LEAD_IN_SECONDS: readonly [number, number] = [INSERT_SHOWN_MIN_MS / 1000, 30];
 
 const secondsOr = (value: unknown, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
-/** A rhythm brought inside the rules: one typed in, and one saved before they were made. */
+/**
+ * A rhythm brought inside the rules: one typed in, and one saved before they were made. The ends
+ * of a range come in order, and one that has no length is the single number it was before ranges.
+ */
 export function steadyTiming(
   timing: Partial<Record<keyof InsertTimingSettings, unknown>> | null | undefined
 ): InsertTimingSettings {
-  const mode: InsertTimingMode = timing?.mode === 'full' ? 'full' : 'fixed';
+  const mode: InsertTimingMode =
+    timing?.mode === 'full' || timing?.mode === 'auto' ? timing.mode : 'fixed';
+  // `auto` has no use for the numbers of the other two, and keeps them for when one is back.
+  const [least, most] =
+    mode === 'auto'
+      ? [INSERT_RANGE_FROM_SECONDS, INSERT_EVERY_SECONDS.fixed[1]]
+      : INSERT_EVERY_SECONDS[mode];
+  const every = secondsOr(timing?.everySeconds, DEFAULT_INSERT_TIMING.everySeconds);
+  const until = secondsOr(timing?.untilSeconds, every);
+  const from = clamp(Math.min(every, until), INSERT_RANGE_FROM_SECONDS, most);
+  const to = clamp(Math.max(every, until), least, most);
+  const ranges = until !== every && from < to;
+  const apart = clamp(
+    secondsOr(timing?.apartSeconds, DEFAULT_INSERT_APART_SECONDS),
+    ...INSERT_APART_SECONDS
+  );
   const leadIn = secondsOr(timing?.leadInSeconds, DEFAULT_INSERT_TIMING.leadInSeconds);
   return {
     mode,
-    everySeconds: clamp(
-      secondsOr(timing?.everySeconds, DEFAULT_INSERT_TIMING.everySeconds),
-      ...INSERT_EVERY_SECONDS[mode]
-    ),
+    everySeconds: ranges ? from : to,
+    ...(ranges ? { untilSeconds: to } : {}),
+    ...(apart === DEFAULT_INSERT_APART_SECONDS ? {} : { apartSeconds: apart }),
     leadInSeconds: leadIn > 0 ? clamp(leadIn, ...INSERT_LEAD_IN_SECONDS) : 0
   };
 }
@@ -281,6 +306,13 @@ const MID_PHRASE = 120;
 const VIDEO_IN_FULL = 3;
 /** The speaker back before as many inserts have gone as a quick rhythm asks for. */
 const BACK_EARLY = 300;
+/**
+ * With a range every insert has a gap of its own to the start of the next one. How far from it
+ * the next one may begin, a second of it squared; and what each second outside the range costs,
+ * more than the words under it are worth.
+ */
+const OFF_GAP = 400;
+const OUT_OF_RANGE = 4000;
 /** The longest the speaker is left for while there is a clip to show. */
 const LONGEST_VIDEO_MS = 60_000;
 /** How long one thing is best shown for, and how long inserts go on before the speaker is back. */
@@ -355,6 +387,11 @@ interface Standing {
   /** How long inserts have gone on without the speaker by now, and those of the last pool. */
   runMs: number;
   poolMs: number;
+  /** With a range: how many inserts there are by now, how many of them since the speaker. */
+  count: number;
+  run: number;
+  /** With a range the gap after an insert is paid for with it, so what comes next is settled. */
+  next?: 'insert' | 'video';
 }
 
 const bestOf = (standings: readonly Standing[]) =>
@@ -367,10 +404,81 @@ const bestOf = (standings: readonly Standing[]) =>
  * Adds a way to stand at a cut. One worth less is kept too while its inserts have gone on for
  * less: the speaker seen a little sooner may spare a better picture later.
  */
-function offer(list: Standing[][], at: number, standing: Standing): void {
-  const { value, runMs } = standing;
-  if (list[at].some(held => held.value >= value && held.runMs <= runMs)) return;
-  list[at] = [...list[at].filter(held => held.value > value || held.runMs < runMs), standing];
+function offer(list: Standing[][], at: number, standing: Standing, apart = false): void {
+  const { value, next } = standing;
+  // With the speaker next, how long the inserts went on is of no matter any more.
+  const ran = (one: Standing) => (one.next === 'video' ? 0 : one.runMs);
+  // In `auto` one whose insert began sooner is kept too: another may begin sooner after it.
+  const began = ({ insert }: Standing) => (apart && insert ? insert.startMs : 0);
+  const runMs = ran(standing);
+  const start = began(standing);
+  const beaten = list[at].some(
+    held => held.next === next && held.value >= value && ran(held) <= runMs && began(held) <= start
+  );
+  if (beaten) return;
+  list[at] = [
+    ...list[at].filter(
+      held => held.next !== next || held.value > value || ran(held) < runMs || began(held) < start
+    ),
+    standing
+  ];
+}
+
+/** The gaps of a range: how long after each insert the next one begins, and what a miss costs. */
+interface Gaps {
+  /** The gap the insert of this number was drawn. */
+  of(count: number): number;
+  /** An insert with another right after it, which is where the next begins. */
+  joined(count: number, insertMs: number, longestMs: number, free: boolean): number;
+  /** How long an insert is best seen when the speaker comes after it, and what a miss costs. */
+  before(count: number, insertMs: number): number;
+  /** From the start of an insert to the end of the speaker after it. */
+  paused(count: number, gapMs: number, last: boolean): number;
+  /** How many inserts go one after another before the speaker is back. */
+  turns: number;
+}
+
+function gapsOf(timing: InsertTimingSettings, seed: number): Gaps | null {
+  const { mode, everySeconds, untilSeconds } = timing;
+  if (mode === 'auto' || untilSeconds === undefined) return null;
+  const least = everySeconds * 1000;
+  const most = untilSeconds * 1000;
+  // Numbers of its own: those that cut the words stay as they were.
+  const random = seededRandom(seed ^ 0x51ed270b);
+  const drawn: number[] = [];
+  const of = (count: number) => {
+    while (drawn.length <= count) drawn.push(least + (most - least) * random());
+    return drawn[count];
+  };
+  // Of a long gap a second is less than of a short one.
+  const missed = (ms: number, wanted: number) =>
+    OFF_GAP * Math.min(1, 6000 / wanted) * ((ms - wanted) / 1000) ** 2;
+  const outside = (ms: number, from: number, to: number) =>
+    (OUT_OF_RANGE * Math.max(0, from - ms, ms - to)) / 1000;
+  // An insert and the speaker after it take this long at the least.
+  const both = 2 * INSERT_SHOWN_MIN_MS;
+  const mean = (least + most) / 2;
+  return {
+    of,
+    joined(count, insertMs, longestMs, free) {
+      // Without pauses no gap is longer than a clip can be.
+      const reach = mode === 'full' ? longestMs : Infinity;
+      const wanted = Math.min(of(count), reach);
+      return (
+        missed(insertMs, wanted) + (free ? 0 : outside(insertMs, Math.min(least, reach), most))
+      );
+    },
+    before: (count, insertMs) =>
+      missed(insertMs, clamp(of(count) * 0.45, INSERT_SHOWN_MIN_MS, SUBJECT_MS)),
+    paused: (count, gapMs, last) =>
+      last
+        ? outside(gapMs, 0, Math.max(both, most))
+        : missed(gapMs, of(count)) + outside(gapMs, least, Math.max(both, most)),
+    turns: Math.max(
+      least < both ? 2 : 1,
+      Math.ceil(INSERT_SHOWN_MIN_MS / (mean - INSERT_SHOWN_MIN_MS))
+    )
+  };
 }
 
 /**
@@ -385,6 +493,9 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
   const { themes, without } = input.answer;
   const timing = steadyTiming(input.timing);
   const full = timing.mode === 'full';
+  const auto = timing.mode === 'auto';
+  const gaps = gapsOf(timing, input.seed);
+  const apartMs = (timing.apartSeconds ?? DEFAULT_INSERT_APART_SECONDS) * 1000;
   const everyMs = timing.everySeconds * 1000;
   const firstMs = openMs + timing.leadInSeconds * 1000;
   // How many inserts by the rhythm go one after another before the speaker is seen.
@@ -393,10 +504,12 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
     turns > 1
       ? everyMs - INSERT_SHOWN_MIN_MS / turns
       : clamp(everyMs * 0.45, INSERT_SHOWN_MIN_MS, SUBJECT_MS);
-  const goesOn = (standing: Standing) => standing.runMs < (turns - 0.5) * fillMs;
+  const goesOn = (standing: Standing) =>
+    gaps ? full || standing.run < gaps.turns : !auto && standing.runMs < (turns - 0.5) * fillMs;
   /** How long the speaker is best seen after an insert this long: the next one keeps the time. */
   const pauseAfter = (insertMs: number) => Math.max(INSERT_SHOWN_MIN_MS, everyMs - insertMs);
-  const joined = full ? 0 : JOINED * ((pauseAfter(fillMs) - INSERT_SHOWN_MIN_MS) / 1000) ** 2;
+  const joined =
+    full || auto || gaps ? 0 : JOINED * ((pauseAfter(fillMs) - INSERT_SHOWN_MIN_MS) / 1000) ** 2;
 
   const cuts = cutsOf(input);
   const end = cuts.length - 1;
@@ -411,14 +524,41 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
   const subject = cuts.map((): Standing[] => []);
   const filler = cuts.map((): Standing[] => []);
   const video = cuts.map((): Standing[] => []);
-  const opening: Standing = { value: 0, before: null, insert: null, runMs: 0, poolMs: 0 };
+  const none = { insert: null, runMs: 0, poolMs: 0, run: 0 };
+  const opening: Standing = { ...none, value: 0, before: null, count: 0 };
+  /** An insert on, one way to go on from it or, with a range, two: the gap is paid for here. */
+  const insertAt = (list: Standing[][], at: number, standing: Standing, longestMs: number) => {
+    const { insert, count } = standing;
+    if (!gaps || !insert) return offer(list, at, standing, auto);
+    const length = insert.endMs - insert.startMs;
+    const value = (cost: number) => standing.value - cost;
+    const free = insert.kind === 'placed' || at === end;
+    const joins = gaps.joined(count - 1, length, longestMs, free);
+    offer(list, at, { ...standing, value: value(joins), next: 'insert' });
+    if (at === end) return;
+    const pauses = full ? joins : gaps.before(count - 1, length);
+    offer(list, at, { ...standing, value: value(pauses), next: 'video' });
+  };
 
   for (let from = 0; from < end; from += 1) {
     const startMs = cuts[from];
 
     // The video goes on from here: to any cut far enough, or to the very end.
-    const shown = from === 0 ? opening : bestOf([...subject[from], ...filler[from]]);
-    if (shown)
+    const stood = from === 0 ? [opening] : [...subject[from], ...filler[from]];
+    const best = gaps || auto ? null : bestOf(stood);
+    if (auto) {
+      // The speaker costs nothing here: once the next insert may begin, it may at any cut on.
+      for (const standing of video[from]) offer(video, from + 1, standing);
+      for (const standing of stood) {
+        const began = standing.insert ? standing.insert.startMs + apartMs : 0;
+        const seenMs = startMs + INSERT_SHOWN_MIN_MS;
+        let to = from + 1;
+        while (to < end && cuts[to] < Math.max(seenMs, began)) to += 1;
+        if (cuts[to] >= seenMs)
+          offer(video, to, { ...none, value: standing.value, before: standing, count: 0 });
+      }
+    }
+    for (const shown of gaps ? stood.filter(({ next }) => next !== 'insert') : best ? [best] : [])
       for (let to = from + 1; to <= end; to += 1) {
         if (cuts[to] - startMs > LONGEST_VIDEO_MS) to = end;
         const length = cuts[to] - startMs;
@@ -428,9 +568,12 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
         const over = (length - wanted) / 1000;
         const cost = full
           ? VIDEO_IN_FULL * length
-          : (over > 0 ? VIDEO_LONGER : VIDEO_SHORTER) * over * over + (turns > 1 ? BACK_EARLY : 0);
+          : gaps && insert
+            ? gaps.paused(shown.count - 1, cuts[to] - insert.startMs, to === end)
+            : (over > 0 ? VIDEO_LONGER : VIDEO_SHORTER) * over * over +
+              (!gaps && turns > 1 ? BACK_EARLY : 0);
         const value = shown.value - cost;
-        offer(video, to, { value, before: shown, insert: null, runMs: 0, poolMs: 0 });
+        offer(video, to, { ...none, value, before: shown, count: shown.count });
       }
 
     // An insert begins here, sooner than the rhythm lets one only where the wish puts it. One on
@@ -438,9 +581,12 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
     const early = startMs < firstMs;
     if (early && said[from]?.kind !== 'placed') continue;
     const afterVideo = from === 0 ? [opening] : video[from];
-    const rhythms = filler[from].filter(goesOn);
-    const before = [...afterVideo, ...subject[from], ...rhythms];
-    const byRhythm = bestOf([...afterVideo, ...subject[from].filter(goesOn), ...rhythms]);
+    const follows = ({ next }: Standing) => next !== 'video';
+    const subjects = subject[from].filter(follows);
+    const rhythms = filler[from].filter(standing => follows(standing) && goesOn(standing));
+    const before = [...afterVideo, ...subjects, ...rhythms];
+    // By the rhythm alone nothing comes in `auto`.
+    const byRhythm = auto ? null : bestOf([...afterVideo, ...subjects.filter(goesOn), ...rhythms]);
     if (!before.length) continue;
     // What is said under it, by the pool that shows it: what that is worth, and whether the wish
     // placed any of it.
@@ -465,7 +611,9 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
       } else if (heard.size) silentMs += ms;
       else soonMs += ms;
       if (length < INSERT_SHOWN_MIN_MS) continue;
-      const offLength = (target: number) => {
+      /** With a range, how long an insert is best seen comes from its gap (`insertAt`). */
+      const offLength = (target: number | null) => {
+        if (target === null) return abrupt(startMs) + abrupt(endMs);
         const wanted = clamp(target * uneven[from], INSERT_SHOWN_MIN_MS, INSERT_SHOWN_MAX_MS);
         return OFF_LENGTH * ((length - wanted) / 1000) ** 2 + abrupt(startMs) + abrupt(endMs);
       };
@@ -483,7 +631,11 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
         const { longestMs, footageMs } = input.room(pool, out);
         if (length > longestMs) continue;
         const stays = STAYS_ON * (silentMs / 1000) ** 2;
-        const value = worth(pool) - stays - offLength(full ? everyMs : SUBJECT_MS);
+        // In `auto` a few words are enough for an insert: it is only as short as they are.
+        const next = auto && length < SUBJECT_MS ? said[to] : null;
+        const brief = auto && length < SUBJECT_MS && !(next && poolKey(next) === key);
+        const wanted = gaps || brief ? null : full ? everyMs : SUBJECT_MS;
+        const value = worth(pool) - stays - offLength(wanted);
         for (const standing of before) {
           const shown = standing.insert?.pool;
           const same = !!shown && poolKey(shown) === key;
@@ -493,24 +645,41 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
           // The speaker comes back after a while, and sooner when there is little to show.
           const enough = runMs > RUN_MAX_MS || poolMs > footageMs;
           if (!full && standing.insert && enough) continue;
-          offer(subject, to, {
-            value: standing.value + value - soon - (shown ? joined : 0),
-            before: standing,
-            insert: { startMs, endMs, pool, kind: placed ? 'placed' : 'theme' },
-            runMs,
-            poolMs
-          });
+          // Several on one thing are one place in `auto`; another thing waits for its time.
+          const { insert } = standing;
+          if (auto && insert && !same && startMs - insert.startMs < apartMs) continue;
+          insertAt(
+            subject,
+            to,
+            {
+              value: standing.value + value - soon - (shown ? joined : 0),
+              before: standing,
+              insert: { startMs, endMs, pool, kind: placed ? 'placed' : 'theme' },
+              runMs,
+              poolMs,
+              count: standing.count + 1,
+              run: standing.run + 1
+            },
+            longestMs
+          );
         }
       }
 
       if (byRhythm && !early && length <= input.longestFillMs)
-        offer(filler, to, {
-          value: byRhythm.value + worth(null) + NEARBY * nearMs - offLength(fillMs),
-          before: byRhythm,
-          insert: { startMs, endMs, pool: null, kind: 'fill' },
-          runMs: byRhythm.runMs + length,
-          poolMs: 0
-        });
+        insertAt(
+          filler,
+          to,
+          {
+            value: byRhythm.value + worth(null) + NEARBY * nearMs - offLength(gaps ? null : fillMs),
+            before: byRhythm,
+            insert: { startMs, endMs, pool: null, kind: 'fill' },
+            runMs: byRhythm.runMs + length,
+            poolMs: 0,
+            count: byRhythm.count + 1,
+            run: byRhythm.run + 1
+          },
+          input.longestFillMs
+        );
     }
   }
 

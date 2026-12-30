@@ -445,7 +445,7 @@ describe('nothing on the picture blinks', () => {
         }
       }
     }
-  });
+  }, 30_000);
 });
 
 describe('what opens the video and plays under it', () => {

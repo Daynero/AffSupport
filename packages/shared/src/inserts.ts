@@ -29,8 +29,11 @@ export const INSERTS_MIN_SLOT_MS = 600;
 export const INSERT_SHOWN_MIN_MS = 3000;
 export const INSERT_SHOWN_MAX_MS = 7000;
 
-/** `fixed`: the speaker is seen between the inserts; `full`: the inserts follow one another. */
-export type InsertTimingMode = 'fixed' | 'full';
+/**
+ * `fixed`: the speaker is seen between the inserts; `full`: the inserts follow one another;
+ * `auto`: there is an insert only where the words name what the folders have.
+ */
+export type InsertTimingMode = 'fixed' | 'full' | 'auto';
 export type InsertZoom = 'in' | 'out' | 'alternate' | 'combo' | 'none';
 export type InsertCaptionStyle = 'none' | 'classic' | 'bold' | 'karaoke';
 
@@ -39,6 +42,13 @@ export interface InsertTimingSettings {
   mode: InsertTimingMode;
   /** A new insert begins about this often. */
   everySeconds: number;
+  /**
+   * With it a new insert begins from `everySeconds` to this long after the one before it, each
+   * time as chance has it. Absent when the two are the same.
+   */
+  untilSeconds?: number;
+  /** `auto`: the least time between the starts of two inserts. Absent, it is the default. */
+  apartSeconds?: number;
   /** The speaker is seen this long before the first insert: from the start, or after the hook. */
   leadInSeconds: number;
 }
@@ -48,6 +58,8 @@ export const DEFAULT_INSERT_TIMING: InsertTimingSettings = {
   everySeconds: 6,
   leadInSeconds: 3
 };
+/** How close two inserts of `auto` may begin when nothing else was asked for. */
+export const DEFAULT_INSERT_APART_SECONDS = 3;
 
 /**
  * The hook: the first seconds of the video, chosen separately from the inserts.

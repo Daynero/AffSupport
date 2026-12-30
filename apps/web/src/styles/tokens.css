@@ -420,6 +420,8 @@
   --montage-number-width: 40px;
   --montage-name-width: 320px;
   --montage-popfields-width: 272px;
+  --montage-rhythm-width: 320px;
+  --montage-rhythm-values: 128px;
   --montage-inspector-max: 220px;
   --montage-panel-narrow: 264px;
   --montage-inspector-narrow: 232px;

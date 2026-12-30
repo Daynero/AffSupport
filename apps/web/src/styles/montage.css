@@ -581,6 +581,24 @@
   display: contents;
 }
 
+/* Every mode of the rhythm asks for something else: the window and its columns stay as they are. */
+.montage-fields.is-rhythm {
+  grid-template-columns: minmax(0, 1fr) var(--montage-rhythm-values);
+  width: var(--montage-rhythm-width);
+  max-width: 100%;
+}
+
+.montage-fields.is-rhythm .ui-input-number-group input {
+  width: var(--montage-number-width);
+  padding-inline: var(--space-1);
+}
+
+.montage-range {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .montage-pick {
   justify-content: flex-start;
 }
