@@ -185,6 +185,11 @@ export async function findFile(context: ToolContext, wanted: string): Promise<Ro
     return rows(found?.items);
   };
   if (isUuid(wanted)) {
+    if (context.space.storage !== 'r2')
+      throw new ToolError(
+        'NOT_FOUND',
+        'The files of this space are on Google Drive: name the file by its exact name, not by id.'
+      );
     const [known] = rows(
       await context.rpc('service_read_space_materials', {
         p_team: context.space.id,

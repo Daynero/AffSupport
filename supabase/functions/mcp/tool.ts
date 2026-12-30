@@ -48,6 +48,8 @@ export interface Tool {
   properties: Readonly<Record<string, InputSchema>>;
   required?: readonly string[];
   destructive?: boolean;
+  /** A write that comes out the same however often it is asked, so it needs no request_id. */
+  repeatable?: boolean;
   /**
    * A dangerous tool is asked twice. The first time it changes nothing and says what would happen;
    * the second time it needs the code of exactly that answer, so what is agreed to is what is done.
@@ -83,17 +85,17 @@ const CONFIRM: InputSchema = {
 };
 
 export function schemaOf(tool: Tool): InputSchema {
-  const write = tool.level === 'write';
+  const once = tool.level === 'write' && !tool.repeatable;
   return {
     type: 'object',
     additionalProperties: false,
     properties: {
       ...(tool.spaced ? { space: SPACE } : {}),
       ...tool.properties,
-      ...(write ? { request_id: REQUEST_ID } : {}),
+      ...(once ? { request_id: REQUEST_ID } : {}),
       ...(tool.preview ? { confirm: CONFIRM } : {})
     },
-    required: [...(tool.required ?? []), ...(write ? ['request_id'] : [])]
+    required: [...(tool.required ?? []), ...(once ? ['request_id'] : [])]
   };
 }
 
@@ -155,7 +157,7 @@ export async function uuidFrom(text: string): Promise<string> {
 }
 
 /** What the codes an agent meets most mean, and what to do. The rest are given as they are. */
-const HINTS: Readonly<Record<string, string>> = {
+export const HINTS: Readonly<Record<string, string>> = {
   ACCESS_KEY_UNKNOWN: 'The access key is not valid. The person makes a new one in Soty.',
   ACCESS_KEY_REVOKED: 'The person revoked this access in Soty. Stop and tell them.',
   ACCESS_KEY_EXPIRED: 'This access has expired. The person makes a new one in Soty.',
@@ -171,7 +173,7 @@ const HINTS: Readonly<Record<string, string>> = {
   LAUNCH_BUSY: 'The Launch is being generated now. Wait or cancel the generation.',
   REVISION_CONFLICT: 'The file changed meanwhile. Find it again.',
   SOURCE_CHANGED: 'It changed meanwhile. Read it again.',
-  FINANCE_CONFLICT: 'The amount changed meanwhile. Read the report again and use its version.',
+  FINANCE_CONFLICT: 'The amount changed meanwhile. Read the report again.',
   STORAGE_BACKEND_MISMATCH: 'This space keeps its files on Google Drive and is only read.',
   STORAGE_QUOTA_EXCEEDED: 'The space has no room left.',
   TEAM_TRANSPORT_UNAVAILABLE: 'Soty did not answer. Send the same request again in a minute.',
