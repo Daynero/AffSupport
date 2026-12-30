@@ -365,11 +365,61 @@
   justify-self: start;
 }
 
-/* Two lines of what to show and what to avoid; it grows with what is written. */
+/* Two lines of what to show and what to avoid. It grows with what is written, up to the height
+   that still leaves the list over it; past that it scrolls in itself. */
 .montage-wish {
   min-height: 0;
+  max-height: calc(4lh + var(--space-3));
   field-sizing: content;
   resize: none;
+}
+
+/* The foot of the «Вставки» tab: the wish, what came of it, and under them the one step. They
+   are one thing to the person, so no line parts them and they never scroll away. */
+.montage-dock {
+  display: grid;
+  align-content: end;
+  min-width: 0;
+  background: var(--color-neutral-surface);
+}
+
+.montage-wishes {
+  display: grid;
+  gap: var(--space-1-5);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  border-top: 1px solid var(--color-neutral-border);
+  background: var(--color-neutral-surface);
+}
+
+.montage-wishes p {
+  margin: 0;
+}
+
+.montage-wishes ~ .montage-panel-foot {
+  min-height: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* The settings that are set once, behind one row: what is on in words, cut at the row's end. */
+.montage-more > .montage-row-value > .ui-button-label {
+  overflow: hidden;
+  min-width: 0;
+}
+
+.montage-more-on {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.montage-more-on.is-names {
+  color: var(--color-neutral-text-muted);
+  font-weight: var(--weight-body);
+}
+
+.montage-more ~ li {
+  animation: montage-part-arrive var(--motion-base) var(--ease-fade) backwards;
 }
 
 /* The video the montage is made on: its picture, its name, its length. The button's plate is
@@ -455,8 +505,33 @@
 .montage-folders:has(> li > .montage-folder:not(.is-team)) .montage-folder.is-team {
   padding-inline-end: calc(var(--control-height-xs) + var(--space-5));
 }
+/* Whose clips: three answers to one question, so three equal parts, each word in its middle. */
+.montage-source-switch {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.montage-source-switch > button {
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding-inline: var(--space-1);
+}
+
 .montage-source-switch {
   margin-block-end: var(--space-1);
+}
+
+/* A long name gives way to the count and the cross beside it, and is cut at its end. */
+.montage-folder-main {
+  max-width: 100%;
+}
+
+.montage-folder-main > .ui-button-label {
+  min-width: 0;
 }
 
 /* Adding one more stands where the next one will, its sign under the others'. */

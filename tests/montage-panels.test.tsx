@@ -1120,10 +1120,14 @@ describe('RecipePanel', () => {
     const user = userEvent.setup();
     await user.type(screen.getByRole('textbox', { name: /show more/iu }), 'a');
     expect(change).toHaveBeenLastCalledWith({ wish: 'a' });
-    await user.click(
-      screen.getByRole('checkbox', { name: "Don't repeat clips from earlier jobs" })
-    );
+    // What is set once stands behind one row, which says what is on.
+    const more = screen.getByRole('button', { name: /^More: .*No repeats/u });
+    expect(screen.queryByText('Repeats')).toBeNull();
+    await user.click(more);
+    await user.click(screen.getByRole('button', { name: 'Repeats: Avoid' }));
+    await user.click(await screen.findByText('Take clips from earlier jobs too'));
     expect(change).toHaveBeenLastCalledWith({ rememberAcrossJobs: false });
+    window.localStorage.clear();
   });
 
   it('asks for no rhythm that would blink: the fields stay inside what can be seen', async () => {
