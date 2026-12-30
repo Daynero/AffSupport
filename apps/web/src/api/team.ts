@@ -5934,6 +5934,9 @@ export const teamApi = {
   },
 
   async ensureRestitchedFolder(teamId: string): Promise<{ folderId: string; materialId: string }> {
+    // The same folder the server puts the variations of a catalog into (`catalog-variants.ts`).
+    if (isR2Space(teamId))
+      return createR2Folder(teamId, { name: 'Restitched', parentMaterialId: null, ensure: true });
     return invokeTeamFunction(
       'drive-ops/ensure-restitched-folder',
       { teamId },
