@@ -6588,6 +6588,7 @@ export const uk: Record<keyof typeof en, string> = {
   montageRhythmAuto: 'Авто, від {every} с',
   insertsNoMatch:
     'У відео не згадано того, що є в папках. Додайте інші папки або оберіть «З паузами».',
+  insertsNoneWished: 'Побажання прибрало всі кліпи. Змініть його або додайте інші папки.',
   insertsZoomCombo: 'Комбо-зум',
   insertsZoomAlternate: 'По черзі',
   insertsZoomIn: 'Наїзд',
@@ -6641,7 +6642,7 @@ export const uk: Record<keyof typeof en, string> = {
   insertsShare: '{folder} {percent} %',
   insertsShareMore: '{folder}: більше',
   insertsShareCount: '{asked} · {count} із {total}',
-  insertsShareShort: '{asked} · {count} із {total}: забракло кліпів',
+  insertsShareShort: '{asked} · {count} із {total}. Кліпів від 3 с там: {clips}',
   insertsShareApply: 'Замінити кліпи за побажанням',
   insertsShareKept: 'Решту вставок обрали ви: вони лишилися.',
   insertsWishUndone: 'Виконає кнопка внизу: «{words}»',

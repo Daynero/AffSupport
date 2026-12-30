@@ -126,3 +126,39 @@ it('ticks a tile by a press on its caption, not only on its picture', async () =
   fireEvent.click(within(grid).getByText('clip-1.mp4', { selector: '.team-explorer-tile-name' }));
   expect(tile.getAttribute('aria-pressed')).toBe('false');
 });
+
+it('keeps the whole name of a video, and its end apart, so two takes are told apart', async () => {
+  const name = (take: number) =>
+    `Турція ліки від болю в суглобах дідусь на кухні дубль ${take}.mp4`;
+  const listMaterials = vi.fn(async () => [1, 2].map(at => ({ ...clip(at), name: name(at) })));
+  render(
+    <TaskAttachmentPicker
+      teamId="team"
+      client={{ listMaterials, attachTaskMaterials: vi.fn() } as never}
+      attachedMaterialIds={new Set()}
+      onAdd={vi.fn()}
+      showVideoDetails
+      trigger={open => (
+        <button type="button" onClick={open}>
+          Open picker
+        </button>
+      )}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
+  const drawn = () =>
+    [...document.querySelectorAll('[title^="Турція"] [class$="-tail"]')].map(
+      tail => [tail.parentElement!.textContent, tail.textContent] as const
+    );
+  await vi.waitFor(() => expect(drawn()).toHaveLength(2));
+  const check = () =>
+    drawn().forEach(([whole, tail], at) => {
+      expect(whole).toBe(name(at + 1));
+      expect(tail).toContain(`${at + 1}.mp4`);
+    });
+  check();
+  fireEvent.click(screen.getByRole('radio', { name: 'Tiles' }));
+  await vi.waitFor(() => expect(document.querySelector('.team-task-picker-grid')).toBeTruthy());
+  await vi.waitFor(() => expect(drawn()).toHaveLength(2));
+  check();
+});

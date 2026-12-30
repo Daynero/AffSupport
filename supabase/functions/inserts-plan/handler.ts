@@ -135,12 +135,14 @@ export function parseInsertsPlanRequest(body: unknown): InsertsJobRequest {
       ? raw.expectedPrice
       : null;
   const language = text(raw.language, MAX_LANGUAGE);
+  const aboutIn = text(raw.aboutIn, MAX_LANGUAGE);
   return {
     plan: {
       folders,
       phrases,
       wish: text(raw.wish, INSERTS_WISH_MAX_CHARS) ?? '',
-      ...(language ? { language } : {})
+      ...(language ? { language } : {}),
+      ...(aboutIn ? { aboutIn } : {})
     },
     jobKey,
     voiceoverMs,
@@ -175,7 +177,8 @@ export interface InsertsPlanResult {
  * What a plan is about, as a digest: the words and their moments, the video's length, the wish,
  * and the folders with their descriptions, in whatever order they were sent. The number of
  * variations is not in it, nor is what the clips are called: a file added to a folder does not
- * make a paid reading a new one. Another word, folder, description or wish does.
+ * make a paid reading a new one, and neither does Soty in another language. Another word, folder,
+ * description or wish does.
  */
 export async function insertsPlanSubject(job: InsertsJobRequest): Promise<string> {
   const { folders, phrases, wish, language } = job.plan;

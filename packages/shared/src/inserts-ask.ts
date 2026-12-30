@@ -28,6 +28,8 @@ export interface InsertsPlanRequest {
   /** Free text, e.g. "місто 70%, природа 30%". */
   wish: string;
   language?: string;
+  /** The language the person reads Soty in: what a part is about is written in it. */
+  aboutIn?: string;
 }
 
 /** What Claude answers, validated by `parseInsertsAiPlan` before anything trusts it. */
@@ -133,8 +135,8 @@ the story goes on. Phrases about the same thing are one part, and so are those t
 the same thought on ("and that is not all"): the picture does not jump at a single word. Every
 phrase is in exactly one part. Of each part answer:
 - "first", "last": the numbers of its first and its last phrase.
-- "about": the thing that is spoken of there, in two to six words, in the language of the
-  voiceover.
+- "about": the thing that is spoken of there, in two to six words, in the language that
+  <about-language> names; without it, in the language of the voiceover.
 - "folders": the folder whose clips show it best, then up to two more whose clips show the same
   thing as well. When nothing shows it, one folder that would disturb the words least.
 - "fit": how the clips of the first folder stand to the words.
@@ -221,6 +223,12 @@ export function insertsPlanChoices(
   return choices;
 }
 
+/** The languages Soty speaks, as the model is told of them. */
+const ABOUT_LANGUAGES: ReadonlyMap<string, string> = new Map([
+  ['en', 'English'],
+  ['uk', 'Ukrainian']
+]);
+
 /** The user message: data only, every field bounded. */
 export function insertsPlanUserMessage(request: InsertsPlanRequest): string {
   const folders = insertsPlanChoices(request.folders)
@@ -237,7 +245,10 @@ export function insertsPlanUserMessage(request: InsertsPlanRequest): string {
     )
     .join('\n');
   const wish = request.wish.trim().slice(0, INSERTS_WISH_MAX_CHARS);
-  return `<folders>\n${folders}\n</folders>\n\n<voiceover>\n${phrases}\n</voiceover>\n\n<wish>${wish}</wish>`;
+  const about = ABOUT_LANGUAGES.get(request.aboutIn ?? '');
+  return `<folders>\n${folders}\n</folders>\n\n<voiceover>\n${phrases}\n</voiceover>\n\n<wish>${wish}</wish>${
+    about ? `\n\n<about-language>${about}</about-language>` : ''
+  }`;
 }
 
 // ---------------------------------------------------------------- the answer

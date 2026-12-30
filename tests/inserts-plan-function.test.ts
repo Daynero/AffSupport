@@ -9,6 +9,7 @@ import {
   INSERTS_PLAN_MAX_TOKENS,
   INSERTS_PLAN_MODEL,
   insertsPlanCall,
+  insertsPlanSubject,
   parseInsertsPlanRequest,
   planInsertsJob,
   type InsertsJobRequest
@@ -195,6 +196,16 @@ describe('inserts-plan request', () => {
     ]);
     expect(parsed.plan.wish).toBe('еротика 70');
     expect(parsed.jobKey).toBe('job-00000001');
+  });
+
+  it('reads the language of the page, and asks for no new payment when it changes', async () => {
+    const [plain, uk, en] = [{}, { aboutIn: 'uk' }, { aboutIn: 'en' }].map(more =>
+      parseInsertsPlanRequest({ ...body, ...more })
+    );
+    expect(plain.plan).not.toHaveProperty('aboutIn');
+    expect(uk.plan.aboutIn).toBe('uk');
+    const subjects = await Promise.all([plain, uk, en].map(insertsPlanSubject));
+    expect(new Set(subjects).size).toBe(1);
   });
 
   it('takes every folder a picked folder brings, named by its path, and no more', () => {

@@ -6616,6 +6616,7 @@ export const en = {
   montageRhythmAuto: 'Auto, from {every} s',
   insertsNoMatch:
     'The video names nothing the folders have. Add other folders or choose “With pauses”.',
+  insertsNoneWished: 'The wish leaves no clips to show. Change it or add other folders.',
   insertsZoomCombo: 'Combo zoom',
   insertsZoomAlternate: 'Alternating',
   insertsZoomIn: 'Push in',
@@ -6669,7 +6670,7 @@ export const en = {
   insertsShare: '{folder} {percent}%',
   insertsShareMore: '{folder}: more',
   insertsShareCount: '{asked} · {count} of {total}',
-  insertsShareShort: '{asked} · {count} of {total}: not enough clips',
+  insertsShareShort: '{asked} · {count} of {total}. Clips of 3 s or longer there: {clips}',
   insertsShareApply: 'Swap clips to match the wish',
   insertsShareKept: 'You chose the other inserts yourself, so they stayed.',
   insertsWishUndone: 'The button below will do this: “{words}”',

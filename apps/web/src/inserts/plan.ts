@@ -188,6 +188,8 @@ export function planRequest(input: {
   clips: readonly Pick<ClipFacts, 'folder' | 'name'>[];
   phrases: readonly SpokenPhrase[];
   language: string | null;
+  /** The language of the interface. */
+  aboutIn?: string;
 }): InsertsPlanRequest {
   const described = new Map(
     groupsOf(input.setup.folders).map(group => [group.id, group.description.trim()])
@@ -216,7 +218,8 @@ export function planRequest(input: {
     // What the wish says of blur, and of how much of a folder there is, is carried out here, for
     // nothing: the model is not told of it.
     wish: readWish(input.setup.wish, wishFolders(input.setup)).rest,
-    ...(input.language ? { language: input.language } : {})
+    ...(input.language ? { language: input.language } : {}),
+    ...(input.aboutIn ? { aboutIn: input.aboutIn } : {})
   };
 }
 

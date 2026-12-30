@@ -1960,6 +1960,13 @@ button.team-task-label-chip:hover:not(:disabled),
   width: 20px;
   height: 20px;
 }
+/* A block, so it has a width to be cut to: the end of a long name stays (`FileName`). */
+.team-task-picker-name {
+  display: block;
+  max-height: 2lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .team-task-picker-grid {
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
   gap: var(--space-2);
