@@ -57,11 +57,16 @@ const unset = (draft: Row, path: string): boolean => {
   return value === undefined || value === null || value === '';
 };
 
+const BUDGETS_RULE =
+  'Give one sum per campaign, each larger than the one before. For equal sums use budget_mode=single and max_budget.';
+
 /** What stands between a draft and its generation, in the words of the arguments. */
 const missingOf = (draft: LaunchDraft) =>
   assistantBlockedFields(draft).map(({ field, code }) => ({
     field: fieldName(field),
-    code: unset(draft as Row, field) ? 'NOT_SET' : code
+    code: unset(draft as Row, field) ? 'NOT_SET' : code,
+    // The one rule an agent cannot guess from the code: two equal sums look right to it.
+    ...(field === 'budgets' && draft.budgetMode === 'manual' ? { why: BUDGETS_RULE } : {})
   }));
 
 /** The sum of every campaign: a budget is given for one, and the person pays for all of them. */
@@ -773,7 +778,7 @@ const archiveLaunch: Tool = {
   name: 'archive_launch',
   title: 'Remove a Launch from the list',
   description:
-    'Puts a Launch into the archive: it leaves the list, its catalog stays in the files. There is no tool here to bring it back.',
+    'Puts a Launch into the archive: it leaves the list. A catalog, if it has one, stays in the files. There is no tool here to bring it back.',
   level: 'write',
   spaced: true,
   destructive: true,

@@ -362,6 +362,20 @@ describe('launches', () => {
     expect(read.settings).toEqual(changed.settings);
   });
 
+  it('says how to give equal budgets when the sums one by one are refused', async () => {
+    const made = await ok('create_launch', {
+      ...settings(),
+      campaigns: 2,
+      budget_mode: 'manual',
+      budgets: [50, 50]
+    });
+    expect(list(made.missing_before_generation)).toContainEqual({
+      field: 'budgets',
+      code: 'LAUNCH_BUDGET_INVALID',
+      why: expect.stringContaining('budget_mode=single')
+    });
+  });
+
   it('names a wrong value by the word the agent used', async () => {
     const answer = await refused('create_launch', {
       offer: 'Glory Casino',

@@ -325,6 +325,7 @@
 /* The level stands by the name, so the line under them has the whole width of a phone. */
 .account-agent-name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
