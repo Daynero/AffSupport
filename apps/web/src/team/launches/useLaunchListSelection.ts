@@ -1,27 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LaunchSummary } from '@video-compressor/shared';
+import { cardSelectionRange, cardShortcutBlocked } from '../useCardListSelection';
 import { useLaunchCopy } from './useLaunchCopy.js';
-export function launchSelectionRange(
-  ids: readonly string[],
-  anchor: string | null,
-  target: string
-): string[] {
-  const end = ids.indexOf(target),
-    start = anchor ? ids.indexOf(anchor) : -1;
-  return start < 0 || end < 0
-    ? [target]
-    : ids.slice(Math.min(start, end), Math.max(start, end) + 1);
-}
-export function launchShortcutBlocked(target: EventTarget | null): boolean {
-  return Boolean(
-    (target instanceof Element &&
-      target.closest(
-        'input,textarea,select,[contenteditable="true"],[role="textbox"],[role="combobox"]'
-      )) ||
-    document.querySelector('[role="dialog"],[role="menu"],[role="listbox"]') ||
-    window.getSelection()?.toString()
-  );
-}
 export function useLaunchListSelection({
   teamId,
   items,
@@ -76,7 +56,7 @@ export function useLaunchListSelection({
   const select = (id: string, checked: boolean, shift = false) => {
     const next = new Set(selected);
     for (const key of shift
-      ? launchSelectionRange(
+      ? cardSelectionRange(
           items.map(i => i.id),
           anchor.current,
           id
@@ -147,7 +127,7 @@ export function useLaunchListSelection({
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       const h = handlers.current;
-      if (event.defaultPrevented || event.repeat || h.open || launchShortcutBlocked(event.target))
+      if (event.defaultPrevented || event.repeat || h.open || cardShortcutBlocked(event.target))
         return;
       const command = (event.ctrlKey || event.metaKey) && !event.altKey;
       const key = event.key.toLowerCase();

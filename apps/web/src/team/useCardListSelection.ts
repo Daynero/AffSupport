@@ -1,12 +1,36 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import { launchSelectionRange, launchShortcutBlocked } from '../launches/useLaunchListSelection';
+
+/** What Shift takes: the run from the last ticked card to this one, or this one alone. */
+export function cardSelectionRange(
+  ids: readonly string[],
+  anchor: string | null,
+  target: string
+): string[] {
+  const end = ids.indexOf(target),
+    start = anchor ? ids.indexOf(anchor) : -1;
+  return start < 0 || end < 0
+    ? [target]
+    : ids.slice(Math.min(start, end), Math.max(start, end) + 1);
+}
+
+/** The keys belong to a field, an open menu or a window, or to text that is selected. */
+export function cardShortcutBlocked(target: EventTarget | null): boolean {
+  return Boolean(
+    (target instanceof Element &&
+      target.closest(
+        'input,textarea,select,[contenteditable="true"],[role="textbox"],[role="combobox"]'
+      )) ||
+    document.querySelector('[role="dialog"],[role="menu"],[role="listbox"]') ||
+    window.getSelection()?.toString()
+  );
+}
 
 /**
- * Selecting many tasks the way launches are selected: Shift extends from the last
- * ticked card, ⌘/Ctrl+A takes every loaded task, Escape clears, Delete asks to
- * delete the selection. Copy and paste stay with the task clipboard.
+ * Selecting many cards of a board (tasks, Studio projects) the way launches are selected:
+ * Shift extends from the last ticked card, ⌘/Ctrl+A takes every loaded one, Escape clears,
+ * Delete asks to delete the selection. Copy and paste stay with the board's own clipboard.
  */
-export function useTaskListSelection({
+export function useCardListSelection({
   ids,
   selected,
   setSelected,
@@ -17,7 +41,7 @@ export function useTaskListSelection({
   ids: readonly string[];
   selected: ReadonlySet<string>;
   setSelected: (next: ReadonlySet<string>) => void;
-  /** False for a viewer and while a task is open. */
+  /** False for a viewer and while one of them is open. */
   enabled: boolean;
   /** An element on the board: while the board is hidden the keys are not its to answer. */
   anchor?: RefObject<HTMLElement | null>;
@@ -26,7 +50,7 @@ export function useTaskListSelection({
   const last = useRef<string | null>(null);
   const select = (id: string, checked: boolean, shift = false) => {
     const next = new Set(selected);
-    for (const key of shift ? launchSelectionRange(ids, last.current, id) : [id]) {
+    for (const key of shift ? cardSelectionRange(ids, last.current, id) : [id]) {
       if (checked) next.add(key);
       else next.delete(key);
     }
@@ -43,7 +67,7 @@ export function useTaskListSelection({
         event.defaultPrevented ||
         event.repeat ||
         (anchor && (!anchor.current || anchor.current.closest('[hidden]'))) ||
-        launchShortcutBlocked(event.target)
+        cardShortcutBlocked(event.target)
       )
         return;
       const command = (event.ctrlKey || event.metaKey) && !event.altKey;

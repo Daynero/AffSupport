@@ -21,7 +21,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ComponentProps,
   type ReactNode
 } from 'react';
 import { readLaunchSeed, type LaunchSeed } from './launchSeed';
@@ -36,12 +35,10 @@ import {
   Play,
   Plus,
   Settings2,
-  Trash2,
-  type LucideIcon
+  Trash2
 } from 'lucide-react';
 import {
   LAUNCH_BATCH_MAX_ITEMS,
-  TEAM_TASK_NOTE_MAX,
   type LaunchDetail,
   type DurableLaunchBatch,
   type LaunchBatchCommand,
@@ -78,7 +75,8 @@ import {
 import { crossfadeLayout, leaveTo, navigateTo } from '../../lib/navigation';
 import { TaskDateFilterControl } from '../tasks/TaskDateFilter';
 import { trackTaskCreated } from '../tasks/taskAnalytics';
-import { useCreateTaskForThing } from '../tasks/useCreateTaskForThing';
+import { SelectionAct } from '../SelectionAct';
+import { briefOf, useCreateTaskForThing } from '../tasks/useCreateTaskForThing';
 import { TaskFiltersButton } from '../tasks/TaskFiltersButton';
 import { encodeDateFilter, parseStoredDateFilter, type TaskDateFilter } from '../tasks/useTasks';
 import { boundedText, persistedViewKey, usePersistedState } from '../persistedView';
@@ -798,14 +796,7 @@ function LaunchSpaceContent({
     const chosen = selectedRows;
     if (!chosen.length || creatingTask) return;
     rememberLaunchChipNames(teamId, chosen);
-    let note = '';
-    let fitted = 0;
-    for (const launch of chosen) {
-      const next = `${note && `${note}\n`}${launchUrl(teamId, launch.id)}`;
-      if (next.length > TEAM_TASK_NOTE_MAX) break;
-      note = next;
-      fitted += 1;
-    }
+    const { note, fitted } = briefOf(chosen.map(launch => launchUrl(teamId, launch.id)));
     const first = chipName(chosen[0]!);
     const title = (
       fitted > 1 ? t('launchesTaskTitleMany', { first, count: fitted - 1 }) : first
@@ -1084,27 +1075,6 @@ function LaunchSpaceContent({
         .catch(fail);
     }
   };
-  /** One act of the selection bar: its word hides on a narrow bar (CSS only); the name stays. */
-  const selectionAct = (
-    label: string,
-    Icon: LucideIcon,
-    onClick: () => void,
-    disabled: boolean,
-    props: Partial<ComponentProps<typeof Button>>
-  ) => (
-    <Button
-      size="sm"
-      variant="ghost"
-      className="team-board-selection-act"
-      aria-label={label}
-      disabled={disabled}
-      leading={<Icon {...ICON} />}
-      onClick={onClick}
-      {...props}
-    >
-      <span className="team-board-selection-act-label ui-selection-act-label">{label}</span>
-    </Button>
-  );
   // Everything the board shows first, read before any of it is shown (058): the cards, the
   // dictionaries their labels come from, and the batch block above them.
   const busy =
@@ -1494,33 +1464,33 @@ function LaunchSpaceContent({
               /* The batch's three acts on the bar, the rarer ones under "…" — the explorer's
                  way. The words go on a narrow bar (CSS only); the names stay. */
               <div ref={bulkAnchor} className="team-task-bulk">
-                {can('edit') &&
-                  selectionAct(
-                    t('launchesBulkGenerate', { count: eligible.length }),
-                    Play,
-                    () => void startBatch(),
-                    !eligible.length || batchSubmissionPending || batchLoading || awaited,
-                    {
-                      variant: 'primary',
-                      title: !eligible.length ? t('launchesBulkDraftsOnly') : undefined,
-                      loading: batchLoading || awaited
-                    }
-                  )}
-                {selectionAct(
-                  t('launchesBulkCopy', { count: selectedIds.size }),
-                  Copy,
-                  selection.copySelected,
-                  selection.busy,
-                  { color: 'neutral' }
+                {can('edit') && (
+                  <SelectionAct
+                    label={t('launchesBulkGenerate', { count: eligible.length })}
+                    icon={Play}
+                    onClick={() => void startBatch()}
+                    disabled={!eligible.length || batchSubmissionPending || batchLoading || awaited}
+                    variant="primary"
+                    title={!eligible.length ? t('launchesBulkDraftsOnly') : undefined}
+                    loading={batchLoading || awaited}
+                  />
                 )}
-                {can('delete') &&
-                  selectionAct(
-                    t('launchesArchiveSelected', { count: selectedIds.size }),
-                    Trash2,
-                    deleteSelected,
-                    deleteBarred,
-                    { color: 'error' }
-                  )}
+                <SelectionAct
+                  label={t('launchesBulkCopy', { count: selectedIds.size })}
+                  icon={Copy}
+                  onClick={selection.copySelected}
+                  disabled={selection.busy}
+                  color="neutral"
+                />
+                {can('delete') && (
+                  <SelectionAct
+                    label={t('launchesArchiveSelected', { count: selectedIds.size })}
+                    icon={Trash2}
+                    onClick={deleteSelected}
+                    disabled={deleteBarred}
+                    color="error"
+                  />
+                )}
                 <IconButton
                   size="sm"
                   label={t('teamTaskBulkActions')}

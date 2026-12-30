@@ -191,6 +191,13 @@ export function taskDeleteTitleKey(language: Language, count: number): Translati
   return category === 'few' ? 'teamTaskBulkDeleteTitleFew' : 'teamTaskBulkDeleteTitleMany';
 }
 
+/** «Видалити 3 монтажі?» — the Studio's own bulk delete question. */
+export function studioRemoveTitleKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'studioRemoveManyOne';
+  return category === 'few' ? 'studioRemoveManyFew' : 'studioRemoveMany';
+}
+
 /** 059 — "14 launches" beside a creative's emblem: "14 запусків", "2 запуски", "1 запуск". */
 export function launchCountKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);

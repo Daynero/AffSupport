@@ -18,7 +18,7 @@ import { navigateTo } from '../lib/navigation';
 import { privateCacheActor, registerPrivateCache } from '../team/private-cache-scope';
 import { LANDING_TOOL } from '../team/routes';
 import { useTeam } from '../team/TeamContext';
-import { useCreateTaskForThing } from '../team/tasks/useCreateTaskForThing';
+import { briefOf, useCreateTaskForThing } from '../team/tasks/useCreateTaskForThing';
 import { useStudioWork } from './activity';
 import { studioDevice } from './device';
 import { studioAttempt } from './diagnostics';
@@ -31,7 +31,8 @@ import { renameProject } from './project/useProject';
 import { studioAvailable } from './availability';
 import { useRecentLandings, type LandingCard } from './landings';
 import { takeStudioSeed } from './seed';
-import { StudioHome, type VideoViewer } from './StudioHome';
+import { StudioHome, type PanelPress, type VideoViewer } from './StudioHome';
+import { ProjectGone } from './useProjectBatch';
 import type { StudioTool } from './tools';
 
 /** The landing editor as the shell hands it over: lazy, and absent from a build without it. */
@@ -255,6 +256,7 @@ function Studio({
       navigateTo(routeFor(to === 'start' ? LANDING_TOOL : null), to === 'start'),
     [routeFor]
   );
+  const panelPress: PanelPress = useRef(null);
   const home = (landings?: readonly LandingCard[]) => (
     <Home
       teamId={teamId}
@@ -267,6 +269,7 @@ function Studio({
       work={work}
       routeFor={routeFor}
       landings={landings}
+      panelPress={panelPress}
     />
   );
 
@@ -289,6 +292,7 @@ function Studio({
         className="team-panel flex min-w-0 flex-col gap-4"
         aria-label={t('studioTitle')}
         hidden={Boolean(landing)}
+        onPointerDown={event => panelPress.current?.(event)}
       >
         {!openKey &&
           !landing &&
@@ -398,9 +402,11 @@ function Home({
   media,
   work,
   routeFor,
-  landings
+  landings,
+  panelPress
 }: {
   teamId: string;
+  panelPress: PanelPress;
   /** The last landings; absent in a build without the editor. */
   landings?: readonly LandingCard[] | undefined;
   shelf: 'ready' | null;
@@ -504,21 +510,27 @@ function Home({
     setAttempt(count => count + 1);
   };
 
+  const copyOf = async (summary: StudioProjectSummary) => {
+    const source = await store.open(summary.id);
+    if (!source) throw new ProjectGone();
+    const copy = tools.find(entry => entry.id === source.tool)?.copy;
+    const id = crypto.randomUUID();
+    const { state } = await store.save({
+      ...source,
+      id,
+      name: t('studioCopyName', { name: source.name }),
+      revision: 0,
+      createdAt: Date.now(),
+      data: copy ? await copy(source.data) : source.data
+    });
+    if (state !== 'saved') throw new Error('NOT_SAVED');
+    return id;
+  };
+
   const duplicate = async (summary: StudioProjectSummary) => {
     const log = studioAttempt('project', 'home');
     try {
-      const source = await store.open(summary.id);
-      if (!source) throw new Error('GONE');
-      const copy = tools.find(entry => entry.id === source.tool)?.copy;
-      const { state } = await store.save({
-        ...source,
-        id: crypto.randomUUID(),
-        name: t('studioCopyName', { name: source.name }),
-        revision: 0,
-        createdAt: Date.now(),
-        data: copy ? await copy(source.data) : source.data
-      });
-      if (state !== 'saved') throw new Error('NOT_SAVED');
+      await copyOf(summary);
       log('duplicated', 'success');
     } catch {
       log('duplicated', 'failed');
@@ -538,6 +550,27 @@ function Home({
   };
 
   const { canCreate: canCreateTask, create: createTask } = useCreateTaskForThing(teamId, 'studio');
+  const addressOf = (summary: StudioProjectSummary) =>
+    new URL(routeFor(summary.tool, summary.id), window.location.origin).href;
+  /** One task for several projects, the way «Запуски» make one: every address in its brief. */
+  const createTaskFor = async (chosen: readonly StudioProjectSummary[]) => {
+    const { note, fitted } = briefOf(chosen.map(addressOf));
+    const [first] = chosen;
+    if (!first) return false;
+    const made = await createTask({
+      name:
+        chosen.length > 1
+          ? t('launchesTaskTitleMany', { first: first.name, count: chosen.length - 1 })
+          : first.name,
+      address: note
+    });
+    if (made && fitted < chosen.length)
+      push({
+        tone: 'warning',
+        text: t('studioTaskNoteCut', { count: fitted, total: chosen.length })
+      });
+    return made;
+  };
 
   return (
     <StudioHome
@@ -565,14 +598,13 @@ function Home({
       onDuplicate={summary => void duplicate(summary)}
       onCreateTask={
         canCreateTask
-          ? summary =>
-              void createTask({
-                name: summary.name,
-                address: new URL(routeFor(summary.tool, summary.id), window.location.origin).href
-              })
+          ? summary => void createTask({ name: summary.name, address: addressOf(summary) })
           : undefined
       }
       onRemove={summary => void remove(summary)}
+      acts={{ copy: copyOf, remove: summary => store.remove(summary.id) }}
+      onCreateTaskFor={canCreateTask ? createTaskFor : undefined}
+      panelPress={panelPress}
     />
   );
 }
