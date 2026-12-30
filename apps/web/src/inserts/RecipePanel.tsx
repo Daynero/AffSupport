@@ -199,6 +199,8 @@ export interface RecipeFootProps extends RecipeFootInput {
   agent: ReactNode;
   /** The search for the old inserts asks and answers here, over the step that follows it. */
   search?: FindModel | null;
+  /** The same video in auto inserts, when it has no inserts to replace. */
+  onInserts?: () => void;
   /** Only the person can lay the clips, and there are clips: the step that takes there. */
   onLay?: (() => void) | null;
   /** What the foot stands in with the wish over it, so that the two move as one. */
@@ -215,7 +217,9 @@ function searchFoot(finding: FindModel | null, withheld: boolean) {
       ? ('confirm' as const)
       : state === 'ready' && price !== null
         ? ('find' as const)
-        : null;
+        : state === 'done' && finding.count === 0
+          ? ('none' as const)
+          : null;
   if (!outdated && !ask && !error) return null;
   return { outdated, ask, error, bare: withheld && price !== 0, price, missing: finding.missing };
 }
@@ -263,6 +267,7 @@ function Foot({
 export function RecipeFoot({
   agent,
   search = null,
+  onInserts,
   onLay = null,
   around,
   ...input
@@ -359,6 +364,16 @@ export function RecipeFoot({
           onPress={search!.run}
         />
       )}
+      {asks?.ask === 'none' && (
+        <>
+          <p className="montage-muted" role="status">
+            {t('reinsertNoInserts')}
+          </p>
+          <Button block color="primary" onClick={onInserts}>
+            {t('insertsPageTitle')}
+          </Button>
+        </>
+      )}
       {body?.kind === 'agent' && agent}
       {body?.kind === 'stopped' && (
         <Button block variant="soft" onClick={reading.retry}>
@@ -438,6 +453,8 @@ export interface RecipePanelProps extends RecipeFootProps {
   library: MediaLibrary;
   sights: SightsModel;
   onPick(what: 'video' | 'folder' | 'hook' | 'music'): void;
+  /** The same video in auto inserts, when it has no inserts to replace. */
+  onInserts(): void;
   /** The tool lays inserts on this montage by itself, now or since it was paid for once. */
   assisted: boolean;
   /** How many variations the montage has, the ones not shown among them. */
@@ -454,6 +471,7 @@ export function RecipePanel({
   library,
   sights,
   onPick,
+  onInserts,
   assisted,
   laid,
   onLay,
@@ -488,7 +506,7 @@ export function RecipePanel({
             library={library}
             id={setup.voice?.id ?? null}
             name={setup.voice?.name ?? null}
-            found={found ? found.count : null}
+            found={found?.count || null}
             onPick={() => onPick('video')}
           />
           {found && found.captionsUnsure && found.count > 0 && (
@@ -525,7 +543,7 @@ export function RecipePanel({
             <WishLines state={wished} onApply={onWished} />
           </div>
         )}
-        <RecipeFoot {...foot} search={search} onLay={onLay} around={dock} />
+        <RecipeFoot {...foot} search={search} onInserts={onInserts} onLay={onLay} around={dock} />
       </div>
     </>
   );
@@ -675,7 +693,7 @@ function Source({
   library: MediaLibrary;
   id: string | null;
   name: string | null;
-  /** How many old inserts the search found in it; null while it has not looked. */
+  /** How many old inserts the search found in it; null when none, or while it has not looked. */
   found: number | null;
   onPick(): void;
 }) {

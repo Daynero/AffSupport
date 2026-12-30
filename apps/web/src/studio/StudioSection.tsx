@@ -374,7 +374,10 @@ const Opened = memo(function Opened({
   routeFor: (tool: string | null, project?: string | null, shelf?: 'ready' | null) => string;
 }) {
   const { t } = useI18n();
-  const open = useCallback((id: string) => navigateTo(routeFor(tool.id, id)), [routeFor, tool.id]);
+  const open = useCallback(
+    (id: string, other: string = tool.id) => navigateTo(routeFor(other, id)),
+    [routeFor, tool.id]
+  );
   const close = useCallback(() => navigateTo(routeFor(null)), [routeFor]);
   const notFound = useNotFoundNotice();
   // An address of a project that is not there: back to the studio, and told once.

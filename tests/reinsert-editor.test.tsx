@@ -177,7 +177,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(data: InsertsProjectData, ready = 'Variations') {
+async function open(data: InsertsProjectData, ready = 'Variations', go = vi.fn()) {
   const store = projectStore(SCOPE);
   await store.save({
     id: PROJECT,
@@ -199,7 +199,7 @@ async function open(data: InsertsProjectData, ready = 'Variations') {
         shown
         store={store}
         media={fakeMedia()}
-        open={vi.fn()}
+        open={go}
         close={vi.fn()}
         gone={vi.fn()}
       />
@@ -288,6 +288,24 @@ describe('the editor in replace-inserts mode', () => {
     for (const word of ['Rhythm', 'Hook', 'Music']) expect(rows.queryByText(word)).toBeNull();
     expect(rows.getByText('Motion')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Find inserts/u })).toBeNull();
+  }, 30_000);
+
+  it('says that a video has no inserts, and leads to auto inserts with the same video', async () => {
+    const go = vi.fn();
+    const { found } = project();
+    const none = { ...found!, found: { ...found!.found, slots: [], doubtful: [] } };
+    const store = await open(project({ found: none }), 'Variations', go);
+    expect(await screen.findByText('No inserts were found in this video.')).toBeTruthy();
+    expect(screen.queryByText('0 inserts')).toBeNull();
+    const button = screen.getByRole('button', { name: 'Auto inserts' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(go).toHaveBeenCalled());
+    // One new montage for two presses; this one stays as it is.
+    expect(go.mock.calls).toEqual([[expect.any(String), 'inserts']]);
+    const made = await store.open<InsertsProjectData>(go.mock.calls[0]![0] as string);
+    expect(made).toMatchObject({ tool: 'inserts', data: { recipe: { voice: RECIPE.voice } } });
+    expect(await store.open(PROJECT)).toMatchObject({ tool: 'reinsert' });
   }, 30_000);
 
   it('offers to find the places, with the price, before they were found', async () => {
