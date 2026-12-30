@@ -142,7 +142,11 @@ function driveResponders() {
     'drive-ops/restore-as-actor'
   ])
     transport.functions.set(route, () => operation);
-  for (const route of ['drive-ops/ensure-upload-folder', 'drive-ops/ensure-task-drop-folder'])
+  for (const route of [
+    'drive-ops/ensure-upload-folder',
+    'drive-ops/ensure-task-drop-folder',
+    'drive-ops/ensure-restitched-folder'
+  ])
     transport.functions.set(route, () => ({
       folderId: 'drive-folder',
       materialId: FOLDER,
@@ -360,7 +364,8 @@ async function runEveryOperation(teamId: string) {
     ),
     ensureUploadFolder: await record(() =>
       teamApi.ensureUploadFolder(teamId, { name: 'Dropped', parentMaterialId: FOLDER })
-    )
+    ),
+    ensureRestitchedFolder: await record(() => teamApi.ensureRestitchedFolder(teamId))
   };
 }
 
@@ -387,7 +392,8 @@ describe('a Drive space calls what it called before 057', () => {
       preview: ['function:drive-transfer#media'],
       thumbnail: ['function:drive-transfer#thumbnail_session'],
       createFolder: ['function:drive-ops/ensure-upload-folder'],
-      ensureUploadFolder: ['function:drive-ops/ensure-upload-folder']
+      ensureUploadFolder: ['function:drive-ops/ensure-upload-folder'],
+      ensureRestitchedFolder: ['function:drive-ops/ensure-restitched-folder']
     });
     // The same answers as before, too: the grant is rewritten onto the public address.
     expect(ran.upload.value).toEqual(operation);
@@ -451,7 +457,8 @@ describe('an R2 space never reaches Drive', () => {
       preview: [],
       thumbnail: [],
       createFolder: ['function:space-storage/materials/mutate'],
-      ensureUploadFolder: ['function:space-storage/materials/mutate']
+      ensureUploadFolder: ['function:space-storage/materials/mutate'],
+      ensureRestitchedFolder: ['function:space-storage/materials/mutate']
     });
     // Every space-storage request declares the capability.
     expect(
