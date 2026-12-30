@@ -8608,3 +8608,9 @@ receipts already written may name it.
 Adds the view `public.analytics_crew_spaces` and the column `trial` at the end of
 `public.analytics_billing_invoices`. To take it out, run
 `supabase/rollback/20270423130000_team_trial_analytics.sql`, before that of 20270423110000.
+
+## 20270425100000 — the history of a space refuses people who are not in it
+
+Changes one condition of `public.list_team_audit_events`; no row and no grant changes. Taking it out
+(`supabase/rollback/20270425100000_team_audit_membership.sql`) opens the history of every space to any
+signed-in person who knows its id, so do it only if an owner or an admin is refused.
