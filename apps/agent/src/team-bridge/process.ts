@@ -106,6 +106,12 @@ export interface TeamProcessDelegateResult {
    * hands it to the finalize call, which records it on the transcript companion and the video.
    */
   audioFingerprint?: string;
+  /**
+   * Called once when the run has ended, before `cleanup`. `again`: the file did not get into the
+   * space and the same run may be asked for once more, so a tool that takes long to make it may
+   * keep it for that.
+   */
+  settle?: (again: boolean) => Promise<void>;
 }
 
 export type TeamProcessDelegate = (
@@ -382,6 +388,9 @@ export class TeamProcessBridge {
     const transfer = execution?.transfer ?? this.#transfer;
     let downloaded: DownloadedTeamSource | null = null;
     let cleanupOutput: (() => Promise<void>) | null = null;
+    let settleOutput: TeamProcessDelegateResult['settle'];
+    /** Whether a file that was made is worth keeping for the same run asked for again. */
+    let again = false;
     // Nothing reaches Drive before the upload call: a failure while this is
     // false is provably before any output exists (see ProcessFailure).
     let uploadStarted = false;
@@ -453,9 +462,11 @@ export class TeamProcessBridge {
           });
         }
       });
+      // First of all: a run stopped at this very moment still lets go of what it was given.
+      cleanupOutput = output?.cleanup ?? null;
+      settleOutput = output?.settle;
       throwIfAborted(controller.signal);
       validateDelegateResult(output);
-      cleanupOutput = output.cleanup ?? null;
 
       await execution?.authorize();
       throwIfAborted(controller.signal);
@@ -503,6 +514,14 @@ export class TeamProcessBridge {
               stage: 'uploading',
               progress: 70 + clampProgress(ratio * 100) * 0.25
             });
+          },
+          onWaiting: waiting => {
+            this.#events.update(request.operationId, { stage: 'uploading', waiting });
+            if (waiting)
+              diagnostics.record('team', 'upload_waiting', {
+                operationId: request.operationId,
+                tool: request.toolId
+              });
           }
         },
         controller.signal
@@ -535,6 +554,7 @@ export class TeamProcessBridge {
           );
         }
       }
+      again = result.state === 'failed';
       // The finalize reply is authoritative. A late local abort cannot undo
       // cloud success or rewrite an already committed terminal outcome.
       const sourceLanguage = output.sourceLanguage;
@@ -578,6 +598,8 @@ export class TeamProcessBridge {
         code !== PROCESS_INTERRUPTED &&
         code !== 'PROCESS_RESULT_UNCERTAIN' &&
         code !== 'PERMISSION_DENIED';
+      // A file the storage would not know again, or that cannot be sent clean, is made anew.
+      again = !canceled && code !== 'CHECKSUM_MISMATCH' && code !== 'METADATA_STRIP_FAILED';
       // Never log provider bodies, credentials, source paths or raw error stacks.
       // The same safe code is carried by the operation snapshot for diagnosis.
       if (!canceled) console.error('[team-process] failed:', code);
@@ -610,6 +632,7 @@ export class TeamProcessBridge {
       if (active.lapse) clearTimeout(active.lapse);
       active.lapse = null;
       active.watchdog = null;
+      await settleOutput?.(again).catch(() => undefined);
       await cleanupOutput?.().catch(() => undefined);
       await downloaded?.cleanup().catch(() => undefined);
     }

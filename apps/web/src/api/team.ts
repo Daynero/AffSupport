@@ -1085,6 +1085,19 @@ async function envelopeFromInvokeError(error: unknown): Promise<unknown> {
   }
 }
 
+/**
+ * The gateway answered for a function that was not there: it was being laid out anew, or was
+ * restarted. Its body is the gateway's own, so it is a lost link and not an answer of Soty's.
+ */
+function gatewayAlone(error: unknown, payload: unknown): boolean {
+  const response = (error as { context?: unknown } | null)?.context;
+  return (
+    response instanceof Response &&
+    [502, 503, 504].includes(response.status) &&
+    (payload as { ok?: unknown } | null)?.ok === undefined
+  );
+}
+
 export async function invokeTeamFunction<T>(
   functionName: string,
   body: Record<string, unknown>,
@@ -1124,6 +1137,8 @@ export async function invokeTeamFunction<T>(
   const { payload, parsed, invokeError } = options.recoverRejectedSession
     ? await withFreshSession(() => invoke(), { signal: options.signal, retryWithToken: invoke })
     : await invoke();
+  if (gatewayAlone(invokeError, payload))
+    throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
   if (invokeError && payload === null) {
     // A transport failure carries no envelope at all; that alone is retryable.
     if (invokeError instanceof FunctionsFetchError)
@@ -5813,14 +5828,15 @@ export const teamApi = {
   async requestDownload(
     teamId: string,
     materialId: string,
-    consumer: 'browser' | 'agent'
+    consumer: 'browser' | 'agent',
+    signal?: AbortSignal
   ): Promise<TeamDownloadGrantResult> {
     if (isR2Space(teamId)) {
       // 057: the files host streams any size with Range, so the browser takes every R2 file. The
       // agent trades a ticket for the same address at space-storage `/agent/source` (T033).
       if (consumer === 'agent') {
         if (!publicConfig.ok) throw new TeamApiError('INVALID_RESPONSE', false);
-        const issued = await spaceStorageApi.agentDownloadGrant(teamId, materialId);
+        const issued = await spaceStorageApi.agentDownloadGrant(teamId, materialId, signal);
         return {
           kind: 'agent',
           fileName: issued.fileName,

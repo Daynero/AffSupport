@@ -15,15 +15,18 @@ import {
   INSERTS_CAPTIONS_MAX_TRACK_BYTES,
   INSERTS_RUN_MAX_BODY_BYTES,
   parseInsertsCaptionsUpload,
+  parseInsertsRunMontage,
   type InsertsCaptionsUpload
 } from '@video-compressor/shared';
 import { parseInsertsAnalyzeRequest, type InsertsAnalyzer } from './analyze.js';
 import type { InsertsCaptionsStore } from './captions-store.js';
+import type { KeptMovies } from './kept-movies.js';
 
 export interface InsertsRoutesDeps {
   local?: LocalMovieExports;
   analyzer: Pick<InsertsAnalyzer, 'start' | 'status' | 'cancel'>;
   captions: Pick<InsertsCaptionsStore, 'put'>;
+  kept?: Pick<KeptMovies, 'forget'>;
   acceptingNewTasks: () => boolean;
 }
 
@@ -93,6 +96,18 @@ export function registerInsertsRoutes(app: FastifyInstance, deps: InsertsRoutesD
       }
     });
   }
+  // A montage was deleted, or a video of it turned out to be in the space: nothing of it waits.
+  app.post<{ Body?: unknown }>('/api/inserts/kept/forget', async (request, reply) => {
+    const body = request.body as { id?: unknown; variation?: unknown } | null | undefined;
+    const montage = parseInsertsRunMontage({ id: body?.id, variation: body?.variation ?? 0 });
+    if (!montage) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    await deps.kept?.forget(
+      montage.id,
+      body?.variation === undefined ? undefined : montage.variation
+    );
+    return { forgotten: true };
+  });
+
   app.post<{ Body?: unknown }>('/api/inserts/analyze', async (request, reply) => {
     if (!deps.acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
     const input = parseInsertsAnalyzeRequest(request.body);

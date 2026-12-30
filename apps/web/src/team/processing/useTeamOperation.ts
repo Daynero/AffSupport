@@ -43,6 +43,7 @@ interface TeamOperationSseEvent {
     state: 'running' | 'succeeded' | 'failed' | 'canceled';
     stage: string;
     progress: number;
+    waiting?: boolean;
     errorCode: string | null;
     updatedAt: string;
   }>;
@@ -159,7 +160,11 @@ export function useTeamOperation(input: {
       setLocalState(local.state);
       setLocalErrorCode(local.errorCode);
       setObservedAt(local.updatedAt);
-      setLocalProgress({ stage: local.stage, progress: local.progress });
+      setLocalProgress({
+        stage: local.stage,
+        progress: local.progress,
+        waiting: local.waiting
+      });
       if (local.state !== 'running') void refetch();
     }
   });

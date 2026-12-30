@@ -43,6 +43,8 @@ export function labelKey(input: {
   rendering: boolean;
   stopping: boolean;
   disconnected: boolean;
+  /** The storage is away, and the app asks it again. */
+  waiting?: boolean;
   /** The job is a stitch, and not a render. */
   stitching?: boolean;
 }): TranslationKey {
@@ -54,7 +56,9 @@ export function labelKey(input: {
       : stage === 'downloading'
         ? 'studioDownload'
         : stage === 'uploading'
-          ? 'studioUpload'
+          ? input.waiting
+            ? 'studioUploadWaits'
+            : 'studioUpload'
           : stage === 'finalizing' || stage === 'completed'
             ? 'studioVerify'
             : input.stitching && stage === 'processing'
@@ -219,6 +223,7 @@ export function useMovieProgress(
       rendering: rendering !== null,
       stopping: stoppingNow,
       disconnected,
+      waiting: cloud.localProgress?.waiting,
       stitching: Boolean(job?.source)
     })
   );

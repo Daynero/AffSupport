@@ -49,6 +49,7 @@ export function InsertsExport({
   const { id: projectId } = project;
   const made = useMovieExport({
     ...options,
+    projectId,
     onStitchEnd: useCallback(({ id }: { id: string }) => endStitch(projectId, id), [projectId])
   });
   // «Stitch» of the home's shelf: this project made the video, so its queue stitches it.

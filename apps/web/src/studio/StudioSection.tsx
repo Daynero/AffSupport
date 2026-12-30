@@ -31,6 +31,7 @@ import type { ProjectStore, StudioProjectSummary } from './project/types';
 import { renameProject } from './project/useProject';
 import { studioAvailable } from './availability';
 import { useRecentLandings, type LandingCard } from './landings';
+import { forgetKeptMovies } from './export/kept';
 import { takeStudioSeed } from './seed';
 import { StudioHome, type PanelPress, type VideoViewer } from './StudioHome';
 import { ProjectGone } from './useProjectBatch';
@@ -555,10 +556,16 @@ function Home({
     }
   };
 
+  /** With the finished videos of it that this computer keeps after a failed upload. */
+  const removeProject = async ({ id }: StudioProjectSummary) => {
+    await store.remove(id);
+    forgetKeptMovies(id);
+  };
+
   const remove = async (summary: StudioProjectSummary) => {
     const log = studioAttempt('project', 'home');
     try {
-      await store.remove(summary.id);
+      await removeProject(summary);
       log('deleted', 'success');
     } catch {
       log('deleted', 'failed');
@@ -619,7 +626,7 @@ function Home({
           : undefined
       }
       onRemove={summary => void remove(summary)}
-      acts={{ copy: copyOf, remove: summary => store.remove(summary.id) }}
+      acts={{ copy: copyOf, remove: removeProject }}
       onCreateTaskFor={canCreateTask ? createTaskFor : undefined}
       panelPress={panelPress}
     />

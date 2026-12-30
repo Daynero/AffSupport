@@ -6735,6 +6735,7 @@ export const en = {
   studioStitchSettle: 'Set up stitching',
   studioStitchUpdate: 'Update Soty to stitch on this computer.',
   studioUpload: 'Uploading',
+  studioUploadWaits: 'Upload is waiting for the connection',
   studioVerify: 'Verifying file',
   studioStopping: 'Stopping…',
   studioDownload: 'Downloading from space',

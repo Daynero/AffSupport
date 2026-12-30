@@ -92,6 +92,32 @@ export interface InsertsRunOptions {
    * captions burned into the old inserts over the new ones (`captions`; null: none were found).
    */
   reinsert?: { fps: number; captions: BurnedCaptions | null };
+  /**
+   * Whose video this is, for a run in the space: the app keeps the finished file of a run whose
+   * upload failed, and gives it to the same variation asked for again. Absent, nothing is kept.
+   */
+  montage?: InsertsRunMontage;
+}
+
+export interface InsertsRunMontage {
+  /** The project. */
+  id: string;
+  /** Which of its variations, from 0. */
+  variation: number;
+}
+
+/** A montage as sent, or null: without a good one nothing is kept, and the run goes on. */
+export function parseInsertsRunMontage(value: unknown): InsertsRunMontage | null {
+  const row = record(value);
+  return row &&
+    typeof row.id === 'string' &&
+    /^[A-Za-z0-9-]{1,64}$/u.test(row.id) &&
+    typeof row.variation === 'number' &&
+    Number.isInteger(row.variation) &&
+    row.variation >= 0 &&
+    row.variation < 1000
+    ? { id: row.id, variation: row.variation }
+    : null;
 }
 
 /** The frame rates a replaced video may have. */
@@ -332,6 +358,7 @@ export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null
     if (r.captions !== null && !captions) return null;
     reinsert = { fps, captions };
   }
+  const montage = parseInsertsRunMontage(row.montage);
   return {
     placements,
     clips,
@@ -341,7 +368,8 @@ export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null
     musicVolume,
     crf,
     captionsId,
-    ...(reinsert ? { reinsert } : {})
+    ...(reinsert ? { reinsert } : {}),
+    ...(montage ? { montage } : {})
   };
 }
 

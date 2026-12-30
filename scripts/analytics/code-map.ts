@@ -1540,6 +1540,23 @@ function build(): Record<string, CodeLocation> {
     check:
       'One started and one terminal record per encoder attempt, correlated by operationId and attempt. Stage fallback means the VideoToolbox pass failed with encoder_unavailable or ffmpeg_exit and libx264 ran next as attempt 2; failed carries the closed reason (spawn_failed, stalled, interrupted, file_error, encoder_unavailable, ffmpeg_exit). A started record with no terminal after it is an unknown outcome, not a failure.'
   };
+  map['journal:team:upload_waiting'] = {
+    files: ['apps/agent/src/team-bridge/r2-transfer.ts', 'apps/agent/src/team-bridge/process.ts'],
+    check:
+      'The storage did not answer (a broken link, 502, 503 or 504) and the upload began to ask it again; one record per pause, correlated by operationId. It is not a failure: process_terminal of the same operationId says whether the pause outlasted the forty seconds of waiting.'
+  };
+  const keptMovie = {
+    files: [
+      'apps/agent/src/inserts/kept-movies.ts',
+      'apps/agent/src/inserts/delegate.ts',
+      'apps/web/src/inserts/useMovieExport.ts'
+    ],
+    check:
+      'A finished video whose upload failed is kept for the same variation asked for again (movie_kept), and that run takes it without rendering (kept_movie_used). A repeat after movie_kept without kept_movie_used rendered again: the montage was edited, a day passed, the limit of space was reached or the file was cleared. movie_not_kept means the file could not be put aside, most often a full disk, and the repeat renders. None of them is an outcome of the run.'
+  };
+  map['journal:team:movie_kept'] = keptMovie;
+  map['journal:team:kept_movie_used'] = keptMovie;
+  map['journal:team:movie_not_kept'] = keptMovie;
   map['journal:team:reinsert_scan'] = {
     files: ['apps/agent/src/reinsert/scan.ts', 'apps/web/src/inserts/useFinding.ts'],
     check:

@@ -1242,6 +1242,66 @@ describe('team processing orchestration and SSE state', () => {
     expect(events.snapshot().operations[0]).toMatchObject({ state: 'failed', errorCode: code });
   });
 
+  it.each([
+    ['is in the space', null, false],
+    ['was not taken by the storage', 'STORAGE_UNAVAILABLE', true],
+    ['was damaged on the way', 'CHECKSUM_MISMATCH', false]
+  ])('settles a finished file once, before it is cleaned up: it %s', async (_, code, again) => {
+    const workspace = await temporaryRoot();
+    const file = path.join(workspace, 'out.mp4');
+    await writeFile(file, 'movie');
+    const events = new TeamOperationEvents();
+    const seen: string[] = [];
+    const waits: unknown[] = [];
+    const bridge = new TeamProcessBridge({
+      events,
+      transfer: {
+        downloadSource: async () => ({
+          workspace,
+          file,
+          sizeBytes: 5,
+          sourceVersion: null,
+          sourceChecksum: null,
+          cleanup: async () => undefined
+        }),
+        uploadResult: async request => {
+          const waiting = () => events.snapshot().operations[0]?.waiting;
+          request.onWaiting?.(true);
+          waits.push(waiting());
+          // A part that did arrive does not end the waiting of the others.
+          request.onProgress?.(1, 2);
+          waits.push(waiting());
+          request.onWaiting?.(false);
+          waits.push(waiting());
+          request.onWaiting?.(true);
+          if (code) throw new Error(code);
+          return {
+            operationId: request.operationId,
+            state: 'succeeded',
+            materialId: 'm',
+            reused: false
+          };
+        }
+      },
+      delegates: {
+        compressor: async () => ({
+          file,
+          mimeType: 'video/mp4',
+          sizeBytes: 5,
+          settle: async again => void seen.push(`settle:${again}`),
+          cleanup: async () => void seen.push('cleanup')
+        })
+      }
+    });
+    const run = bridge.process(processRequest());
+    if (code) await expect(run).rejects.toThrow(code);
+    else await expect(run).resolves.toMatchObject({ state: 'succeeded' });
+    expect(seen).toEqual([`settle:${again}`, 'cleanup']);
+    expect(waits).toEqual([true, true, undefined]);
+    // An end is not a waiting, however it came.
+    expect(events.snapshot().operations[0]).not.toHaveProperty('waiting');
+  });
+
   it('says a full disk by its name for an export of inserts, wherever it filled up', async () => {
     const events = new TeamOperationEvents();
     const bridge = new TeamProcessBridge({

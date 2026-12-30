@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BurnedCaptions, TeamErrorCode } from '@video-compressor/shared';
 import { request, requestBody } from '../api/client';
 import { isLinkBreak, OVER_LINK_WAIT_MS, overLink } from '../api/over-link';
+import { overPause } from '../api/over-pause';
 import { spaceStorageApi } from '../api/space-storage';
 import { teamApi, TeamApiError } from '../api/team';
 import { useToasts } from '../components/toast';
@@ -49,6 +50,7 @@ import { studioDevice } from '../studio/device';
 import { studioAttempt } from '../studio/diagnostics';
 import type { VoiceoverAnalysis } from './api';
 import { appendJournal, exportOutputName, exportUses } from './job';
+import { forgetKeptMovies } from '../studio/export/kept';
 import { exportFailure, RUN_ERROR_KEYS } from './plan';
 import { RESULTS_LIMIT } from './project';
 import { assertAppBlurs, handOverRender, renderRunOf, startSpaceRender } from './render';
@@ -68,6 +70,8 @@ export interface Ledger {
 
 export interface MovieExportOptions {
   teamId: string;
+  /** The app keeps a finished video whose upload failed under this name. */
+  projectId?: string;
   /** The key the clip journal is kept under. */
   scope: string;
   montage: Pick<MontageHandle, 'snapshot' | 'docs'>;
@@ -107,6 +111,17 @@ const agentHas = async (url: string) => {
 /** What the finished video of an export goes by: its file in the space, or the export itself. */
 const madeAs = ({ id, target, result }: MovieRecord): string | null =>
   result.state !== 'done' ? null : target === 'local' ? id : (result.materialId ?? null);
+
+/** A short print of a value (FNV-1a): it tells an edited montage, and guards nothing. */
+function printOf(value: unknown): string {
+  let hash = 0x811c9dc5;
+  for (const char of JSON.stringify(value))
+    hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0;
+  return hash.toString(36);
+}
+
+/** How long the space is asked how a run ended that the app says failed. */
+const FOUND_OUT_STEPS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
 
 /** How long a stopped job of the app may take to clear up after itself. */
 const LET_GO_MS = 15_000;
@@ -314,15 +329,27 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       try {
         const now = live.current;
         let final = result;
+        // The app may have lost only the answer: the space says whether the video is there.
+        if (result.state === 'failed' && active.target === 'space' && !active.source) {
+          const operation = await overPause(() => teamApi.getOperation(now.teamId, active.id), {
+            signal: lifetime.current?.signal,
+            steps: FOUND_OUT_STEPS_MS
+          }).catch(() => null);
+          if (operation?.state === 'succeeded' && operation.resultMaterialId)
+            final = { state: 'done', name: '', materialId: operation.resultMaterialId };
+        }
         // The clips used are written down for «do not repeat», for a file in the space and for
         // one on this computer alike.
         const used = uses.current.get(active.id);
-        if (result.state === 'done' && used) appendJournal(now.scope, used);
+        if (final.state === 'done' && used) appendJournal(now.scope, used);
         uses.current.delete(active.id);
-        if (result.state === 'done' && result.materialId) {
+        if (final.state === 'done' && final.materialId) {
+          // It is in the space: a video kept after a failed upload is of no use now.
+          if (now.projectId) forgetKeptMovies(now.projectId, active.index);
           try {
-            const [material] = await spaceStorageApi.readMaterials(now.teamId, [result.materialId]);
-            if (material?.id === result.materialId) final = { ...result, name: material.name };
+            const { materialId } = final;
+            const [material] = await spaceStorageApi.readMaterials(now.teamId, [materialId]);
+            if (material?.id === materialId) final = { ...final, name: material.name };
           } catch {
             /* keep the exact result id for an explicit readback */
           }
@@ -421,6 +448,52 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     }
   };
 
+  /**
+   * Before a variation goes to the space again, its failed runs are closed there: one whose
+   * answer was lost must not put its file beside the new one later. True when a run had put it
+   * there after all: that is the result, and nothing is made again.
+   */
+  const settleEarlier = async (
+    item: WaitingRender,
+    outputName: string,
+    made: string,
+    signal: AbortSignal
+  ): Promise<boolean> => {
+    const now = live.current;
+    const earlier = now.ledger.results.filter(
+      ({ index, target, source, result }) =>
+        index === item.variation && target === 'space' && !source && result.state === 'failed'
+    );
+    let found = false;
+    for (const run of earlier) {
+      const operation = await overPause(() => teamApi.cancelOperation(now.teamId, run.id), {
+        signal
+      }).catch((caught: unknown) => {
+        signal.throwIfAborted();
+        // It never became a run, or is not this person's: nothing of it can come later.
+        if (['NOT_FOUND', 'PERMISSION_DENIED'].includes(teamErrorCodeOf(caught) ?? '')) return null;
+        throw caught;
+      });
+      if (operation?.state !== 'succeeded' || !operation.resultMaterialId) continue;
+      const outcome = {
+        state: 'done',
+        name: outputName,
+        materialId: operation.resultMaterialId
+      } as const;
+      // Edited since: that file is the earlier montage, and the new one is still to be made.
+      if (run.made !== made) {
+        record(run, outcome, false);
+        continue;
+      }
+      found = true;
+      preparingNow.current = null;
+      if (mounted.current) setPreparing(null);
+      activeJob.current = run;
+      await finish(run, outcome);
+    }
+    return found;
+  };
+
   // ------------------------------------------------------------ one variation, up to its job
 
   /** Prepares one variation and hands it over; the end of the job is the observer's. */
@@ -478,6 +551,10 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         reinsert: now.reinsert,
         facts: key => now.media.facts(key),
         signal: controller.signal,
+        montage:
+          now.projectId && item.target === 'space'
+            ? { id: now.projectId, variation: item.variation }
+            : undefined,
         onGrants: (count, total) => progress({ count, total })
       });
       const outputName = exportOutputName(
@@ -490,7 +567,12 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
 
       if (item.target === 'local') {
         await orStopped(letGo.current, controller.signal);
-        const source = await teamApi.requestDownload(now.teamId, voice.id, 'agent');
+        const source = await teamApi.requestDownload(
+          now.teamId,
+          voice.id,
+          'agent',
+          controller.signal
+        );
         if (source.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
         controller.signal.throwIfAborted();
         const { grant, transferUrl } = source;
@@ -517,8 +599,12 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       // Several variations go to one folder; a name already there gets a number, never a refusal.
       // The picker names the space root 'root'; the server wants the root folder's real id.
       const destinationId =
-        destination.id === 'root' ? await teamApi.spaceRoot(now.teamId) : destination.id;
+        destination.id === 'root'
+          ? await overPause(() => teamApi.spaceRoot(now.teamId), { signal: controller.signal })
+          : destination.id;
       if (!destinationId) throw new Error('INSERTS_DESTINATION_MISSING');
+      const made = printOf([voice.id, item.doc]);
+      if (await settleEarlier(item, outputName, made, controller.signal)) return;
       const started = await startSpaceRender({
         teamId: now.teamId,
         videoId: voice.id,
@@ -529,7 +615,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         idempotencyKey: attempt.id,
         toolContract: now.toolContract
       });
-      const active: MovieJob = { ...attempt, id: started.operationId };
+      const active: MovieJob = { ...attempt, id: started.operationId, made };
       uses.current.set(active.id, used);
       handedOver = true;
       accepted(active);

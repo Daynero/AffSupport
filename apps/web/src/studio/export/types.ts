@@ -90,6 +90,8 @@ export interface MovieJob {
    * person's other computers too. Absent in a job from before that.
    */
   device?: string;
+  /** The render's in the space: a print of what it was made from, to know a montage edited since. */
+  made?: string;
   /** The render's: the finished video is stitched next, like this. */
   stitch?: StitchAsk;
   /** The stitch's: the finished video it is made from, and how. Absent in a render. */

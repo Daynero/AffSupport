@@ -49,6 +49,31 @@ describe('team edge error transport', () => {
     });
   });
 
+  it.each([502, 503, 504])(
+    'takes the own words of the gateway (%i) for a lost link, not for an answer',
+    async status => {
+      invoke.mockResolvedValue(
+        httpFailure(status, {
+          message: 'An invalid response was received from the upstream server'
+        })
+      );
+      await expect(invokeTeamFunction('space-storage', {}, anything)).rejects.toMatchObject({
+        code: 'TEAM_TRANSPORT_UNAVAILABLE',
+        retryable: true
+      });
+    }
+  );
+
+  it('keeps what Soty itself says under the same status', async () => {
+    invoke.mockResolvedValue(
+      httpFailure(503, { ok: false, error: { code: 'STORAGE_UNAVAILABLE', retryable: false } })
+    );
+    await expect(invokeTeamFunction('space-storage', {}, anything)).rejects.toMatchObject({
+      code: 'STORAGE_UNAVAILABLE',
+      retryable: false
+    });
+  });
+
   it('preserves a permission refusal rather than reporting storage trouble', async () => {
     invoke.mockResolvedValue(
       httpFailure(403, { ok: false, error: { code: 'PERMISSION_DENIED', retryable: false } })
@@ -82,7 +107,7 @@ describe('team edge error transport', () => {
     });
 
     await expect(invokeTeamFunction('catalog-sync', {}, anything)).rejects.toMatchObject({
-      code: 'DRIVE_UNAVAILABLE',
+      code: 'TEAM_TRANSPORT_UNAVAILABLE',
       retryable: true
     });
   });

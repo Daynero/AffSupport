@@ -232,6 +232,134 @@ const uploadRequest = (overrides: Record<string, unknown> = {}) => ({
   ...overrides
 });
 
+/** The gateway while the functions behind it are being restarted: `times` answers per path. */
+function restarting(cloud: ReturnType<typeof fakeCloud>, answer: () => Response, times: number) {
+  const asked = new Map<string, Record<string, unknown>[]>();
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const { pathname } = new URL(String(input));
+    if (init?.method === 'POST') {
+      const step = pathname.slice(pathname.lastIndexOf('/') + 1);
+      const seen = asked.get(step) ?? [];
+      asked.set(step, [...seen, JSON.parse(String(init.body)) as Record<string, unknown>]);
+      if (seen.length < times) return answer();
+    }
+    return cloud.fetchImpl(input, init);
+  }) as typeof fetch;
+  return { fetchImpl, asked };
+}
+const gatewayDown = () =>
+  json({ message: 'An invalid response was received from the upstream server' }, 502);
+
+describe('a finished video outlives a restart of the storage functions', () => {
+  it.each([
+    ['a gateway without a function', gatewayDown],
+    [
+      'a broken link',
+      () => {
+        throw new TypeError('fetch failed');
+      }
+    ]
+  ])('asks every step again after %s, for the same operation', async (name, answer) => {
+    const cloud = fakeCloud();
+    const edge = restarting(cloud, answer, 3);
+    const transfer = new SpaceR2Transfer({
+      fetchImpl: edge.fetchImpl,
+      temporaryRoot: root,
+      journalRoot: path.join(root, `journal-restart-${name.replaceAll(' ', '-')}`),
+      retryDelayMs: 0
+    });
+    const result = await transfer.uploadResult(uploadRequest(), new AbortController().signal);
+    expect(result).toMatchObject({ operationId: OPERATION, state: 'succeeded', reused: false });
+    for (const step of ['start', 'parts', 'finalize']) {
+      const bodies = edge.asked.get(step)!;
+      expect(bodies.length).toBeGreaterThanOrEqual(4);
+      expect(new Set(bodies.map(body => body.operationId))).toEqual(new Set([OPERATION]));
+    }
+    // One upload, and every part sent once.
+    expect(cloud.state.starts).toHaveLength(1);
+    expect(cloud.state.finalizes).toHaveLength(1);
+    expect([...cloud.state.puts.values()]).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it.each([
+    [401, 'AUTH_REQUIRED'],
+    [403, 'PERMISSION_DENIED'],
+    [409, 'WRONG_STATE'],
+    [413, 'SPACE_QUOTA_EXCEEDED']
+  ])('tells the person at once when the answer is %i', async (status, code) => {
+    const edge = restarting(fakeCloud(), () => json({ code, retryable: true }, status), 99);
+    const transfer = new SpaceR2Transfer({
+      fetchImpl: edge.fetchImpl,
+      temporaryRoot: root,
+      journalRoot: path.join(root, `journal-refused-${status}`),
+      retryDelayMs: 0
+    });
+    await expect(
+      transfer.uploadResult(uploadRequest(), new AbortController().signal)
+    ).rejects.toThrow(code);
+    expect(edge.asked.get('start')).toHaveLength(1);
+  });
+
+  it('gives up in the end', async () => {
+    const edge = restarting(fakeCloud(), gatewayDown, 99);
+    const transfer = new SpaceR2Transfer({
+      fetchImpl: edge.fetchImpl,
+      temporaryRoot: root,
+      journalRoot: path.join(root, 'journal-long-outage'),
+      retryDelayMs: 0
+    });
+    await expect(
+      transfer.uploadResult(uploadRequest(), new AbortController().signal)
+    ).rejects.toThrow('STORAGE_UNAVAILABLE');
+    expect(edge.asked.get('start')).toHaveLength(7);
+  });
+
+  /** A cloud whose third part is answered by `answer` for the first `times` tries. */
+  function partAnswered(answer: () => Response, times: number) {
+    const cloud = fakeCloud();
+    let tries = 0;
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const third = new URL(String(input)).searchParams.get('partNumber') === '3';
+      if (init?.method === 'PUT' && third && (tries += 1) <= times) return answer();
+      return cloud.fetchImpl(input, init);
+    }) as typeof fetch;
+    const waits: boolean[] = [];
+    const upload = (journal: string) =>
+      new SpaceR2Transfer({
+        fetchImpl,
+        temporaryRoot: root,
+        journalRoot: path.join(root, journal),
+        retryDelayMs: 0
+      }).uploadResult(
+        uploadRequest({ onWaiting: (waiting: boolean) => waits.push(waiting) }),
+        new AbortController().signal
+      );
+    return { cloud, upload, waits, tries: () => tries };
+  }
+
+  it('sends a part again through a pause of the storage, and says that it waits', async () => {
+    const part = partAnswered(() => new Response(null, { status: 503 }), 5);
+    await expect(part.upload('journal-part-away')).resolves.toMatchObject({ state: 'succeeded' });
+    expect(part.tries()).toBe(6);
+    expect(part.cloud.state.finalizes).toHaveLength(1);
+    // Told once that it waits and once that it goes on, not at every try.
+    expect(part.waits).toEqual([true, false]);
+  });
+
+  it('does not send a refused part again, and does not call it waiting', async () => {
+    const part = partAnswered(() => new Response(null, { status: 404 }), 99);
+    await expect(part.upload('journal-part-refused')).rejects.toThrow('STORAGE_UNAVAILABLE');
+    expect(part.tries()).toBe(1);
+    expect(part.waits).toEqual([]);
+  });
+
+  it('says nothing of waiting when the storage answers', async () => {
+    const part = partAnswered(gatewayDown, 0);
+    await part.upload('journal-part-calm');
+    expect(part.waits).toEqual([]);
+  });
+});
+
 describe('agent R2 output upload (057 T033)', () => {
   it('sends Content-MD5 parts, at most four at once, and finalizes once', async () => {
     const cloud = fakeCloud({ putDelayMs: 20 });
@@ -339,7 +467,7 @@ describe('agent R2 output upload (057 T033)', () => {
     await expect(first.uploadResult(uploadRequest(), new AbortController().signal)).rejects.toThrow(
       'STORAGE_UNAVAILABLE'
     );
-    expect(broken.state.puts.get(3)).toBe(4);
+    expect(broken.state.puts.get(3)).toBe(7);
     expect(broken.state.finalizes).toHaveLength(0);
 
     const healed = fakeCloud();

@@ -57,6 +57,7 @@ import type {
   TeamTransferGrant
 } from '@video-compressor/shared';
 import { builtForEnvironment, type SiteChannel } from '../lib/config';
+import { overPause } from './over-pause';
 import { privateCacheActorEpoch, registerPrivateCache } from '../team/private-cache-scope';
 // A cycle, as with `team-catalog-video-r2`: `team.ts` routes to this module and this module
 // calls through `team.ts`'s transport. Neither touches the other while it is being loaded.
@@ -1133,19 +1134,25 @@ export const spaceStorageApi = {
   /** A ticket for the agent to save one R2 file (T033); the web builds the agent's address. */
   agentDownloadGrant(
     teamId: string,
-    materialId: string
+    materialId: string,
+    signal?: AbortSignal
   ): Promise<{ fileName: string; grant: TeamTransferGrant }> {
-    return callSpaceStorage<{ fileName: string; grant: TeamTransferGrant }>(
-      'materials/agent-grant',
-      { teamId, materialId },
-      value => {
-        if (!value || typeof value !== 'object') return { ok: false };
-        const record = value as { fileName?: unknown; grant?: unknown };
-        const grant = parseTeamTransferGrant(record.grant);
-        return grant?.purpose === 'download_range' && typeof record.fileName === 'string'
-          ? { ok: true, value: { fileName: record.fileName, grant } }
-          : { ok: false };
-      }
+    // A ticket nobody used runs out by itself, so asking twice costs nothing.
+    return overPause(
+      () =>
+        callSpaceStorage<{ fileName: string; grant: TeamTransferGrant }>(
+          'materials/agent-grant',
+          { teamId, materialId },
+          value => {
+            if (!value || typeof value !== 'object') return { ok: false };
+            const record = value as { fileName?: unknown; grant?: unknown };
+            const grant = parseTeamTransferGrant(record.grant);
+            return grant?.purpose === 'download_range' && typeof record.fileName === 'string'
+              ? { ok: true, value: { fileName: record.fileName, grant } }
+              : { ok: false };
+          }
+        ),
+      { signal }
     );
   },
 
@@ -1164,24 +1171,23 @@ export const spaceStorageApi = {
     teamId: string,
     materialIds: readonly string[]
   ): Promise<SpaceMaterialSnapshot[]> {
-    const materials = await callSpaceStorage<SpaceMaterialSnapshot[]>(
-      'materials/read',
-      { teamId, materialIds: [...materialIds] },
-      value => {
-        if (
-          !value ||
-          typeof value !== 'object' ||
-          !Array.isArray((value as { materials?: unknown }).materials)
-        )
-          return { ok: false };
-        const parsed: SpaceMaterialSnapshot[] = [];
-        for (const item of (value as { materials: unknown[] }).materials) {
-          const one = parseSpaceMaterialSnapshot(item);
-          if (!one.ok) return { ok: false };
-          parsed.push(one.value);
-        }
-        return { ok: true, value: parsed };
+    const parse = (value: unknown): SpaceParsed<SpaceMaterialSnapshot[]> => {
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        !Array.isArray((value as { materials?: unknown }).materials)
+      )
+        return { ok: false };
+      const parsed: SpaceMaterialSnapshot[] = [];
+      for (const item of (value as { materials: unknown[] }).materials) {
+        const one = parseSpaceMaterialSnapshot(item);
+        if (!one.ok) return { ok: false };
+        parsed.push(one.value);
       }
+      return { ok: true, value: parsed };
+    };
+    const materials = await overPause(() =>
+      callSpaceStorage('materials/read', { teamId, materialIds: [...materialIds] }, parse)
     );
     rememberSpaceMaterials(teamId, materials);
     return materials;
