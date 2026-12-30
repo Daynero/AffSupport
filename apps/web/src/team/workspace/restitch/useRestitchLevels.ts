@@ -16,7 +16,6 @@ import {
   type RestitchPoolMode,
   type RestitchPools
 } from '../../../api/team-restitch-pools';
-import { createTeamMedia } from '../../../studio/media/teamLibrary';
 import type { SpaceMedia } from '../../../studio/montage/types';
 import { ownLevel, restitchPoolsStore, useRestitchPools } from '../../restitch/restitchPools';
 
@@ -80,13 +79,26 @@ export function useRestitchLevels(
   const looks = wanted !== '';
   useEffect(() => {
     if (!looks) return;
-    const library = createTeamMedia(teamId);
-    const stop = library.subscribe(() => setDrawn(value => value + 1));
-    setMedia(library);
+    let live = true;
+    let leave = () => {};
+    // Loaded where there is a shared file to show: the space itself opens without the Studio's code.
+    void import('../../../studio/media/teamLibrary').then(
+      ({ createTeamMedia }) => {
+        if (!live) return;
+        const library = createTeamMedia(teamId);
+        const stop = library.subscribe(() => setDrawn(value => value + 1));
+        setMedia(library);
+        leave = () => {
+          stop();
+          library.dispose();
+          setMedia(null);
+        };
+      },
+      () => undefined // the files keep their names and their switches, without pictures
+    );
     return () => {
-      stop();
-      library.dispose();
-      setMedia(null);
+      live = false;
+      leave();
     };
   }, [teamId, looks]);
   useEffect(() => {
