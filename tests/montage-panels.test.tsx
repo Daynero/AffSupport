@@ -711,6 +711,7 @@ describe('ExportPopover', () => {
         model={exportModel({})}
         variations={1}
         current={0}
+        teamId="space"
         library={library}
         disabled={false}
         onPickFolder={vi.fn()}
