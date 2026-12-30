@@ -6,13 +6,11 @@
  * pause that lasts. Only for what may be asked twice: a lost answer does not say whether the
  * request was carried out.
  */
-import { TeamApiError } from './team';
-
 /** Waits before a read is asked again: about forty seconds in all. */
 export const OVER_PAUSE_STEPS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 12_000, 12_000];
 
 const isPause = (error: unknown) =>
-  error instanceof TeamApiError && error.code === 'TEAM_TRANSPORT_UNAVAILABLE';
+  (error as { code?: unknown } | null)?.code === 'TEAM_TRANSPORT_UNAVAILABLE';
 
 const wait = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {

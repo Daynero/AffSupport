@@ -335,10 +335,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
             signal: lifetime.current?.signal,
             steps: FOUND_OUT_STEPS_MS
           }).catch(() => null);
-          if (operation?.state === 'succeeded' && operation.resultMaterialId) {
+          if (operation?.state === 'succeeded' && operation.resultMaterialId)
             final = { state: 'done', name: '', materialId: operation.resultMaterialId };
-            if (now.projectId) forgetKeptMovies(now.projectId, active.index);
-          }
         }
         // The clips used are written down for «do not repeat», for a file in the space and for
         // one on this computer alike.
@@ -346,6 +344,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         if (final.state === 'done' && used) appendJournal(now.scope, used);
         uses.current.delete(active.id);
         if (final.state === 'done' && final.materialId) {
+          // It is in the space: a video kept after a failed upload is of no use now.
+          if (now.projectId) forgetKeptMovies(now.projectId, active.index);
           try {
             const { materialId } = final;
             const [material] = await spaceStorageApi.readMaterials(now.teamId, [materialId]);
@@ -480,7 +480,6 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         name: outputName,
         materialId: operation.resultMaterialId
       } as const;
-      if (now.projectId) forgetKeptMovies(now.projectId, run.index);
       // Edited since: that file is the earlier montage, and the new one is still to be made.
       if (run.made !== made) {
         record(run, outcome, false);
@@ -552,9 +551,10 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         reinsert: now.reinsert,
         facts: key => now.media.facts(key),
         signal: controller.signal,
-        ...(now.projectId && item.target === 'space'
-          ? { montage: { id: now.projectId, variation: item.variation } }
-          : {}),
+        montage:
+          now.projectId && item.target === 'space'
+            ? { id: now.projectId, variation: item.variation }
+            : undefined,
         onGrants: (count, total) => progress({ count, total })
       });
       const outputName = exportOutputName(

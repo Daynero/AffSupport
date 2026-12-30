@@ -1094,7 +1094,7 @@ function gatewayAlone(error: unknown, payload: unknown): boolean {
   return (
     response instanceof Response &&
     [502, 503, 504].includes(response.status) &&
-    !(payload && typeof payload === 'object' && 'ok' in payload)
+    (payload as { ok?: unknown } | null)?.ok === undefined
   );
 }
 
