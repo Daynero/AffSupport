@@ -737,6 +737,13 @@ const FEATURE_STORAGE_VISIBLE_SHARED_ALLOWANCE = 723 + 384;
 // run of the inserts was taken out of it. Over the ratchet of shared code by 27 312 B, of the total by
 // 27 275 B. Allowed by the orchestrator (t10k) the same day: the measure and 384 for a build's own spread.
 const FEATURE_100_101_SHARED_ALLOWANCE = 27_312 + 384;
+// beta-189, 2026-12-30: the 25 corrections of the walk over 100 and 101 on the beta (the words of the
+// team's cards, the plan a space had, the section outside a role, the reason of a waiting catalog).
+// No new dependency. MEASURED in CI, gzip, 5e9bf61dc against 8ed3e694a (run 52655999621): total
+// 2 282 090 -> 2 286 395 = +4 305 B on Windows, the heavier build, +4 297 B on Linux. Over the ratchet
+// of the total by 3 785 B, of shared code by 3 608 B. Allowed by the orchestrator (t10k) the same day:
+// the measure exactly.
+const FEATURE_BETA_189_SHARED_ALLOWANCE = 3_785;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -1004,6 +1011,7 @@ describeRequiring(
         FEATURE_REINSERT_CAPTIONS_TOTAL_ALLOWANCE +
         RELEASE_187_TOTAL_ALLOWANCE +
         FEATURE_100_101_SHARED_ALLOWANCE +
+        FEATURE_BETA_189_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1197,6 +1205,7 @@ describeRequiring(
             FEATURE_STUDIO_BLUR_053_ALLOWANCE +
             FEATURE_REINSERT_CAPTIONS_SHARED_ALLOWANCE +
             FEATURE_100_101_SHARED_ALLOWANCE +
+            FEATURE_BETA_189_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1297,6 +1306,7 @@ describeRequiring(
             FEATURE_STUDIO_BLUR_045_GROWTH_ALLOWANCE +
             FEATURE_REINSERT_CAPTIONS_SHARED_ALLOWANCE +
             FEATURE_100_101_SHARED_ALLOWANCE +
+            FEATURE_BETA_189_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1363,6 +1373,7 @@ describeRequiring(
         FEATURE_STUDIO_BLUR_SHARED_ALLOWANCE +
         FEATURE_REINSERT_CAPTIONS_SHARED_ALLOWANCE +
         FEATURE_100_101_SHARED_ALLOWANCE +
+        FEATURE_BETA_189_SHARED_ALLOWANCE +
         RELEASE_187_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
