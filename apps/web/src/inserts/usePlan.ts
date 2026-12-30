@@ -45,7 +45,7 @@ export interface PlanOptions {
   montage: Pick<MontageHandle, 'snapshot' | 'replace' | 'index' | 'kept' | 'show'>;
   /** The `composeKey` the answer the project has was paid for; null when it has none. */
   composed: string | null;
-  /** That answer. */
+  /** The answer the inserts are laid from, also when it is not this recipe's any more. */
   answer: InsertsAnswer | null;
   /** When it was composed: variations added to it are laid from the same moment. */
   at: number;
@@ -127,7 +127,7 @@ export function usePlan(options: PlanOptions): PlanModel {
   const unmatched = useMemo(
     () =>
       timing.mode === 'auto' &&
-      same &&
+      !replacing &&
       empty &&
       read &&
       answer !== null &&
@@ -136,7 +136,7 @@ export function usePlan(options: PlanOptions): PlanModel {
         { scope, setup, answer, at, clips, words: analysis.words, durationMs: analysis.durationMs },
         [{ hook: null }]
       )[0].length === 0,
-    [timing, same, empty, read, answer, analysis, scope, setup, at, clips]
+    [timing, replacing, empty, read, answer, analysis, scope, setup, at, clips]
   );
   const problem: PlanModel['problem'] = !read
     ? null
@@ -144,9 +144,7 @@ export function usePlan(options: PlanOptions): PlanModel {
       ? 'short-clips'
       : !replacing && roomMs < INSERT_SHOWN_MIN_MS
         ? 'no-room'
-        : unmatched && adding === 0
-          ? 'no-match'
-          : null;
+        : null;
   const state: PlanModel['state'] = running
     ? 'running'
     : same && adding === 0
@@ -236,5 +234,5 @@ export function usePlan(options: PlanOptions): PlanModel {
     press.saveTranscript();
   }, [pay, replacing]);
 
-  return { state, problem, price, adding, missing, error, run, places };
+  return { state, problem, unmatched, price, adding, missing, error, run, places };
 }

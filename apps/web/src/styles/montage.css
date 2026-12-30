@@ -590,6 +590,7 @@
 
 .montage-fields.is-rhythm .ui-input-number-group input {
   width: var(--montage-number-width);
+  padding-inline: var(--space-1);
 }
 
 .montage-range {

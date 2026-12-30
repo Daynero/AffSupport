@@ -76,8 +76,7 @@ const ZOOM: Record<InsertZoom, TranslationKey> = {
 };
 const PROBLEM: Record<NonNullable<PlanModel['problem']>, TranslationKey> = {
   'short-clips': 'insertsClipsShort',
-  'no-room': 'insertsNoRoom',
-  'no-match': 'insertsNoMatch'
+  'no-room': 'insertsNoRoom'
 };
 const STEP: Record<'downloading' | 'listening' | 'clips', TranslationKey> = {
   downloading: 'montageLoading',
@@ -113,6 +112,8 @@ export interface RecipeFootState {
   error: string | null;
   /** The error is the reading's: it can be tried again. */
   retry: boolean;
+  /** The rhythm found nothing to lay: said over the button, instead of an empty lane alone. */
+  unmatched: boolean;
 }
 
 /**
@@ -131,8 +132,9 @@ export function recipeFoot({
 }: RecipeFootInput): RecipeFootState | null {
   const error = recipe.error ?? reading.error ?? plan.error;
   const retry = recipe.error === null && reading.error !== null;
+  let unmatched = false;
   const done = (body: RecipeFootState['body']): RecipeFootState | null =>
-    body || error ? { body, error, retry } : null;
+    body || error || unmatched ? { body, error, retry, unmatched } : null;
 
   const fresh = plan.state === 'fresh';
   if (reading.needsAgent || (finding?.needsAgent && recipe.setup.voice))
@@ -161,9 +163,7 @@ export function recipeFoot({
     });
   if (plan.state === 'running') return done({ kind: 'composing' });
   const read = reading.voice === 'ready' && reading.clips === 'ready';
-  // The montage is made, and has nothing in it: that is said instead of an empty lane.
-  if (fresh && plan.problem === 'no-match')
-    return done({ kind: 'problem', text: PROBLEM[plan.problem] });
+  unmatched = plan.unmatched;
   if (fresh || !read) return done(null);
   if (plan.problem) return done({ kind: 'problem', text: PROBLEM[plan.problem] });
   return done(
@@ -216,13 +216,12 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
   const cells = useCellsVisible();
   const foot = recipeFoot(input);
   if (!foot) return <Foot shows={null} />;
-  const { error, retry } = foot;
+  const { error, retry, unmatched } = foot;
   // Without a bought space the montage is made by hand: composing it, and what stands in the way
   // of composing it, are the AI's.
   const kind = foot.body?.kind;
-  const composing = kind === 'compose' || (kind === 'problem' && input.plan.state !== 'fresh');
-  const body = withheld && composing ? null : foot.body;
-  if (!body && !error) return <Foot shows={null} />;
+  const body = withheld && (kind === 'compose' || kind === 'problem') ? null : foot.body;
+  if (!body && !error && !unmatched) return <Foot shows={null} />;
   const { plan, reading, finding } = input;
   // One cross for one line: it stops all that the line stands for.
   const stop = () => {
@@ -231,7 +230,13 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
     if (reading.voice === 'running' || reading.clips === 'running') reading.cancel();
   };
   // Not the share read so far: its bar moves by itself.
-  const shows = JSON.stringify([body && { ...body, fraction: null }, error, retry, cells]);
+  const shows = JSON.stringify([
+    body && { ...body, fraction: null },
+    error,
+    retry,
+    unmatched,
+    cells
+  ]);
   return (
     <Foot shows={shows}>
       {error && (
@@ -247,6 +252,7 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
           )}
         </p>
       )}
+      {unmatched && <p className="montage-muted">{t('insertsNoMatch')}</p>}
       {body?.kind === 'agent' && agent}
       {body?.kind === 'stopped' && (
         <Button block variant="soft" onClick={reading.retry}>
