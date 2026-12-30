@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import type { InsertClip } from '@video-compressor/shared';
+import { warmUploadDialogs } from '../../team/explorer/lazyUploadDialogs';
 import type { ClipDrag } from './clipDrag';
 
 /** Stands for the files while they are held: nothing else is known of them yet. */
@@ -92,6 +93,8 @@ export function useFileDrop(input: FileDropInput): void {
       if (!carries(event)) return;
       event.preventDefault();
       const zone = zoneOf(event);
+      // Let go, they are asked about: the question is there by then.
+      if (zone) warmUploadDialogs();
       mark(zone, event);
       const at = { x: event.clientX, y: event.clientY, alt: event.altKey };
       if (zone !== 'timeline') {

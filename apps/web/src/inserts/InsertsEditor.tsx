@@ -38,6 +38,7 @@ import { freeProjectName } from '../studio/project/store';
 import type { ProjectStore, StudioProject } from '../studio/project/types';
 import type { ProjectModel } from '../studio/project/useProject';
 import { useTeam } from '../team/TeamContext';
+import { warmUploadDialogs } from '../team/explorer/lazyUploadDialogs';
 import type { UploadVideoChoice } from '../team/explorer/uploadVideoChoice';
 import { AgentNote } from './AgentNote';
 import { InsertsExport } from './InsertsExport';
@@ -463,7 +464,7 @@ export function InsertsEditor({
               allowsMultiple={false}
               onSelect={files => void bringVideo(files)}
             >
-              <Button variant="soft" disabled={bringing}>
+              <Button variant="soft" disabled={bringing} onClick={warmUploadDialogs}>
                 {t('launchCreativeComputer')}
               </Button>
             </FileTrigger>

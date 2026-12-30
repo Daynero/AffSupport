@@ -584,7 +584,10 @@ export function MontageEditor({
             places={doc.placements.length === 0 ? places : null}
             held={
               <HeldPlaces
-                held={taken.held.filter(place => place.variation === montage.index)}
+                // Laid by the same rule: a variation taken away gives its files to the last one.
+                held={taken.held.filter(
+                  place => Math.min(place.variation, docs.length - 1) === index
+                )}
                 doc={doc}
                 context={context}
                 onRetry={taken.retry}

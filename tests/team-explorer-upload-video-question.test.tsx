@@ -24,8 +24,9 @@ import { makeTeam } from './team-space-fixtures';
 
 /*
  * A drop with videos in it asks once, in the drop zone, whether they go in as they are or with
- * the stitching cut off (070). The answer is kept for the space (090, FR-024) and changed in the
- * upload menu. Esc calls the drop off.
+ * the stitching cut off (070). It is asked about every drop and every pick (owner, 2026-12-30):
+ * the space's last answer only stands first, where Enter takes it. Without Soty to cut, that
+ * answer is off and says why. Esc calls the drop off.
  */
 
 vi.mock('../apps/web/src/team/catalog/material-actions-client', async importOriginal => {
@@ -152,7 +153,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('a drop with videos asks once about them', () => {
+describe('a drop with videos asks about them, once for all of it', () => {
   it('asks once for the whole drop, in the drop zone, not in a dialog', async () => {
     render(shell());
     await drop(video(), picture());
@@ -192,20 +193,35 @@ describe('a drop with videos asks once about them', () => {
     }
   });
 
-  it('asks nothing when the stitching cannot be cut here: the videos go in as they are', async () => {
+  it('says what turns the cut on when Soty is not there, and takes the original', async () => {
+    localStorage.setItem(`soty.upload-video-choice.v2:${team.id}`, 'trim');
     render(shell(false));
     await drop(video());
+    await screen.findByRole('group', { name: QUESTION });
+    const trim = screen.getByRole<HTMLButtonElement>('button', { name: 'Trim the stitching' });
+    expect(trim.disabled).toBe(true);
+    const why = document.getElementById(trim.getAttribute('aria-describedby')!);
+    expect(why?.textContent).toBe('Open Soty');
+    const original = screen.getByRole('button', { name: 'Original' });
+    await waitFor(() => expect(document.activeElement).toBe(original));
+    await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(uploadTeamFile).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole('group', { name: /Videos in this upload/u })).toBeNull();
-    expect(teamApi.startProcess).not.toHaveBeenCalled();
+    expect(trimVideoForUpload).not.toHaveBeenCalled();
+    // The only answer there was: it says nothing of the next time.
+    expect(localStorage.getItem(`soty.upload-video-choice.v2:${team.id}`)).toBe('trim');
   });
 
-  it('a kept trim choice for the space skips the question and trims only the videos', async () => {
+  it('puts the last answer first, where Enter takes it, and trims only the videos', async () => {
     localStorage.setItem(`soty.upload-video-choice.v2:${team.id}`, 'trim');
     render(shell());
     await drop(video(), picture());
+    const question = await screen.findByRole('group', { name: QUESTION });
+    const trim = screen.getByRole('button', { name: 'Trim the stitching' });
+    expect(question.querySelector('button')).toBe(trim);
+    await waitFor(() => expect(document.activeElement).toBe(trim));
+    expect(uploadTeamFile).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(uploadTeamFile).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
     expect(trimVideoForUpload).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ name: 'hook.mp4' }),
       expect.objectContaining({ operation: 'unstitch', configured: true }),
@@ -233,7 +249,7 @@ describe('a drop with videos asks once about them', () => {
     }
   });
 
-  it('the answer is kept for the space: asked once, then the next drop goes straight in', async () => {
+  it('asks about the next drop again: an answer is remembered, not kept', async () => {
     render(shell());
     await drop(video());
     await screen.findByRole('group', { name: QUESTION });
@@ -243,25 +259,31 @@ describe('a drop with videos asks once about them', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Trim the stitching' }));
     await waitFor(() => expect(uploadTeamFile).toHaveBeenCalledTimes(1));
-    expect(localStorage.getItem(`soty.upload-video-choice.v2:${team.id}`)).toBe('trim');
 
     await drop(video());
+    const question = await screen.findByRole('group', { name: QUESTION });
+    expect(uploadTeamFile).toHaveBeenCalledTimes(1);
+    expect(question.querySelector('button')?.textContent).toBe('Trim the stitching');
+    await userEvent.click(screen.getByRole('button', { name: 'Original' }));
     await waitFor(() => expect(uploadTeamFile).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
-    expect(trimVideoForUpload).toHaveBeenCalledTimes(2);
+    expect(trimVideoForUpload).toHaveBeenCalledTimes(1);
   });
 
-  it('the choice is changed in the upload menu, where the current one is ticked', async () => {
-    localStorage.setItem(`soty.upload-video-choice.v2:${team.id}`, 'trim');
+  it('asks about files picked with the button as about a drop, and has no setting of it', async () => {
     render(shell());
     await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
-    const trim = await screen.findByRole('menuitemradio', { name: 'Trim the stitching' });
-    expect(trim.getAttribute('aria-checked')).toBe('true');
-    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Original' }));
-    expect(localStorage.getItem(`soty.upload-video-choice.v2:${team.id}`)).toBe('original');
-    await drop(video());
+    await screen.findByRole('menu');
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    const input = [...document.querySelectorAll<HTMLInputElement>('input[type="file"]')].find(
+      entry => !entry.hasAttribute('webkitdirectory')
+    )!;
+    await userEvent.upload(input, video());
+    await screen.findByRole('group', { name: QUESTION });
+    expect(uploadTeamFile).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Trim the stitching' }));
     await waitFor(() => expect(uploadTeamFile).toHaveBeenCalledTimes(1));
-    expect(trimVideoForUpload).not.toHaveBeenCalled();
+    expect(trimVideoForUpload).toHaveBeenCalledTimes(1);
   });
 
   it('Esc calls the whole drop off', async () => {

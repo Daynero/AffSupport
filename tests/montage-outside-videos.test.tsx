@@ -113,7 +113,13 @@ function open(docs: MontageDoc[]) {
     const montage = useMontage({ docs, blank: blankDoc(), composed: true });
     return {
       montage,
-      outside: useOutsideVideos({ teamId: 'team', space, montage, flow: 'inserts' })
+      outside: useOutsideVideos({
+        teamId: 'team',
+        space,
+        montage,
+        flow: 'inserts',
+        mayTrim: true
+      })
     };
   });
   const context: MontageContext = {

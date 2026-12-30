@@ -22,7 +22,7 @@ export function HeldPlaces({
 }: {
   held: readonly HeldPlace[];
   doc: MontageDoc;
-  context: Pick<MontageContext, 'facts' | 'totalMs'>;
+  context: MontageContext;
   onRetry(place: HeldPlace): void;
   onRemove(id: number): void;
 }) {

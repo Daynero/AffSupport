@@ -10,7 +10,9 @@ import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import type { UploadVideoChoice } from '../../team/explorer/uploadVideoChoice';
 import { timelineWords } from '../time';
+import { aimClip } from './clipDrag';
 import { insertClipOf, layFiles, spanOf, type MontageContext } from './document';
+import { FILE_DRAG_CLIP } from './fileDrop';
 import type { useEditing } from './useEditing';
 import type { MontageHandle } from './useMontage';
 import type { OutsideVideos } from './useOutsideVideos';
@@ -26,14 +28,20 @@ export interface HeldPlace {
   error: string | null;
 }
 
-/** Where a held place stands in the document as it is now. */
+/**
+ * Where a held place stands in the document as it is now: as the drag showed it, which is where
+ * the video will stand, so nothing moves when it comes.
+ */
 export function heldSpan(
   place: Pick<HeldPlace, 'over' | 'atMs'>,
   doc: MontageHandle['doc'],
-  context: Pick<MontageContext, 'facts' | 'totalMs'>
+  context: MontageContext
 ): { startMs: number; endMs: number } {
   const under = place.over === null ? null : spanOf(doc, place.over, context.facts);
   if (under) return under;
+  const aim = aimClip(doc, FILE_DRAG_CLIP, place.atMs, context);
+  if (aim) return aim;
+  // No room there any more.
   const next = Math.min(
     context.totalMs,
     ...doc.placements.map(item => item.startMs).filter(start => start > place.atMs)
