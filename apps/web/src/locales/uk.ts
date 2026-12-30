@@ -6743,6 +6743,8 @@ export const uk: Record<keyof typeof en, string> = {
   montageRevert: 'Повернути',
   montageListenAgain: 'Розпізнати заново',
   montageFullscreen: 'На весь екран',
+  studioCompare: 'Порівняння',
+  studioCompareSide: 'Поруч',
   studioShadow: 'Тіньові субтитри',
   studioShadowWaits: 'Ролик ще не прослухано',
   studioShadowSilent: 'Мовлення не знайдено',

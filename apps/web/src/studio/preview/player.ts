@@ -32,6 +32,7 @@ import type {
 } from '../montage/types';
 import { spriteBackground, spriteFrameAt } from '../media/sprites';
 import { createBurnedLayer } from './burned';
+import { createMirror } from './mirror';
 
 /** Music this far off is sought; closer than this it is left to play. */
 const MUSIC_DRIFT_MS = 250;
@@ -214,6 +215,8 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   let source: PreviewSource | null = null;
   let disposed = false;
   let wantPlay = false;
+  /** Only the main video is seen and heard. */
+  let original = false;
   /** The last time asked for: what the clock says while nothing is playing or a seek is open. */
   let target = 0;
   /** The last time the clock reported; it never goes back by itself. */
@@ -661,7 +664,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
           ? `translate(${frame.x * 100}%, ${frame.y * 100}%) scale(${frame.scale})`
           : '';
       });
-      setVolume(layer, item.volume);
+      setVolume(layer, original ? 0 : item.volume);
       showVideo(layer, ready && !dead.has(item.key));
       paintStill(layer, clipMs);
       paintFrame(layer, item.key, clipMs, ready);
@@ -709,7 +712,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       if (url) music.src = url;
       else music.removeAttribute('src');
     } else if (jumped) refreshMusic();
-    music.muted = track.volume === 0;
+    music.muted = original || track.volume === 0;
     music.volume = Math.min(1, Math.max(0, track.volume));
     const at = loopedMs(ms + track.offsetMs, track.durationMs);
     if (music.readyState >= 1 && !music.seeking) {
@@ -756,7 +759,9 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   function updateBurned(playing: boolean): void {
     burned.set(source?.burned);
     burned.update(
-      source?.burned != null && overlays.some(layer => layer.shown && layer.overlay !== null),
+      !original &&
+        source?.burned != null &&
+        overlays.some(layer => layer.shown && layer.overlay !== null),
       playing
     );
   }
@@ -777,7 +782,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   /** Puts everything where `ms` says. */
   function apply(ms: number, playing: boolean, jumped = false): void {
     if (!source) return;
-    setVolume(main, source.voiceVolume);
+    setVolume(main, original ? 1 : source.voiceVolume);
     const ready = source.main !== null && hasPicture(main) && !dead.has(source.main);
     showVideo(main, ready);
     paintStill(main, ms);
@@ -975,6 +980,15 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       if (wantPlay) startLoop();
       notify();
     },
+
+    showOriginal(on) {
+      if (disposed || original === on) return;
+      original = on;
+      root.toggleAttribute('data-original', on);
+      if (source) apply(wantPlay ? now() : target, wantPlay);
+    },
+
+    mirror: canvas => createMirror(main.video, canvas),
 
     now,
     playing: () => wantPlay,

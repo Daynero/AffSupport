@@ -35,6 +35,7 @@ import { useTeam } from '../../team/TeamContext';
 import { LazyUploadVideoQuestion } from '../../team/explorer/lazyUploadDialogs';
 import { useFacts, useFactsOf, useTile } from '../media/hooks';
 import { createMontagePlayer } from '../preview/player';
+import { CompareSides, CompareSwitch, useCompare } from '../preview/Compare';
 import { FrameBox } from '../preview/FrameBox';
 import { Preview } from '../preview/Preview';
 import { Transport } from '../preview/Transport';
@@ -43,13 +44,20 @@ import { Timeline, type TimelineProps } from '../timeline/Timeline';
 import type { CaptionFocus, CaptionListProps } from './CaptionList';
 import { ClipsPanel } from './ClipsPanel';
 import { createClipDrag } from './clipDrag';
-import { filesOf, insertClipOf, previewSourceOf, type MontageContext } from './document';
+import { filesOf, insertClipOf, previewSourceOf, spanOf, type MontageContext } from './document';
 import { FILE_DRAG_CLIP, FILE_DRAG_KEY, useFileDrop } from './fileDrop';
 import { HeldPlaces } from './HeldPlaces';
 import { Inspector, inspectorShows } from './Inspector';
 import { MontageBar } from './MontageBar';
 import { MontageFrame } from './MontageFrame';
-import type { ClipFacts, ClipThemes, MontageDoc, MontagePlayer, MontageSelection } from './types';
+import type {
+  ClipFacts,
+  ClipThemes,
+  MontageBlock,
+  MontageDoc,
+  MontagePlayer,
+  MontageSelection
+} from './types';
 import '../../styles/montage-blur.lazy.css';
 import '../../styles/montage-captions.lazy.css';
 import '../../styles/montage-drop.lazy.css';
@@ -305,6 +313,12 @@ export function MontageEditor({
     [words, doc.captionFixes]
   );
   const picture = useRef<HTMLDivElement>(null);
+  const ratio = width && height ? width / height : USUAL_RATIO;
+  const compare = useCompare(player, picture, ratio, finished);
+  const comparing = compare.view !== 'after';
+  const compareSwitch = finished && (
+    <CompareSwitch compare={compare} disabled={!doc.placements.length && !doc.hook} />
+  );
 
   // ------------------------------------------------------------ the captions' lines
 
@@ -339,6 +353,12 @@ export function MontageEditor({
     },
     [editing, player, words, doc.captionFixes]
   );
+  /** Two videos are compared at the insert that was pressed: again, and also while they play. */
+  const goToInsert = (target: MontageBlock) => {
+    const span = player && comparing ? spanOf(doc, target, context.facts) : null;
+    if (span && player && (player.now() < span.startMs || player.now() >= span.endMs))
+      player.seek(span.startMs);
+  };
   const [tab, setTab] = useState<'tool' | 'clips'>('tool');
   // The button that leads to the clips goes with its tab: the focus goes on to the one it opened.
   const strip = useRef<HTMLDivElement>(null);
@@ -515,19 +535,21 @@ export function MontageEditor({
               <Preview
                 player={player}
                 source={source}
-                ratio={width && height ? width / height : USUAL_RATIO}
-                label={t('insertsMontage')}
+                ratio={ratio}
+                label={t(compare.view === 'before' ? 'catalogReinsertBefore' : 'insertsMontage')}
                 poster={poster}
                 picture={picture}
+                side={compare.view === 'side'}
               >
+                {compare.view === 'side' && <CompareSides player={player} poster={poster} />}
                 <FrameBox
                   clock={player}
                   overlays={source.overlays}
-                  selection={group.length ? null : selection}
+                  selection={group.length || compare.view === 'before' ? null : selection}
                   onSelect={editing.select}
                   edit={montage.edit}
                   settle={montage.settle}
-                  ratio={width && height ? width / height : USUAL_RATIO}
+                  ratio={ratio}
                   nameOf={key => media.facts(key)?.name ?? ''}
                 />
                 <UploadNote library={media} percent={uploading} cutting={outside.cutting} />
@@ -543,7 +565,10 @@ export function MontageEditor({
                   fixes: doc.captionFixes,
                   language
                 }}
-              />
+              >
+                {!compare.narrow && compareSwitch}
+              </Transport>
+              {compare.narrow && compareSwitch}
             </>
           )
         )
@@ -599,6 +624,7 @@ export function MontageEditor({
             clock={player}
             selection={selection}
             onSelect={selectFromTimeline}
+            onPress={goToInsert}
             group={group}
             onPick={editing.pick}
             onSelectAll={editing.selectAll}

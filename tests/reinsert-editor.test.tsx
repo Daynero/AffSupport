@@ -425,6 +425,83 @@ describe('the editor in replace-inserts mode', () => {
       []
     );
   }, 30_000);
+
+  describe('the given video against the montage', () => {
+    const view = (name: string) => screen.getByRole('radio', { name });
+    const pair = () => document.body.querySelector('.montage-canvas[data-view="side"]');
+    const phone = (matches: boolean) =>
+      vi.stubGlobal('matchMedia', (media: string) => ({
+        media,
+        matches: matches && media === '(max-width: 640px)',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      }));
+
+    it('waits, in its place, until something is replaced', async () => {
+      await open(project({ found: null }));
+      for (const name of ['After', 'Before', 'Side by side'])
+        expect((view(name) as HTMLButtonElement).disabled).toBe(true);
+      expect(view('After').getAttribute('aria-checked')).toBe('true');
+    }, 30_000);
+
+    it('shows one, the other or both, and lets the second picture go', async () => {
+      const user = userEvent.setup();
+      await open(project());
+      await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
+      const layers = document.body.querySelector('.montage-layers')!;
+      const videos = document.body.querySelectorAll('video').length;
+
+      await user.click(view('Before'));
+      expect(layers.hasAttribute('data-original')).toBe(true);
+      expect(screen.getByRole('img', { name: 'Before' })).toBeTruthy();
+      expect(pair()).toBeNull();
+
+      await user.click(view('Side by side'));
+      expect(layers.hasAttribute('data-original')).toBe(false);
+      expect(pair()!.querySelectorAll('.montage-side canvas')).toHaveLength(1);
+      expect(document.body.querySelectorAll('video')).toHaveLength(videos);
+
+      await user.click(view('After'));
+      expect(pair()).toBeNull();
+      expect(document.body.querySelector('.montage-side:not(.auto-leaving)')).toBeNull();
+      expect(document.body.querySelector('.montage-layers')).toBe(layers);
+    }, 30_000);
+
+    it('goes to the pressed insert again, though it is the chosen one already', async () => {
+      const user = userEvent.setup();
+      await open(project());
+      await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
+      const press = () => user.click(blocks()[1]!.querySelector('.montage-clip-body')!);
+      const at = () =>
+        Number(document.body.querySelector('.montage-ruler')!.getAttribute('aria-valuenow'));
+      await press();
+      const start = at();
+      expect(start).toBeGreaterThan(0);
+
+      // The montage alone stays where the person took it; the comparison goes to the insert.
+      await user.keyboard('{Home}');
+      await press();
+      expect(at()).toBe(0);
+      await user.click(view('Side by side'));
+      await press();
+      expect(at()).toBe(start);
+    }, 30_000);
+
+    it('shows two on a phone only of a tall video', async () => {
+      phone(true);
+      await open(project());
+      expect(view('Side by side')).toBeTruthy();
+      cleanup();
+      restore();
+      restore = replaceStudioDatabase(new MemoryStudioDatabase());
+      const wide = { ...analysis, width: 1920, height: 1080 };
+      await open(
+        project({ voice: { id: 'voice', contentId: null, fromTranscript: false, analysis: wide } })
+      );
+      expect(view('Before')).toBeTruthy();
+      expect(screen.queryByRole('radio', { name: 'Side by side' })).toBeNull();
+    }, 30_000);
+  });
 });
 
 async function blank() {
