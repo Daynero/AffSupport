@@ -760,12 +760,12 @@ const FEATURE_STUDIO_189_LAUNCH_ALLOWANCE = 1_158;
 // Studio's projects, the budget in the side panel of a launch, and what the walk over the beta found.
 // The Studio's library of media is asked for only where the levels are drawn, so the space opens
 // without it. No new dependency.
-// MEASURED in CI (run 52819877735), gzip, 6841639ee against bfbc0ecf0: total 2 304 424 -> 2 328 214 =
-// +23 790 B on Windows, +23 780 B on Linux; shared/existing 2 149 850 -> 2 173 444 = +23 594 B, the
-// exclusive Launch graph 111 593 -> 111 791 = +198 B. Allowed by the orchestrator (t10k) the same day:
+// MEASURED in CI (run 52821840297), gzip, 11ed8d3a5 against bfbc0ecf0: total 2 304 424 -> 2 328 123 =
+// +23 699 B on Windows, +23 690 B on Linux; shared/existing 2 149 850 -> 2 173 367 = +23 517 B, the
+// exclusive Launch graph 111 593 -> 111 774 = +181 B. Allowed by the orchestrator (t10k) the same day:
 // the growth exactly, with no room added for a build's own spread.
-const FEATURE_STUDIO_189B_SHARED_ALLOWANCE = 23_594;
-const FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE = 198;
+const FEATURE_STUDIO_189B_SHARED_ALLOWANCE = 23_517;
+const FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE = 181;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
