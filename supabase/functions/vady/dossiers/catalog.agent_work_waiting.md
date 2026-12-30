@@ -10,6 +10,9 @@
 - `queue_blocked` — агент онлайн (claim або probe за 30 хв, `private.vady_agent_online`), а задача
   перезашивки прострочена на 60 хв; `blockers` — чому
   (`private.catalog_restitch_job_blockers`, напр. `job_leased`, `source_link_unavailable`).
+- `stalled_after_wake` / `no_delegation` — сторож (20270212230000): робота стоїть 10 хв, сторож
+  розбудив чергу, і ще 10 хв нічого не зрушило. «На зв'язку» = контакт за 30 хв. Варіації R2 бере
+  лише програма того, хто запустив оновлення: з 20270421130000 сторож питає саме її.
 
 Вимкнений, сплячий чи не налаштований комп'ютер (`no_agent`, `agent_offline` раніше) вадою не є:
 знахідки нема (996970; лічильника в дайджесті поки немає).
@@ -24,6 +27,8 @@ Google-простори (`storage_backend = drive`) жодна перевірк�
 
 ## code_locations
 
+- `supabase/migrations/20270421130000_vady_the_watchdog_asks_the_author.sql` — `private.recovery_stalled_work` (остання версія)
+- `supabase/migrations/20270212230000_recovery_watchdog.sql` — `private.recovery_watchdog`, причини `stalled_after_wake` і `no_delegation`
 - `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
 - `supabase/migrations/20261231996970_vady_only_what_we_can_fix.sql` — `private.vady_check_catalog_agent_work_waiting` (остання версія), `private.vady_agent_online`
 - `supabase/migrations/20261231996950_vady_drive_spaces_frozen.sql` — `private.vady_drive_space`
@@ -39,6 +44,11 @@ Google-простори (`storage_backend = drive`) жодна перевірк�
 
 - 10.12: 11 каталогів у 3 просторах — агент живий, черга `job_leased`; 64aaf498 — агентів 0.
 - Для варіантних каталогів legacy-черга може бути нормою: вона не їхня (WATCHDOG §2).
+
+- 30.12 (59c0c9aa): агент до 1.8.6 витрачав на RATE_LIMITED (одна видача на 30 с) свої 8 повторів
+  і мовчав до години. У журналі blocked, `retry_exhausted`, RATE_LIMITED. Виправлено cdc242d07.
+- 29.12 (59c0c9aa): хибна тривога. Людина закрила Soty й натиснула «Оновити», а «на зв'язку» була
+  програма іншого учасника. Виправлено в 20270421130000.
 
 ## Безпечно
 

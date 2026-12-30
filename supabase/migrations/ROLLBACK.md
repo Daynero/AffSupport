@@ -1,5 +1,11 @@
 # Rollback notes
 
+## 20270421130000 — the watchdog asks the author's program
+
+One function of the recovery watchdog changed and one added, no data. To take it back, run
+`supabase/rollback/20270421130000_vady_the_watchdog_asks_the_author.sql` with
+`psql -v ON_ERROR_STOP=1`: the program of any member of the space is a witness again.
+
 ## 20270421120000 — a dropped line is not a failure
 
 One check of Vady changed, no data. To take it back, run
