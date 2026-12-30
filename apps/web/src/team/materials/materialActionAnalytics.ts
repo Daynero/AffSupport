@@ -32,7 +32,9 @@ export const MATERIAL_ACTIONS_OUTSIDE_REGISTRY = [
   'paste',
   'select_all',
   'move_drag',
-  'upload_drop'
+  'upload_drop',
+  'upload_original',
+  'upload_trim'
 ] as const;
 
 export const MATERIAL_ACTION_WORDS: readonly string[] = [

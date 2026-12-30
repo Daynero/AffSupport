@@ -32,19 +32,20 @@ import { Tabs } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../../team/TeamContext';
+import { LazyUploadVideoQuestion } from '../../team/explorer/lazyUploadDialogs';
 import { useFacts, useFactsOf, useTile } from '../media/hooks';
 import { createMontagePlayer } from '../preview/player';
 import { FrameBox } from '../preview/FrameBox';
 import { Preview } from '../preview/Preview';
 import { Transport } from '../preview/Transport';
 import type { ProjectSaveState } from '../project/types';
-import { timelineWords } from '../time';
 import { Timeline, type TimelineProps } from '../timeline/Timeline';
 import type { CaptionFocus, CaptionListProps } from './CaptionList';
 import { ClipsPanel } from './ClipsPanel';
 import { createClipDrag } from './clipDrag';
-import { filesOf, insertClipOf, layFiles, previewSourceOf, type MontageContext } from './document';
+import { filesOf, insertClipOf, previewSourceOf, type MontageContext } from './document';
 import { FILE_DRAG_CLIP, FILE_DRAG_KEY, useFileDrop } from './fileDrop';
+import { HeldPlaces } from './HeldPlaces';
 import { Inspector, inspectorShows } from './Inspector';
 import { MontageBar } from './MontageBar';
 import { MontageFrame } from './MontageFrame';
@@ -54,6 +55,7 @@ import '../../styles/montage-captions.lazy.css';
 import '../../styles/montage-drop.lazy.css';
 import { UploadNote } from './UploadNote';
 import { useEditing } from './useEditing';
+import { useTakenFiles } from './useTakenFiles';
 import { usePointerRelease } from './usePointerRelease';
 import type { OutsideVideos } from './useOutsideVideos';
 import type { MontageHandle } from './useMontage';
@@ -195,7 +197,7 @@ export function MontageEditor({
   asks,
   onKeep
 }: MontageEditorProps) {
-  const { t, language: locale } = useI18n();
+  const { t } = useI18n();
   const { push } = useToasts();
   const { revision } = useTeam();
   const { media, saved: savedDocs } = outside;
@@ -383,59 +385,9 @@ export function MontageEditor({
 
   // ------------------------------------------------------------ videos from the computer
 
-  // Reading a file takes a moment: what it is laid into is what stands there by then.
-  const latest = useRef({ montage, context, editing });
-  latest.current = { montage, context, editing };
   const released = usePointerRelease();
-  const takeFiles = useCallback(
-    async (
-      files: readonly File[],
-      over: 'hook' | number | null,
-      atMs: number,
-      variation = latest.current.montage.index
-    ) => {
-      // A block held at the moment goes on from the document of its start: the files wait for it.
-      const read = await outside.read(files, released);
-      if (!read.length) return;
-      const now = latest.current;
-      // It goes where it was let go, whatever variation is looked at by now.
-      const index = Math.min(variation, now.montage.docs.length - 1);
-      if (index !== now.montage.index) now.montage.show(index);
-      const before = now.montage.snapshot()[index] ?? now.montage.doc;
-      const {
-        doc: next,
-        target,
-        laid,
-        refused
-      } = layFiles(before, read.map(insertClipOf), over, atMs, now.context);
-      if (target !== null) {
-        for (const { clip } of laid) outside.into(clip.key, before, index);
-        now.montage.edit(() => next);
-        now.editing.select(target, next);
-      }
-      for (const clip of read) {
-        const places = laid.filter(entry => entry.clip.key === clip.key);
-        if (!places.length) outside.forget(clip);
-        for (const place of places)
-          outside.keep(clip, file => void takeFiles([file], place.over, place.atMs, index));
-      }
-      const short = refused.find(({ why }) => why === 'short');
-      if (short) {
-        const { length } = timelineWords(locale);
-        push({
-          tone: 'warning',
-          text: t('montageFileShort', {
-            // Told apart also when they differ by less than is shown.
-            length: length({ startMs: 0, endMs: Math.floor(short.haveMs / 100) * 100 }),
-            need: length({ startMs: 0, endMs: Math.ceil(short.needMs / 100) * 100 })
-          })
-        });
-      }
-      if (refused.some(({ why }) => why === 'room'))
-        push({ tone: 'info', text: t('montageNoRoom') });
-    },
-    [outside, push, t, locale, released]
-  );
+  const taken = useTakenFiles({ outside, montage, context, editing, released });
+  const takeFiles = taken.take;
   /** Where a press on a clip's tile would put it. */
   const takeHere = (files: readonly File[]) => {
     const atMs = player?.now() ?? 0;
@@ -503,6 +455,11 @@ export function MontageEditor({
     <MontageFrame
       label={name}
       shown={shown}
+      question={
+        outside.question && (
+          <LazyUploadVideoQuestion key={outside.question.id} question={outside.question} />
+        )
+      }
       bar={
         <MontageBar
           name={name}
@@ -550,7 +507,7 @@ export function MontageEditor({
         !mainKey ? (
           <div className="montage-canvas">
             {start}
-            <UploadNote library={media} percent={uploading} />
+            <UploadNote library={media} percent={uploading} cutting={outside.cutting} />
           </div>
         ) : (
           player && (
@@ -573,7 +530,7 @@ export function MontageEditor({
                   ratio={width && height ? width / height : USUAL_RATIO}
                   nameOf={key => media.facts(key)?.name ?? ''}
                 />
-                <UploadNote library={media} percent={uploading} />
+                <UploadNote library={media} percent={uploading} cutting={outside.cutting} />
               </Preview>
               <Transport
                 clock={player}
@@ -625,6 +582,15 @@ export function MontageEditor({
             finished={finished}
             doubts={doubts}
             places={doc.placements.length === 0 ? places : null}
+            held={
+              <HeldPlaces
+                held={taken.held.filter(place => place.variation === montage.index)}
+                doc={doc}
+                context={context}
+                onRetry={taken.retry}
+                onRemove={taken.remove}
+              />
+            }
             context={context}
             library={media}
             clock={player}
@@ -661,7 +627,7 @@ export function MontageEditor({
               addMusic: onPickMusic
             }}
             clipDrag={clipDrag}
-            active={shown && !covered}
+            active={shown && !covered && !outside.question}
           />
         )
       }

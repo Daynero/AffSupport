@@ -4695,6 +4695,7 @@ export const en = {
   teamUploadVideoOriginal: 'Original',
   teamUploadVideoTrim: 'Trim the stitching',
   teamUploadVideoTrimHint: 'Only the trimmed video is uploaded, using the original filename.',
+  teamUploadVideoOpenSoty: 'Open Soty',
   teamUploadVideoCancel: 'Cancel',
   teamTrimQueueTitle: 'Trimming the stitching',
   teamTrimQueueDone: 'Stitching trimmed: {count}',

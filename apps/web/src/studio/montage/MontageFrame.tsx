@@ -21,6 +21,8 @@ export interface MontageFrameProps {
   label: string;
   shown: boolean;
   bar: ReactNode;
+  /** What is asked about files just let go, over the whole window: they come in anywhere. */
+  question?: ReactNode;
   /** The tabs, then what the open tab holds (RecipePanel, ClipsPanel). */
   panel: ReactNode;
   stage: ReactNode;
@@ -39,6 +41,7 @@ export function MontageFrame({
   label,
   shown,
   bar,
+  question,
   panel,
   stage,
   inspector,
@@ -71,6 +74,7 @@ export function MontageFrame({
         <aside className="montage-inspector">{inspector}</aside>
       )}
       {timeline}
+      {question && <div className="montage-question">{question}</div>}
     </div>,
     layerHost()
   );

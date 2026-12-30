@@ -10,19 +10,27 @@ import type { MediaLibrary } from './types';
 /** Words over the picture while something is on its way. */
 export function UploadNote({
   library,
-  percent
+  percent,
+  cutting
 }: {
   library: MediaLibrary;
   percent(): number | null;
+  /** Videos whose stitching is being cut before they go up. */
+  cutting: { done: number; total: number } | null;
 }) {
   const { t } = useI18n();
   const now = useSyncExternalStore(library.subscribe, percent, () => null);
+  const cut =
+    cutting && cutting.total > 1
+      ? `${t('teamTrimQueueTitle')} · ${cutting.done + 1}/${cutting.total}`
+      : t('teamTrimQueueTitle');
+  const shown = cutting ? cut : now === null ? '' : t('montageUploading', { percent: now });
   return (
-    <span className="montage-upload" data-shown={now === null ? undefined : 'true'}>
-      <span aria-hidden="true">{now === null ? '' : t('montageUploading', { percent: now })}</span>
+    <span className="montage-upload" data-shown={shown ? 'true' : undefined}>
+      <span aria-hidden="true">{shown}</span>
       {/* Said once, not at every percent. */}
       <span className="visually-hidden" role="status">
-        {now === null ? '' : t('launchCreativeUploading')}
+        {cutting ? t('teamTrimQueueTitle') : now === null ? '' : t('launchCreativeUploading')}
       </span>
     </span>
   );

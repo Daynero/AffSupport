@@ -4667,6 +4667,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamUploadVideoOriginal: 'Оригінал',
   teamUploadVideoTrim: 'Обрізати зашивку',
   teamUploadVideoTrimHint: 'У просторі збережеться лише обрізане відео з початковою назвою.',
+  teamUploadVideoOpenSoty: 'Відкрийте Soty',
   teamUploadVideoCancel: 'Скасувати',
   teamTrimQueueTitle: 'Обрізання зашивки',
   teamTrimQueueDone: 'Зашивку обрізано: {count}',

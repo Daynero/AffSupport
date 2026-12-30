@@ -66,7 +66,6 @@ import { LazySelection } from './lazySelection';
 import type { SelectedMaterial, SelectionActs } from './ExplorerSelection';
 import { useWarmExplorerChunks } from './useWarmExplorerChunks';
 import { ExplorerDropZone } from './ExplorerDropZone';
-import { useCanTrimUpload } from './uploadVideoChoice';
 import { ExplorerListArrangement, ExplorerListStrip, ExplorerNotices } from './ExplorerNotices';
 import { useExplorerTreePane } from './ExplorerTreePane';
 import { ExplorerProcessStack } from './ExplorerProcessStack';
@@ -379,7 +378,6 @@ function ExplorerBody({
     onQueryChange({ view: next });
   };
 
-  const canTrim = useCanTrimUpload(permissions);
   const {
     upload,
     uploadDrop,
@@ -402,8 +400,7 @@ function ExplorerBody({
     onRetryComplete,
     onChanged,
     changed,
-    onFolderCreated: closeCreateFolder,
-    canTrim
+    onFolderCreated: closeCreateFolder
   });
 
   const actions = explorerRowActions({

@@ -88,6 +88,8 @@ export interface TimelineProps {
   doubts?: readonly { startMs: number; endMs: number }[];
   /** Where inserts would stand while there is no montage yet; null once there is one. */
   places: readonly { startMs: number; endMs: number }[] | null;
+  /** Drawn on the inserts' lane over its blocks: where files on their way will stand. */
+  held?: ReactNode;
   context: MontageContext;
   library: MediaLibrary;
   clock: MontageClock;
@@ -158,6 +160,7 @@ export function Timeline(props: TimelineProps) {
     finished = false,
     doubts,
     places,
+    held,
     context,
     library,
     clock,
@@ -828,6 +831,7 @@ export function Timeline(props: TimelineProps) {
                         }
                       )
                     )}
+                {held}
               </div>
               <div className="montage-lane is-main">
                 {mainKey && !empty

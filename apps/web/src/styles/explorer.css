@@ -1602,6 +1602,11 @@
   margin-left: auto;
   flex: 0 1 auto;
 }
+.team-upload-video-why {
+  align-self: center;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
 @media (max-width: 768px) {
   .team-upload-video-question .ui-alert-action {
     margin-left: calc(var(--icon-size) + var(--space-3));
