@@ -2584,6 +2584,69 @@ describe('20261231923000–927000 the watchdog classes', () => {
       );
       expect(rows[0]!.evidence).toMatchObject({ kind: 'new', code: 'watch_new' });
     });
+
+    // 20270424100000: the board's read that lost the line, finding a7d873ae.
+    describe('the dropped line of the task board', () => {
+      const LINE = 'tasks:task_list:TEAM_TRANSPORT_UNAVAILABLE';
+      const crowd = Array.from({ length: 12 }, () => id(11));
+      const told = async (events: readonly (readonly [string, number])[], fingerprint = LINE) => {
+        await db.root('delete from public.analytics_events where error_fingerprint = $1', [
+          fingerprint
+        ]);
+        await replica(async () => {
+          // It is known for long: one drop a day before the last one. The hours are whole ones back
+          // from the middle of an hour, so the clock of the run decides nothing.
+          for (const [user, minutes] of [
+            ...Array.from({ length: 13 }, (_, day) => [crowd[day % 3]!, (day + 2) * 1440] as const),
+            ...events
+          ])
+            await db.root(
+              `insert into public.analytics_events
+                 (event_id, event_name, user_id, error_fingerprint, error_code, created_at, occurred_at)
+               select gen_random_uuid(), 'error_occurred', $1, $2, 'TEAM_TRANSPORT_UNAVAILABLE', at, at
+                 from (select date_trunc('hour', now()) - interval '1 hour' + interval '32 minutes'
+                              - $3 * interval '1 minute' as at) as moment`,
+              [user, fingerprint, minutes]
+            );
+        });
+        const rows = await db.root<{ kind: string }>(
+          `select evidence ->> 'kind' as kind from private.vady_check_catalog_new_error_fingerprint()
+           where cause_key = lower($1) limit 1`,
+          [fingerprint]
+        );
+        return rows[0]?.kind ?? null;
+      };
+      // Six people, each at a time of their own, each drop three events: a try and two retries.
+      const scattered = Array.from({ length: 18 }, (_, n) => {
+        const drop = Math.floor(n / 3);
+        return [crowd[drop]!, drop * 180 + (n % 3) / 30] as const;
+      });
+
+      it('people losing the line each on their own are no finding', async () => {
+        expect(await told(scattered)).toBeNull();
+      });
+      it('the same events under another fingerprint are, as before', async () => {
+        expect(await told(scattered, 'team:vady:watch_line')).toBe('growing');
+      });
+      it('three people within ten minutes are', async () => {
+        expect(await told([0, 4, 8].map((minute, n) => [crowd[n]!, minute] as const))).toBe(
+          'growing'
+        );
+        expect(await told([0, 4].map((minute, n) => [crowd[n]!, minute] as const))).toBeNull();
+      });
+      it('one person in six different hours is', async () => {
+        const hours = (count: number) =>
+          Array.from({ length: count }, (_, hour) => [crowd[0]!, hour * 60] as const);
+        expect(await told(hours(6))).toBe('growing');
+        expect(await told(hours(5))).toBeNull();
+      });
+      it('ten people in a day are, however apart', async () => {
+        const people = (count: number) =>
+          Array.from({ length: count }, (_, n) => [crowd[n]!, n * 60] as const);
+        expect(await told(people(10))).toBe('growing');
+        expect(await told(people(9))).toBeNull();
+      });
+    });
   });
 
   describe('C13 catalog.sync_stuck', () => {
