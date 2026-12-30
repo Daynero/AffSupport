@@ -25,6 +25,10 @@
  * A project that is open, on screen or working out of sight, is changed through its session and
  * never past it: a write it does not know of would leave it behind, and what it makes next (a
  * finished export) would not be kept. `renameProject` is that rule for the home.
+ *
+ * One that was removed elsewhere, the home of this tab included, is made again only by a change
+ * of the person's. What the work that goes on in it adds by itself (`aside`: an export and its
+ * result) is shown and not written: the finished video is in its folder, the project stays gone.
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -72,6 +76,8 @@ export interface ProjectPatch<Data> {
   name?: string;
   /** Merged over the data, or a function from the data as it is now to the new data. */
   data?: Partial<Data> | ((data: Data) => Data);
+  /** Not the person's doing but of the work that goes on: a removed project stays removed. */
+  aside?: boolean;
 }
 
 export interface ProjectModel<Data> {
@@ -149,6 +155,10 @@ export class ProjectSession<Data> {
   /** The name the person typed; it stays as typed, even when another project has it. */
   #typedName: string | null = null;
   #dirty = false;
+  /** Something of what waits is the person's own change, not only `aside`. */
+  #asked = false;
+  /** It was in the store and was removed from it. */
+  #gone = false;
   #opened: Promise<void> | null = null;
   #saving: Promise<void> | null = null;
   #failed = false;
@@ -263,7 +273,8 @@ export class ProjectSession<Data> {
     this.#committed = this.#applied(this.#committed, patch);
     if (patch.name !== undefined) this.#typedName = patch.name.trim() || null;
     this.#shown = null;
-    this.#dirty = true;
+    this.#asked ||= !patch.aside;
+    this.#dirty = this.#asked || !this.#gone;
     this.#publish('ready');
     this.#schedule();
   }
@@ -361,14 +372,19 @@ export class ProjectSession<Data> {
       while (this.#due() && this.#committed) {
         const project = await this.#named(this.#committed);
         this.#dirty = false;
-        const state = await this.#write(project).catch(() => 'failed' as const);
+        const asked = this.#asked;
+        this.#asked = false;
+        const state = await this.#write(project, asked).catch(() => 'failed' as const);
         this.#failed = state === 'failed';
         if (this.#failed) {
           // Nothing was written: it stays to be written, and is tried again.
           this.#dirty = true;
+          this.#asked ||= asked;
           this.#armRetry();
           break;
         }
+        // Joined with another version, and still to be written.
+        if (this.#dirty) this.#asked ||= asked;
       }
     } finally {
       this.#saving = null;
@@ -377,14 +393,13 @@ export class ProjectSession<Data> {
     }
   }
 
-  async #write(project: StudioProject<Data>): Promise<ProjectSaveState> {
-    const { state, revision } = await this.store.save({ ...project, revision: this.#revision });
-    if (state === 'saved') {
-      this.#level = project;
-      this.#revision = revision;
-      this.#storedName = project.name;
-    }
-    return state === 'stale' ? this.#join() : state;
+  async #write(project: StudioProject<Data>, asked: boolean): Promise<ProjectSaveState> {
+    const { state, revision } = await this.store.save(
+      { ...project, revision: this.#revision },
+      { aside: !asked }
+    );
+    if (state === 'saved') this.#from({ ...project, revision });
+    return state === 'stale' ? this.#join(asked) : state;
   }
 
   /**
@@ -392,8 +407,15 @@ export class ProjectSession<Data> {
    * made one: here, and what is more than was saved there waits to be written (`dirty`), or past
    * a screen that has to go on as it is. Where both did, theirs is put beside this one.
    */
-  async #join(): Promise<ProjectSaveState> {
+  async #join(asked: boolean): Promise<ProjectSaveState> {
     const theirs = await this.store.open<unknown>(this.id);
+    if (!theirs && !asked) {
+      // Removed, and only the work that went on had something to add. A change the person made
+      // since the write began is still to be written, and makes it again.
+      this.#from(null);
+      this.#dirty = this.#asked;
+      return 'saved';
+    }
     const [was, ours] = [this.#level, this.#committed];
     const merged =
       was && ours && theirs && this.blueprint.merge?.(was.data, ours.data, theirs.data);
@@ -415,7 +437,7 @@ export class ProjectSession<Data> {
     }
     this.#behind = true;
     if (!more) return 'saved';
-    const { state } = await this.store.save(joined);
+    const { state } = await this.store.save(joined, { aside: !asked });
     if (state !== 'stale') return state;
     // Saved elsewhere once more: the next round joins the two.
     this.#dirty = true;
@@ -463,7 +485,7 @@ export class ProjectSession<Data> {
       return;
     }
     this.#behind = false;
-    // Removed there. It stays on screen, and the next change here makes it again.
+    // Removed there. It stays on screen, and the person's next change here makes it again.
     if (!record) this.#from(null);
   }
 
@@ -502,6 +524,7 @@ export class ProjectSession<Data> {
     this.#level = level;
     this.#revision = level?.revision ?? 0;
     this.#storedName = level?.name ?? null;
+    this.#gone = !level;
   }
 
   #savedState(): ProjectSaveState {

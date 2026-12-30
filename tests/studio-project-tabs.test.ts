@@ -19,11 +19,13 @@ const ended = (id: string) => ({
   result: { state: 'done' as const, name: `${id}.mp4`, materialId: id }
 });
 
+const voice = { id: 'v', name: 'Clip.mp4' };
+
 const sessions: ProjectSession<InsertsProjectData>[] = [];
 /** The project on the screen of one more tab. */
-async function tab() {
-  rememberBegun('p');
-  const session = new ProjectSession(projectStore('s'), 'p', insertsBlueprint('s'));
+async function tab(id = 'p') {
+  rememberBegun(id);
+  const session = new ProjectSession(projectStore('s'), id, insertsBlueprint('s'));
   sessions.push(session);
   await session.start();
   return session;
@@ -57,7 +59,7 @@ let restore = () => {};
 beforeEach(async () => {
   restore = replaceStudioDatabase(new MemoryStudioDatabase());
   const { recipe } = blankData();
-  const data = blankData({ ...recipe, voice: { id: 'v', name: 'Clip.mp4' } });
+  const data = blankData({ ...recipe, voice });
   const shown = { cover: 'v', variations: 0, durationMs: null, ready: [] };
   await projectStore('s').save({
     ...{ id: 'p', tool: 'inserts', name: 'Clip', createdAt: 1, revision: 0 },
@@ -149,4 +151,46 @@ it('keeps both versions when both tabs changed the work, and a change made meanw
   await projectStore('s').remove('p');
   await change(a, wish('still here'));
   expect(await wishes()).toEqual({ Clip: 'still here', 'Clip (2)': 'faster' });
+});
+
+/** What an export writes of itself: the job it was accepted as, and later its result. */
+const exported = async (session: Tab, id: string) => {
+  const { results } = dataOf(session);
+  session.update({ aside: true, data: { job: null, results: [ended(id), ...results] } });
+  session.flush();
+  await vi.waitFor(() => expect(session.atRest).toBe(true));
+};
+
+it('a project removed while it is exported is not made again by the end of the export', async () => {
+  const session = await tab();
+  await change(session, data => ({ ...data, job: job('7') }));
+  await projectStore('s').remove('p');
+  await exported(session, '7');
+  // The next variation of the same export ends as well, and the screen is let go of.
+  await exported(session, '8');
+  expect(await projectStore('s').list()).toEqual([]);
+  // The end is known where the person is told of it, and nothing says it was not saved.
+  expect(session.get().saved).toBe('saved');
+  expect(dataOf(session)).toMatchObject({ job: null, results: [{ id: '8' }, { id: '7' }] });
+  session.dispose();
+  expect(await projectStore('s').list()).toEqual([]);
+
+  // What the person changes themself still makes it again, with all there is in it.
+  const again = await tab();
+  await change(again, data => ({ ...data, ...blankData({ ...data.recipe, voice }) }));
+  await projectStore('s').remove('p');
+  await exported(again, '7');
+  await change(again, wish('needed after all'));
+  expect(await projectStore('s').list()).toMatchObject([{ id: 'p', ready: [{ id: '7' }] }]);
+});
+
+it('several removed while they are exported all stay removed, and the one that was not is kept', async () => {
+  const ids = ['p', 'q', 'r'];
+  const store = projectStore('s');
+  const first = (await store.open('p'))!;
+  for (const id of ids.slice(1)) await store.save({ ...first, id, revision: 0 });
+  const open = await Promise.all(ids.map(id => tab(id)));
+  await Promise.all(ids.slice(0, 2).map(id => store.remove(id)));
+  await Promise.all(open.map((session, index) => exported(session, String(index + 1))));
+  expect(await store.list()).toMatchObject([{ id: 'r', ready: [{ id: '3' }] }]);
 });

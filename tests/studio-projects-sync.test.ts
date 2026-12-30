@@ -546,6 +546,43 @@ describe('a project that is open while another computer changes it', () => {
     expect(await texts(b.store)).toEqual({ p: 'needed after all' });
   });
 
+  it('stays removed when only an export had something to add to it here', async () => {
+    const { a, b, session } = await both();
+    // The export goes on while the other computer removes the project.
+    session.update({ data: { text: 'dragging' } }, true);
+    await b.store.remove('p');
+    await b.store.sync();
+    await a.store.sync(true);
+    session.update({ aside: true, data: { text: 'exported' } });
+    session.flush();
+    await vi.waitFor(() => expect(session.atRest).toBe(true));
+    await a.store.sync();
+    expect(await a.store.list()).toEqual([]);
+    expect(cloud.rows.get('p')).toMatchObject({ removed: true });
+    // Nor by what the export adds after that.
+    session.update({ aside: true, data: { text: 'exported twice' } });
+    session.flush();
+    await a.store.sync();
+    expect(await a.store.list()).toEqual([]);
+  });
+
+  it('is made again when the person had changed it here before the export added to it', async () => {
+    const { a, b, session } = await both();
+    await b.store.remove('p');
+    await b.store.sync();
+    for (const patch of [
+      { data: { text: 'mine' } },
+      { aside: true, data: { text: 'mine, made' } }
+    ]) {
+      session.update(patch);
+      session.flush();
+      await vi.waitFor(() => expect(session.atRest).toBe(true));
+    }
+    await a.store.sync();
+    await b.store.sync(true);
+    expect(await texts(b.store)).toEqual({ p: 'mine, made' });
+  });
+
   it('is not taken for a new one when it cannot be reached, and opens on “Repeat”', async () => {
     const [a, b] = [computer('a'), computer('b')];
     await a.store.save(project('p', 'first'));

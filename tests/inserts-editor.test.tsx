@@ -9,6 +9,7 @@ import InsertsPage from '../apps/web/src/inserts/InsertsPage';
 import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
 import { blankDoc } from '../apps/web/src/inserts/plan';
 import { blankData, composeKey, type InsertsProjectData } from '../apps/web/src/inserts/project';
+import type { MovieOutcome } from '../apps/web/src/studio/export/types';
 import type { ClipFacts, MontageDoc, SpaceMedia } from '../apps/web/src/studio/montage/types';
 import { projectStore } from '../apps/web/src/studio/project/store';
 import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
@@ -26,7 +27,8 @@ const mocks = vi.hoisted(() => ({
   folder: vi.fn(),
   listen: vi.fn(),
   sights: vi.fn(),
-  invoke: vi.fn()
+  invoke: vi.fn(),
+  ends: [] as ((outcome: MovieOutcome) => void)[]
 }));
 
 vi.mock('../apps/web/src/AgentContext', async original => ({
@@ -68,6 +70,13 @@ vi.mock('../apps/web/src/inserts/library', async original => ({
 vi.mock('../apps/web/src/api/space-storage', async original => ({
   ...(await original<typeof import('../apps/web/src/api/space-storage')>()),
   spaceMaterialUrl: async () => ({ url: 'https://files/x', expiresAt: '', facts: {} })
+}));
+// The end of an export is told by the test; there is no agent and no space to ask.
+vi.mock('../apps/web/src/studio/export/useMovieProgress', () => ({
+  useMovieProgress: (_: unknown, __: unknown, on: { finish(outcome: MovieOutcome): void }) => {
+    mocks.ends.push(on.finish);
+    return { state: 'running', percent: 0 };
+  }
 }));
 vi.mock('../apps/web/src/inserts/transcript', () => ({
   voiceTranscript: async () => null,
@@ -233,6 +242,18 @@ const blocks = () =>
 beforeEach(() => primeCellsVisible(true));
 
 describe('the editor of auto inserts', () => {
+  it('keeps a finished video but not the montage that was removed while it was exported', async () => {
+    const job = { id: 'job', target: 'space' as const, index: 0, started: 1, folderId: null };
+    const { store } = await open(made({ job }));
+    await act(async () => {});
+    await store.remove(PROJECT);
+    await act(async () => mocks.ends.at(-1)!({ state: 'done', name: 'voice.mp4' }));
+    // Told on the screen, where its file is opened from; the montage is not written again.
+    expect(await screen.findByText('The video is ready')).toBeTruthy();
+    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+    expect(await store.list()).toEqual([]);
+  });
+
   it('draws the montage that was made, one block for each of its inserts', async () => {
     await open(made());
     await waitFor(() => expect(blocks()).toHaveLength(2));

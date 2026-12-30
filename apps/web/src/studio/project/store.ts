@@ -26,6 +26,8 @@ export interface KeptProject extends Omit<StudioProject, 'data'> {
   sent?: number;
   /** The project as it was then, kept while this one is ahead of it: what was changed since. */
   was?: { name: string; data: unknown };
+  /** All that waits to be sent was added by work that went on by itself, not by the person. */
+  aside?: boolean;
   /** The server has come to this revision, which was not read yet. */
   newer?: number;
   /** Taken away here; the server is still to be told. */
@@ -233,7 +235,10 @@ export function projectStore(scope: string, kept = keptProjects(scope)): Project
         : null;
     },
 
-    async save<Data>(project: Omit<StudioProject<Data>, 'updatedAt'>) {
+    async save<Data>(
+      project: Omit<StudioProject<Data>, 'updatedAt'>,
+      { aside = false }: { aside?: boolean } = {}
+    ) {
       let state = 'saved' as 'saved' | 'stale';
       const revision = project.revision + 1;
       try {
@@ -251,6 +256,8 @@ export function projectStore(scope: string, kept = keptProjects(scope)): Project
             updatedAt: Date.now(),
             base: found?.base,
             sent: current?.sent,
+            // The person's own change that is not sent yet stays one, whatever is added to it.
+            ...(aside && (level || current?.aside) ? { aside } : {}),
             was: level ? { name: current.name, data: current.data } : current?.was
           };
         });

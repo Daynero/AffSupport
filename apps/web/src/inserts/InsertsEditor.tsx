@@ -36,7 +36,7 @@ import { useOutsideVideos, VIDEO_FILES } from '../studio/montage/useOutsideVideo
 import { useFacts } from '../studio/media/hooks';
 import { freeProjectName } from '../studio/project/store';
 import type { ProjectStore, StudioProject } from '../studio/project/types';
-import type { ProjectModel } from '../studio/project/useProject';
+import type { ProjectModel, ProjectPatch } from '../studio/project/useProject';
 import { useTeam } from '../team/TeamContext';
 import { warmUploadDialogs } from '../team/explorer/lazyUploadDialogs';
 import type { UploadVideoChoice } from '../team/explorer/uploadVideoChoice';
@@ -104,7 +104,16 @@ export function InsertsEditor({
   const [flow] = useState(() => crypto.randomUUID());
   const { data } = project;
   const { recipe: setup } = data;
-  const { update } = model;
+  const { update: change } = model;
+  // Out of sight nobody changes the montage: what still comes is of the work that goes on in it,
+  // and does not bring back a project that was removed meanwhile.
+  const seen = useRef(shown);
+  seen.current = shown;
+  const update = useCallback(
+    (patch: ProjectPatch<InsertsProjectData>) =>
+      change(seen.current ? patch : { ...patch, aside: true }),
+    [change]
+  );
   const agentReady =
     connection === 'connected' &&
     insertsExportSupported(toolContracts) &&
@@ -271,6 +280,7 @@ export function InsertsEditor({
       results: data.results,
       change: make =>
         update({
+          aside: true,
           data: current => ({ ...current, ...make({ job: current.job, results: current.results }) })
         })
     }),

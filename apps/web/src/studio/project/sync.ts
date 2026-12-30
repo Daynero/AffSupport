@@ -14,7 +14,8 @@
  *   person is looking at, goes on;
  * - what arrives never lands on a change that was not sent yet, nor on a project that is being
  *   changed in this tab or is making something;
- * - a project removed on another computer goes from here too, unless it was changed here since.
+ * - a project removed on another computer goes from here too, unless the person changed it here
+ *   since: an export that ended meanwhile does not bring it back.
  */
 
 import {
@@ -201,8 +202,8 @@ export class SyncedProjects implements ProjectStore {
     return this.#here.open<Data>(id);
   }
 
-  async save<Data>(project: Omit<StudioProject<Data>, 'updatedAt'>) {
-    const result = await this.#here.save(project);
+  async save<Data>(project: Omit<StudioProject<Data>, 'updatedAt'>, how?: { aside?: boolean }) {
+    const result = await this.#here.save(project, how);
     if (result.state === 'saved') {
       const since = Date.now() - (this.#sentAt.get(project.id) ?? 0);
       // Behind another tab or on the way out there may be no later.
@@ -461,6 +462,17 @@ export class SyncedProjects implements ProjectStore {
           const was = found.revision === revision ? undefined : { name, data };
           return { ...found, base, sent: revision, was, newer: undefined };
         });
+        return;
+      }
+      if (answer.removed && ours.aside) {
+        // Removed there, and nothing here is the person's: it goes, unless it was changed since.
+        let gone = false;
+        await this.#kept.change(id, found => {
+          gone = found?.revision === revision && !found.removed;
+          return gone ? null : undefined;
+        });
+        if (!gone) continue;
+        this.#kept.announce(id);
         return;
       }
       if (answer.device === this.#options.device || answer.removed)
