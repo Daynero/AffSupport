@@ -705,6 +705,28 @@ describe('ExportPopover', () => {
     expect(start).toHaveBeenCalledWith([0, 1]);
   });
 
+  it('closes when the montage is left, and is not open on return', async () => {
+    const view = (shown: boolean) => (
+      <ExportPopover
+        model={exportModel({})}
+        variations={1}
+        current={0}
+        library={library}
+        disabled={false}
+        onPickFolder={vi.fn()}
+        shown={shown}
+      />
+    );
+    const { rerender } = renderExport(view(true));
+    const button = () => screen.getAllByRole('button', { name: 'Export', hidden: true })[0]!;
+    await userEvent.setup().click(button());
+    expect(button().getAttribute('aria-expanded')).toBe('true');
+    rerender(<ToastProvider>{view(false)}</ToastProvider>);
+    expect(button().getAttribute('aria-expanded')).toBe('false');
+    rerender(<ToastProvider>{view(true)}</ToastProvider>);
+    expect(button().getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('exports just the one on screen by default', async () => {
     const start = vi.fn();
     const model = exportModel({ target: 'local', start });

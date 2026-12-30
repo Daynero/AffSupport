@@ -80,6 +80,8 @@ export function ExportPopover({
   const [stitchReady, setStitchReady] = useState<StitchReady>('reading');
   const [settings, setSettings] = useState(false);
   useExportNotice(model, open && shown);
+  // Left while it was open: the window has nothing to stand by on the home, and is not there on return.
+  if (open && !shown) setOpen(false);
 
   const onSpace = model.target === 'space';
   // Stitching is asked for and switched off in the space: its settings come before the export.
