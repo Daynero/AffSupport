@@ -7,6 +7,7 @@ import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
 import { copyCatalogAddress } from '../product-catalog/copyCatalogAddress';
+import { CatalogRestitchTakes } from '../restitch/CatalogRestitchTakes';
 import { catalogManagerRoute } from '../routes';
 import { useCreateTaskForThing } from '../tasks/useCreateTaskForThing';
 import { CatalogWindow, ReasonButton } from './CatalogWindow';
@@ -298,6 +299,9 @@ export function CatalogCard({
               await inline.changeFromField(row.catalogId, 'growCount', value);
             }}
           />
+          {profile.restitch && profile.creativeKind !== 'image' && isR2Space(teamId) && (
+            <CatalogRestitchTakes teamId={teamId} catalogId={row.catalogId} />
+          )}
           <div className="catalog-card-line">
             <span>{t('catalogUpdaterWhen')}</span>
             <UpdaterIntervalPicker

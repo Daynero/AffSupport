@@ -3870,6 +3870,7 @@ export const uk: Record<keyof typeof en, string> = {
   crewRestitchCount: 'Картинок: {images}',
   crewRestitchCountVideos: 'Картинок: {images} · відео: {videos}',
   crewRestitchTaking: 'Беруть: {taking} із {spaces}',
+  crewRestitchPlace: '{name}: місце {place} із {total}',
   teamRestitchAxisBreak: 'Перший кадр і відео — не в масштабі; фінал — у хвилинах',
   teamRestitchSliderLow: 'Найкоротша тривалість фіналу',
   teamRestitchSliderHigh: 'Найдовша тривалість фіналу',

@@ -410,7 +410,7 @@ export function SpaceSettings({
             <TeamInsertsTab
               key={teamId}
               teamId={teamId}
-              client={client as unknown as FolderPickerClient}
+              client={client as unknown as FolderPickerClient & SpaceSettingsClient}
             />
           </Suspense>
         )}

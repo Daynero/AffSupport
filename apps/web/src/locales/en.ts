@@ -3890,6 +3890,7 @@ export const en = {
   crewRestitchCount: 'Pictures: {images}',
   crewRestitchCountVideos: 'Pictures: {images} · videos: {videos}',
   crewRestitchTaking: 'Used by {taking} of {spaces}',
+  crewRestitchPlace: '{name}: place {place} of {total}',
   teamRestitchAxisBreak:
     'The first frame and the video are not to scale; the final picture is in minutes',
   teamRestitchSliderLow: 'Shortest final picture',

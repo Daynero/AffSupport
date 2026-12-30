@@ -11,7 +11,7 @@
  * one arrive all the same it reads as plainly unavailable.
  */
 
-import { useState } from 'react';
+import { useState, type FC, type ReactNode } from 'react';
 import { Folder, Image, Video, X } from 'lucide-react';
 import type {
   RestitchPoolSummary,
@@ -60,6 +60,33 @@ function availabilityKey(
   return AVAILABILITY_KEYS[availability];
 }
 
+/** One source as a tile: its face, and under it what is said of it. */
+export interface RestitchTileProps {
+  id: string;
+  index: number;
+  total: number;
+  name: string;
+  availability: RestitchSource['availability'];
+  picture: ReactNode;
+  movable: boolean;
+  onMove: (from: number, to: number) => void;
+  children: ReactNode;
+}
+/** Lets the sources be put in order by hand (102). */
+export interface RestitchArrange {
+  List: FC<{ onMove: RestitchTileProps['onMove']; children: ReactNode }>;
+  Tile: FC<RestitchTileProps>;
+}
+const inPlace: RestitchArrange = {
+  List: ({ children }) => children,
+  Tile: ({ availability, picture, children }) => (
+    <li className="team-restitch-tile" data-availability={availability}>
+      <span className="team-restitch-tile-picture">{picture}</span>
+      {children}
+    </li>
+  )
+};
+
 /** What the server stores back when a source is kept: its reference, never its bytes. */
 function inputOf(source: RestitchSource): RestitchSourceInput {
   if (source.materialId) return { materialId: source.materialId };
@@ -80,7 +107,8 @@ export function RestitchSourcePool({
   allRefused = false,
   videos = null,
   videoMode = false,
-  counted = true
+  counted = true,
+  arrange: { List, Tile } = inPlace
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -116,6 +144,8 @@ export function RestitchSourcePool({
   videoMode?: boolean;
   /** False where the numbers stand elsewhere (102): only what is wrong with the files is said. */
   counted?: boolean;
+  /** Absent where the order of the sources says nothing. */
+  arrange?: RestitchArrange;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -142,6 +172,12 @@ export function RestitchSourcePool({
   // under two names. The pool counts the picture once; the person is told why the sum differs.
   const overlap =
     pool.sources.reduce((sum, source) => sum + source.imageCount, 0) > pool.eligibleCount;
+
+  const move = (from: number, to: number) => {
+    const next = [...current];
+    next.splice(to, 0, ...next.splice(from, 1));
+    onChange(slot, next);
+  };
 
   const note = !counted
     ? null
@@ -181,89 +217,102 @@ export function RestitchSourcePool({
               <span className="team-restitch-tile-name">{builtin.label}</span>
             </li>
           )}
-          {pool.sources.map(source => {
-            const key = source.materialId ?? source.driveFileId ?? source.name;
-            const reason =
-              source.availability === 'unsupported' && asVideo(source)
-                ? null
-                : availabilityKey(source.availability, storage);
-            const skippedHere =
-              formatSkipped(source) + source.skipped.size + source.skipped.animated;
-            const usable =
-              Boolean(source.materialId) &&
-              (source.availability === 'available' || asVideo(source));
-            const cover =
-              source.kind === 'folder' && usable && folderCoverFor
-                ? folderCoverFor(source.materialId as string)
-                : null;
-            const thumbnail =
-              source.kind === 'file' && usable
-                ? (thumbnailFor?.(source.materialId as string) ?? null)
-                : (cover ?? null);
-            return (
-              <li key={key} className="team-restitch-tile" data-availability={source.availability}>
-                <span className="team-restitch-tile-picture">
-                  {thumbnail ? (
-                    <FadeImage src={thumbnail} alt="" />
-                  ) : cover === undefined ? null : source.kind === 'folder' ? (
-                    <Folder size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  ) : asVideo(source) ? (
-                    <Video size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <List onMove={move}>
+            {pool.sources.map((source, index) => {
+              const key = source.materialId ?? source.driveFileId ?? source.name;
+              const reason =
+                source.availability === 'unsupported' && asVideo(source)
+                  ? null
+                  : availabilityKey(source.availability, storage);
+              const skippedHere =
+                formatSkipped(source) + source.skipped.size + source.skipped.animated;
+              const usable =
+                Boolean(source.materialId) &&
+                (source.availability === 'available' || asVideo(source));
+              const cover =
+                source.kind === 'folder' && usable && folderCoverFor
+                  ? folderCoverFor(source.materialId as string)
+                  : null;
+              const thumbnail =
+                source.kind === 'file' && usable
+                  ? (thumbnailFor?.(source.materialId as string) ?? null)
+                  : (cover ?? null);
+              return (
+                <Tile
+                  key={key}
+                  id={key}
+                  index={index}
+                  total={pool.sources.length}
+                  name={source.name}
+                  availability={source.availability}
+                  movable={editable && pool.sources.length > 1}
+                  onMove={move}
+                  picture={
+                    <>
+                      {thumbnail ? (
+                        <FadeImage src={thumbnail} alt="" />
+                      ) : cover === undefined ? null : source.kind === 'folder' ? (
+                        <Folder size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      ) : asVideo(source) ? (
+                        <Video size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      ) : (
+                        <Image size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      )}
+                      {source.kind === 'folder' && !reason && (
+                        <span className="team-restitch-tile-count" aria-hidden="true">
+                          {source.imageCount}
+                        </span>
+                      )}
+                    </>
+                  }
+                >
+                  <span className="team-restitch-tile-name" title={source.name}>
+                    {source.name}
+                  </span>
+                  {source.materialId && (
+                    <MaterialTagChips teamId={teamId} materialId={source.materialId} limit={1} />
+                  )}
+                  {reason ? (
+                    <Badge color="warning" variant="soft">
+                      {t(reason)}
+                    </Badge>
                   ) : (
-                    <Image size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    (source.kind === 'folder' || videosHere(source) > 0) && (
+                      <small>
+                        {source.kind === 'folder' &&
+                          t('productCatalogImagesInFolder', { count: source.imageCount })}
+                        {videosHere(source) > 0 &&
+                          `${source.kind === 'folder' ? ' · ' : ''}${t('teamRestitchSourceVideos', { count: videosHere(source) })}`}
+                        {skippedHere > 0 &&
+                          ` · ${t('teamRestitchSourceSkipped', {
+                            format: formatSkipped(source),
+                            size: source.skipped.size,
+                            animated: source.skipped.animated
+                          })}`}
+                      </small>
+                    )
                   )}
-                  {source.kind === 'folder' && !reason && (
-                    <span className="team-restitch-tile-count" aria-hidden="true">
-                      {source.imageCount}
-                    </span>
+                  {editable && (
+                    <IconButton
+                      className="team-restitch-tile-remove"
+                      title=""
+                      size="xs"
+                      variant="soft"
+                      label={t('productCatalogImagesRemove', { name: source.name })}
+                      onClick={() =>
+                        onChange(
+                          slot,
+                          current.filter((_, at) => at !== index)
+                        )
+                      }
+                    >
+                      <X aria-hidden="true" />
+                    </IconButton>
                   )}
-                </span>
-                <span className="team-restitch-tile-name" title={source.name}>
-                  {source.name}
-                </span>
-                {source.materialId && (
-                  <MaterialTagChips teamId={teamId} materialId={source.materialId} limit={1} />
-                )}
-                {reason ? (
-                  <Badge color="warning" variant="soft">
-                    {t(reason)}
-                  </Badge>
-                ) : (
-                  (source.kind === 'folder' || videosHere(source) > 0) && (
-                    <small>
-                      {source.kind === 'folder' &&
-                        t('productCatalogImagesInFolder', { count: source.imageCount })}
-                      {videosHere(source) > 0 &&
-                        `${source.kind === 'folder' ? ' · ' : ''}${t('teamRestitchSourceVideos', { count: videosHere(source) })}`}
-                      {skippedHere > 0 &&
-                        ` · ${t('teamRestitchSourceSkipped', {
-                          format: formatSkipped(source),
-                          size: source.skipped.size,
-                          animated: source.skipped.animated
-                        })}`}
-                    </small>
-                  )
-                )}
-                {editable && (
-                  <IconButton
-                    className="team-restitch-tile-remove"
-                    title=""
-                    size="xs"
-                    variant="soft"
-                    label={t('productCatalogImagesRemove', { name: source.name })}
-                    onClick={() =>
-                      onChange(
-                        slot,
-                        current.filter((_, index) => pool.sources[index] !== source)
-                      )
-                    }
-                  >
-                    <X aria-hidden="true" />
-                  </IconButton>
-                )}
-              </li>
-            );
-          })}
+                </Tile>
+              );
+            })}
+          </List>
         </ul>
       )}
       {editable && client && (

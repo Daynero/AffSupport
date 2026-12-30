@@ -229,6 +229,27 @@
   font-size: var(--text-body);
   font-weight: var(--weight-label);
 }
+.team-space-settings .team-restitch-tile.is-movable .team-restitch-tile-picture {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  cursor: grab;
+  touch-action: manipulation;
+  transition:
+    border-color var(--motion-fast) var(--ease-out-curve),
+    box-shadow var(--motion-fast) var(--ease-out-curve);
+}
+.team-space-settings .team-restitch-tile.is-movable .team-restitch-tile-picture:hover {
+  border-color: var(--color-neutral-border-strong);
+}
+.team-space-settings .team-restitch-tile.is-movable .team-restitch-tile-picture:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+.team-space-settings .team-restitch-tile[data-dragging] .team-restitch-tile-picture {
+  box-shadow: var(--shadow-lg);
+  cursor: grabbing;
+}
 .crew-restitch-count,
 .crew-restitch-taking {
   margin: 0;
