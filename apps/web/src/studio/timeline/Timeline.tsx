@@ -93,6 +93,8 @@ export interface TimelineProps {
   clock: MontageClock;
   selection: MontageSelection;
   onSelect(target: MontageSelection): void;
+  /** A block was pressed and not dragged, selected before or not. */
+  onPress?(target: MontageBlock): void;
   /** Several blocks selected together, `selection` among them; empty for one or none. */
   group?: readonly MontageBlock[];
   onPick?(target: MontageBlock, through: boolean): void;
@@ -163,6 +165,7 @@ export function Timeline(props: TimelineProps) {
     clock,
     selection,
     onSelect,
+    onPress = null,
     group = ALONE,
     onPick = null,
     onSelectAll,
@@ -229,6 +232,7 @@ export function Timeline(props: TimelineProps) {
     settle,
     selection,
     onSelect,
+    onPress,
     group,
     onPick,
     clock,

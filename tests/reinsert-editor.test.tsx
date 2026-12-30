@@ -467,6 +467,26 @@ describe('the editor in replace-inserts mode', () => {
       expect(document.body.querySelector('.montage-layers')).toBe(layers);
     }, 30_000);
 
+    it('goes to the pressed insert again, though it is the chosen one already', async () => {
+      const user = userEvent.setup();
+      await open(project());
+      await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
+      const press = () => user.click(blocks()[1]!.querySelector('.montage-clip-body')!);
+      const at = () =>
+        Number(document.body.querySelector('.montage-ruler')!.getAttribute('aria-valuenow'));
+      await press();
+      const start = at();
+      expect(start).toBeGreaterThan(0);
+
+      // The montage alone stays where the person took it; the comparison goes to the insert.
+      await user.keyboard('{Home}');
+      await press();
+      expect(at()).toBe(0);
+      await user.click(view('Side by side'));
+      await press();
+      expect(at()).toBe(start);
+    }, 30_000);
+
     it('shows two on a phone only of a tall video', async () => {
       phone(true);
       await open(project());

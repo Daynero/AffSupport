@@ -56,7 +56,14 @@ import { FILE_DRAG_CLIP, FILE_DRAG_KEY, useFileDrop } from './fileDrop';
 import { Inspector, inspectorShows } from './Inspector';
 import { MontageBar } from './MontageBar';
 import { MontageFrame } from './MontageFrame';
-import type { ClipFacts, ClipThemes, MontageDoc, MontagePlayer, MontageSelection } from './types';
+import type {
+  ClipFacts,
+  ClipThemes,
+  MontageBlock,
+  MontageDoc,
+  MontagePlayer,
+  MontageSelection
+} from './types';
 import '../../styles/montage-blur.lazy.css';
 import '../../styles/montage-captions.lazy.css';
 import '../../styles/montage-drop.lazy.css';
@@ -342,10 +349,6 @@ export function MontageEditor({
   const selectFromTimeline = useCallback(
     (target: MontageSelection) => {
       editing.select(target);
-      // Two videos are compared at the insert that was pressed, also while they play.
-      const span = comparing && player?.playing() ? spanOf(doc, target, context.facts) : null;
-      if (span && player && (player.now() < span.startMs || player.now() >= span.endMs))
-        player.seek(span.startMs);
       if (target !== 'captions' || !player) return;
       const now = player.now();
       const line = captionTexts(words, doc.captionFixes).find(
@@ -353,8 +356,14 @@ export function MontageEditor({
       );
       if (line) setCaptionFocus({ startMs: line.startMs });
     },
-    [editing, player, words, doc, context, comparing]
+    [editing, player, words, doc.captionFixes]
   );
+  /** Two videos are compared at the insert that was pressed: again, and also while they play. */
+  const goToInsert = (target: MontageBlock) => {
+    const span = player && comparing ? spanOf(doc, target, context.facts) : null;
+    if (span && player && (player.now() < span.startMs || player.now() >= span.endMs))
+      player.seek(span.startMs);
+  };
   const [tab, setTab] = useState<'tool' | 'clips'>('tool');
   // The button that leads to the clips goes with its tab: the focus goes on to the one it opened.
   const strip = useRef<HTMLDivElement>(null);
@@ -653,6 +662,7 @@ export function MontageEditor({
             clock={player}
             selection={selection}
             onSelect={selectFromTimeline}
+            onPress={goToInsert}
             group={group}
             onPick={editing.pick}
             onSelectAll={editing.selectAll}

@@ -61,6 +61,8 @@ export interface GestureInput {
   settle: () => void;
   selection: MontageSelection;
   onSelect: (target: MontageSelection) => void;
+  /** A block was pressed and not dragged, selected before or not. */
+  onPress: ((target: MontageBlock) => void) | null;
   /** Several blocks selected together; empty for one or none. */
   group: readonly MontageBlock[];
   /** A press with ⌘ or Ctrl (one more, one less) or with Shift (`through`: all up to it). */
@@ -260,7 +262,10 @@ export function useGestures(input: GestureInput) {
         hold.current = null;
         stopLoop();
         event.currentTarget.releasePointerCapture?.(event.pointerId);
-        if (!h.moved) return;
+        if (!h.moved) {
+          if (typeof h.id === 'number' || h.id === 'hook') latest.current.onPress?.(h.id);
+          return;
+        }
         setDragging(false);
         setReading(null);
         showSnap(null);
