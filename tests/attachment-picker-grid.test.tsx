@@ -121,23 +121,29 @@ it('ticks a tile by a press on its caption, not only on its picture', async () =
   fireEvent.click(screen.getByRole('radio', { name: 'Tiles' }));
   const grid = document.querySelector<HTMLElement>('.team-task-picker-grid')!;
   const tile = await within(grid).findByRole('button', { name: 'clip-1.mp4' });
-  fireEvent.click(within(grid).getByText('clip-1.mp4', { selector: '.team-explorer-tile-name' }));
+  fireEvent.click(grid.querySelector('.team-explorer-tile-name[title="clip-1.mp4"]')!);
   expect(tile.getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(within(grid).getByText('clip-1.mp4', { selector: '.team-explorer-tile-name' }));
+  fireEvent.click(grid.querySelector('.team-explorer-tile-name[title="clip-1.mp4"]')!);
   expect(tile.getAttribute('aria-pressed')).toBe('false');
 });
 
-it('keeps the whole name of a video, and its end apart, so two takes are told apart', async () => {
+it.each([
+  ['a video in the Studio', true, 'video'],
+  ['a video in a launch', false, 'video'],
+  ['a picture in a launch', false, 'image']
+] as const)('keeps the end of a long name apart: %s', async (_, showVideoDetails, category) => {
   const name = (take: number) =>
     `Турція ліки від болю в суглобах дідусь на кухні дубль ${take}.mp4`;
-  const listMaterials = vi.fn(async () => [1, 2].map(at => ({ ...clip(at), name: name(at) })));
+  const listMaterials = vi.fn(async () =>
+    [1, 2].map(at => ({ ...clip(at), name: name(at), category }))
+  );
   render(
     <TaskAttachmentPicker
       teamId="team"
       client={{ listMaterials, attachTaskMaterials: vi.fn() } as never}
       attachedMaterialIds={new Set()}
       onAdd={vi.fn()}
-      showVideoDetails
+      showVideoDetails={showVideoDetails}
       trigger={open => (
         <button type="button" onClick={open}>
           Open picker

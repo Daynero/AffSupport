@@ -1088,6 +1088,12 @@
   width: var(--montage-export-width);
   max-height: calc(100dvh - var(--montage-bar-height) - var(--space-3));
   padding: var(--space-3);
+  transition: opacity var(--motion-fast) var(--ease-fade);
+}
+
+.montage-export.is-aside {
+  visibility: hidden;
+  opacity: 0;
 }
 
 .montage-export-form {
