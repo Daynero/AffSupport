@@ -8655,3 +8655,10 @@ Changes conditions in `private.freeze_launch_catalog_resources` and `public.serv
 and adds `private.catalog_pictures_awaited`; no row changes. To take it out, run
 `supabase/rollback/20270429100000_empty_picture_pool_retry_redraws.sql`: a launch that started without
 pictures then needs a new start after they are added.
+
+## 20270430100000 — a «Team» plan that does not end
+
+Adds `private.crew_standing`, three guards and conditions in eight functions; no row changes. To take it out,
+let such a team go first, on purpose: `select private.crew_standing_end(home_id) from private.crew_standing;`
+gives every space its own plan back with the days it stood. Then run
+`supabase/rollback/20270430100000_crew_standing_plan.sql`; it refuses while a standing plan is there.
