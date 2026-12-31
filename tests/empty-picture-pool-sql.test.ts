@@ -17,7 +17,8 @@ const bodies = async () =>
   Promise.all(
     EDITED.map(
       async name =>
-        (await db.root<{ b: string }>('select pg_get_functiondef($1::regprocedure) b', [name]))[0]!.b
+        (await db.root<{ b: string }>('select pg_get_functiondef($1::regprocedure) b', [name]))[0]!
+          .b
     )
   );
 beforeAll(async () => {
