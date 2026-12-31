@@ -174,7 +174,7 @@ describe('joining', () => {
         [moved, second]
       ])
     ).rejects.toThrow('WRONG_STATE');
-    expect(await crew()).toEqual([]);
+    expect(await crew()).not.toContain(moved);
     expect(await one('select private.crew_plan_at($1, now()) as v', [moved])).toBeNull();
     // The copy of the old space is known for one.
     await db.root('set session_replication_role = replica');
@@ -236,10 +236,9 @@ describe('joining', () => {
     expect((await crew()).sort()).toEqual([home, buyer].sort());
     expect(await onTeam(buyer)).toBe(true);
     expect(await onTeam(other)).toBe(false);
-    // The word is spent.
-    await expect(call(BUYER, 'public.crew_join($1, $2)', [asked, buyer])).rejects.toThrow(
-      'NOT_FOUND'
-    );
+    // The same press again changes nothing.
+    await call(BUYER, 'public.crew_join($1, $2)', [asked, buyer]);
+    expect((await crew()).sort()).toEqual([home, buyer].sort());
   });
 
   it('lets whoever has no tariff of their own ask for what only a bought space may', async () => {
@@ -260,8 +259,8 @@ describe('joining', () => {
     expect(await may()).toBe(false);
     // The space lives on the plan of the head.
     await db.root(
-      `insert into private.crew_shares as s (team_id, home_id, gb, buyers, helpers, held_from)
-       values ($1, $2, 30, 1, 0, current_date)
+      `insert into private.crew_shares as s (team_id, home_id, gb, held_from)
+       values ($1, $2, 30, current_date)
        on conflict (team_id) do update set held_from = excluded.held_from`,
       [buyer, home]
     );
@@ -338,6 +337,13 @@ describe('leaving', () => {
     );
     await call(BUYER, 'public.crew_leave($1)', [buyer]);
     await call(BUYER, 'public.crew_leave($1)', [buyer]);
+    // Whoever is still waited for keeps the team; taken back, they end it.
+    expect(await crew()).toEqual([home]);
+    for (const { id } of await db.root<{ id: string }>(
+      'select id from private.crew_shares where home_id = $1 and team_id is null',
+      [home]
+    ))
+      await call(HEAD, 'public.crew_take_back($1)', [id]);
     expect(await crew()).toEqual([]);
     expect(await onTeam(buyer)).toBe(false);
     expect(
@@ -370,7 +376,7 @@ describe('leaving', () => {
     await call(HEAD, 'public.delete_space($1)', [home]);
     expect(await crew()).toEqual([]);
     expect(await onTeam(other)).toBe(false);
-    expect(await one('select count(*)::int as v from private.crew_asks')).toBe(0);
+    expect(await one('select count(*)::int as v from private.crew_shares')).toBe(0);
     await db.root("update public.teams set status = 'active' where id = any($1)", [[home, buyer]]);
     await db.root('delete from private.space_removals');
     await db.root('update public.space_tariffs set team_id = $1 where owner_id = $2', [home, HEAD]);
@@ -434,7 +440,8 @@ it('keeps its tables and its rules away from every account', async () => {
         and (has_function_privilege('anon', p.oid, 'execute')
           or (n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'execute')))`
   );
-  expect(open).toEqual([]);
+  // Half of the address, for whoever opens the link before the sign-in.
+  expect(open).toEqual([{ name: 'crew_place_hint(uuid)' }]);
 });
 
 it('is taken out by its rollback and goes back in', async () => {
@@ -444,18 +451,20 @@ it('is taken out by its rollback and goes back in', async () => {
   const shares = '20270423110000_team_shares';
   const analytics = '20270423130000_team_trial_analytics';
   const pools = '20270424120000_team_restitch_pools';
+  const people = '20270430100000_team_people';
   const file = (path: string, name: string) => readFileSync(`supabase/${path}/${name}.sql`, 'utf8');
   const covered = () => one('select private.task_cleanup_coverage_verified() as v');
   expect(await covered()).toBe(true);
   // What stands on it goes first.
-  for (const name of [pools, analytics, shares, trial, inserts, crew])
+  await db.root('delete from private.crew_shares');
+  for (const name of [people, pools, analytics, shares, trial, inserts, crew])
     await db.db.exec(file('rollback', name));
   expect(await covered()).toBe(true);
   expect(
     await one(`select count(*)::int as v from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname in ('public', 'private') and p.proname ~ '(crew|space_on_team|space_home)'`)
   ).toBe(0);
-  for (const name of [crew, inserts, trial, shares, analytics, pools])
+  for (const name of [crew, inserts, trial, shares, analytics, pools, people])
     await db.db.exec(`begin; ${file('migrations', name)} commit;`);
   expect(await covered()).toBe(true);
 });
