@@ -126,7 +126,9 @@ export function ExportPopover({
         anchor={trigger}
         placement="bottom-end"
         label={t('insertsExport')}
-        className="montage-export"
+        // The settings open from here, over the montage, and this window lies above every dialog: it
+        // steps aside for them, still open, and is where it was when they close.
+        className={stitching.on && settings ? 'montage-export is-aside' : 'montage-export'}
       >
         <div className="montage-export-form">
           <SegmentedControl

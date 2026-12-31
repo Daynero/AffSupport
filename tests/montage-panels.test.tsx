@@ -44,9 +44,22 @@ const stitchPlan = vi.hoisted(() => ({ ready: 'ready' as 'ready' | 'off' }));
 vi.mock('../apps/web/src/studio/stitch/StitchPlan', async () => {
   const { useEffect } = await import('react');
   return {
-    StitchPlan: ({ onReady, settings }: { onReady(ready: string): void; settings: boolean }) => {
+    StitchPlan: ({
+      onReady,
+      settings,
+      onSettings
+    }: {
+      onReady(ready: string): void;
+      settings: boolean;
+      onSettings(open: boolean): void;
+    }) => {
       useEffect(() => onReady(stitchPlan.ready), [onReady]);
-      return <p>{settings ? 'settings open' : 'strip'}</p>;
+      return (
+        <>
+          <p>{settings ? 'settings open' : 'strip'}</p>
+          {settings && <button onClick={() => onSettings(false)}>close settings</button>}
+        </>
+      );
     }
   };
 });
@@ -876,6 +889,12 @@ describe('ExportPopover with stitching', () => {
     );
     expect(await screen.findByText('settings open')).toBeTruthy();
     expect(start).not.toHaveBeenCalled();
+    // It lies above every dialog, so it steps aside for the settings and comes back after them.
+    const shell = () => document.querySelector('.montage-export')!.classList.contains('is-aside');
+    expect(shell()).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'close settings', hidden: true }));
+    expect(shell()).toBe(false);
+    expect(screen.getByText('strip')).toBeTruthy();
     stitchPlan.ready = 'ready';
   });
 
