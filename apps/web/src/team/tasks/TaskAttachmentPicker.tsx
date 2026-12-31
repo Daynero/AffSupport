@@ -263,9 +263,9 @@ export function TaskAttachmentPicker({
   const { t, language } = useI18n();
   const addTile = useRef<HTMLButtonElement>(null);
   const details = (m: TeamMaterialSummary) => showVideoDetails && m.category === 'video';
-  /** Takes of one video differ at the end of a long name: as much of it as fits, and that end. */
+  /** Takes of one file differ at the end of a long name: as much of it as fits, and that end. */
   const displayName = (m: TeamMaterialSummary, lines: number) =>
-    details(m) ? (
+    m.kind !== 'folder' ? (
       <FileName
         name={m.name}
         lines={lines}
@@ -862,10 +862,15 @@ export function TaskAttachmentPicker({
                           className={`team-task-picker-row ${selectedMaterial ? 'is-selected' : ''} ${
                             isAttached ? 'is-attached' : ''
                           } ${isFolder ? 'is-folder' : ''}`.trim()}
+                          // The drawn name may be cut, so the row is named with the whole one.
                           aria-label={
-                            details(material) ? material.name + sizeOf(material) : undefined
+                            isFolder
+                              ? undefined
+                              : details(material)
+                                ? material.name + sizeOf(material)
+                                : [material.name, note].filter(Boolean).join(' ')
                           }
-                          title={details(material) ? material.name : undefined}
+                          title={isFolder ? undefined : material.name}
                           aria-pressed={isFolder ? undefined : selectedMaterial}
                           disabled={isAttached || unavailable !== null}
                           onClick={() => press(material)}

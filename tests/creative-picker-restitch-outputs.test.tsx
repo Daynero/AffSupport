@@ -48,10 +48,12 @@ it('hides re-stitch outputs and the Restitched folder, in a folder and in a sear
     />
   );
   fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
-  await screen.findByText('BD_6.mp4');
-  await waitFor(() => expect(screen.queryByText('BD_6 restitched 1.mp4')).toBeNull());
+  await screen.findByRole('button', { name: /^BD_6\.mp4/ });
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: /^BD_6 restitched 1\.mp4/ })).toBeNull()
+  );
   expect(screen.queryByText('Restitched')).toBeNull();
   fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'BD' } });
-  await screen.findByText('BD_6.mp4', {}, { timeout: 2000 });
-  expect(screen.queryByText('BD_6 restitched 1.mp4')).toBeNull();
+  await screen.findByRole('button', { name: /^BD_6\.mp4/ }, { timeout: 2000 });
+  expect(screen.queryByRole('button', { name: /^BD_6 restitched 1\.mp4/ })).toBeNull();
 });
