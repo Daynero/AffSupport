@@ -8636,3 +8636,9 @@ rewritten. To stop every agent without taking it out:
 `update private.agent_access_keys set revoked_at = now() where revoked_at is null;`. To take it out, take
 the edge function `mcp` out first and run `supabase/rollback/20270426100000_agent_access.sql`: the keys
 and the journal of the agents are lost, what the agents made stays.
+
+## 20270428100000 — a space without product pictures is a final answer
+
+Changes conditions in six functions and adds one code; no row changes. To take it out, run
+`supabase/rollback/20270428100000_empty_picture_pool_is_final.sql`: the functions of this release then get a bare
+WRONG_STATE and repeat it as before. The code stays: rows may already name it.
