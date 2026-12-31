@@ -2589,6 +2589,20 @@ describe('beta durable video creation', () => {
     expect(screen.queryByText(/connection to the server dropped/)).toBeNull();
   });
 
+  it('an empty picture pool says its reason alone, and the creation can go on', async () => {
+    const client = dialogClient({
+      getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+      createProductCatalogVideo: vi
+        .fn()
+        .mockRejectedValue(new TeamApiError('CATALOG_IMAGE_POOL_EMPTY', false)),
+      readProductCatalogVideo: vi.fn().mockResolvedValue(pending)
+    });
+    await startVideo(client);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/product pictures/);
+    expect(screen.queryByText(/result is not confirmed/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Continue catalog creation' })).toBeTruthy();
+  });
+
   it('recovers a lost reply on reopen through read only using the original key', async () => {
     const read = vi.fn().mockResolvedValue(pending);
     const client = dialogClient({

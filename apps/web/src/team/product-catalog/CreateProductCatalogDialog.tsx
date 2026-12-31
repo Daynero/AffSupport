@@ -1440,6 +1440,11 @@ export function CreateProductCatalogDialog({
   const requestInFlight = phase.kind === 'busy';
   const showVideoUnknown = videoUnknown && !requestInFlight && (failure !== null || unknownLingers);
   const checkingCreation = videoUnknown && !requestInFlight && !showVideoUnknown;
+  // An empty picture pool is a final answer: «not confirmed» beside it contradicts the reason.
+  const picturesMissing =
+    failure !== null &&
+    failureFix?.text === failure &&
+    failureFix.code === 'CATALOG_IMAGE_POOL_EMPTY';
   // A tracked creation has its own actions (check, resume, cancel the video); the
   // form's close and create would be a second "Скасувати" and a dead "Створити".
   const videoTracked =
@@ -1750,7 +1755,9 @@ export function CreateProductCatalogDialog({
               {t('catalogVideoReadInterrupted')}
             </p>
           )}
-          {showVideoUnknown && <p role="status">{t('catalogVideoCreationUnknown')}</p>}
+          {showVideoUnknown && !picturesMissing && (
+            <p role="status">{t('catalogVideoCreationUnknown')}</p>
+          )}
           {checkingCreation && !readInterrupted && (
             <p role="status" className="team-inline-note">
               {t('catalogVideoCheckingCreation')}
