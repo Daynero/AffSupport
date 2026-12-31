@@ -789,8 +789,11 @@ const FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE = 351;
 // commit moves the weight: 16 builds of the package gave 2 333 899 to 2 334 522 B, and the heaviest is
 // 770 B over the ratchet of 2 333 752, 11 B of them in the Launch graph (111 905 over 111 894). What was
 // measured, with no room added.
+// The walk of the package on the beta (102b7c4b5) then mended the stopped launch and the stopped row of a
+// quick launch on a phone. MEASURED the same way (run 52983745964): 16 builds gave a Launch graph of
+// 111 905 to 111 966 B, the heaviest 61 B over. Allowed by the orchestrator (t10k): 11 + 61, no room added.
 const PACKAGE_190_SHARED_ALLOWANCE = 759;
-const PACKAGE_190_LAUNCH_ALLOWANCE = 11;
+const PACKAGE_190_LAUNCH_ALLOWANCE = 72;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
