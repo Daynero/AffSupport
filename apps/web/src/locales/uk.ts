@@ -431,6 +431,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesStageReused: 'Використано готову копію',
   catalogImagesErrorPairingConflict:
     'Не вдалося однозначно узгодити назву й опис із новою картинкою. Увімкніть оновлення текстів або виправте їх і повторіть. Попередній каталог збережено.',
+  catalogImagesPoolEmpty: 'Немає картинок товарів. Додайте їх і повторіть.',
+  catalogImagesOpenSettings: 'Додати картинки',
   catalogImagesErrorUnavailable: 'Сховище картинок зараз недоступне. Оновіть стан перед повтором.',
   catalogImagesErrorSource:
     'Джерело картинки недоступне або змінилося. Перевірте доступ і оберіть його повторно.',

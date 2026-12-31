@@ -12,10 +12,6 @@
 
 set local lock_timeout = '1950ms';
 
-insert into public.team_error_codes (code) values
-  ('CATALOG_IMAGE_POOL_EMPTY')
-on conflict do nothing;
-
 create or replace function pg_temp.edit(p_function regprocedure, p_old text, p_new text) returns void
 language plpgsql as $$
 declare
@@ -73,6 +69,26 @@ begin
 ');
 end;
 $pool$;
+
+-- The view of creations names only the codes of its list and calls the rest UNKNOWN; its columns and
+-- grants stay. Product pictures are the person's to add: Vady does not take it for a failure of ours.
+do $view$
+declare
+  body text := pg_get_viewdef('public.analytics_catalog_generations'::regclass);
+  anchor constant text := '''STORAGE_QUOTA_EXCEEDED''::text])) THEN failure.code';
+begin
+  if (length(body) - length(replace(body, anchor, ''))) <> length(anchor) then
+    raise exception 'EMPTY_PICTURE_POOL_PATCH_MISSING: the codes of analytics_catalog_generations';
+  end if;
+  execute 'create or replace view public.analytics_catalog_generations as '
+    || replace(body, anchor, '''STORAGE_QUOTA_EXCEEDED''::text, ''CATALOG_IMAGE_POOL_EMPTY''::text])) THEN failure.code');
+end $view$;
+
+create or replace function private.vady_user_failure_codes() returns text[]
+language sql immutable set search_path = '' as $$
+  select array['SOURCE_CHANGED', 'NEEDS_REAUTH', 'PERMISSION_DENIED', 'STORAGE_QUOTA_EXCEEDED',
+    'CATALOG_IMAGE_POOL_EMPTY']::text[]
+$$;
 
 -- A launch names the code in its analytics.
 do $guard$

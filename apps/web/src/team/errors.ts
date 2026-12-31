@@ -52,6 +52,7 @@ const COPY: Record<TeamErrorCode, TranslationKey> = {
   GLOBAL_IMAGE_CLEANUP_UNKNOWN: 'catalogImagesErrorUncertain',
   CATALOG_IMAGE_UPGRADE_REQUIRED: 'catalogImagesErrorUpgrade',
   CATALOG_IMAGE_IMPORT_DISABLED: 'catalogImagesErrorDisabled',
+  CATALOG_IMAGE_POOL_EMPTY: 'catalogImagesPoolEmpty',
   IMAGE_QUOTA_EXCEEDED: 'catalogImagesErrorQuota',
   IMAGE_UPLOAD_CAPACITY_BUSY: 'catalogImagesUploadCapacityBusy',
   IMAGE_MANIFEST_INCOMPLETE: 'catalogImagesErrorManifest',

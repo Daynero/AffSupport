@@ -1,6 +1,6 @@
 // @deno-types="../../../packages/shared/dist/team/catalog-global-images.d.ts"
 import { GLOBAL_CATALOG_IMAGE_LIMITS } from '../../../packages/shared/dist/team/catalog-global-images.js';
-import { TeamFunctionError } from './errors.ts';
+import { TeamFunctionError, emptyPicturePool } from './errors.ts';
 import { isRecord } from './validation.ts';
 import {
   parseCatalogDrawnImage,
@@ -99,7 +99,7 @@ export function distinctImageBatches<T>(images: readonly T[]): T[][] {
   return batches;
 }
 
-/** null denotes legacy mode; an empty admitted v2 pool needs settings repair. */
+/** null denotes legacy mode; an empty admitted v2 pool needs pictures from a person. */
 export async function drawCatalogImagePool(
   call: CatalogImageRpc,
   teamId: string,
@@ -158,8 +158,7 @@ export async function drawCatalogImagePool(
     if (result !== null) {
       if (!Array.isArray(result) || result.length > CATALOG_IMAGE_DRAW_MAX)
         throw new TeamFunctionError('INVALID_RESPONSE');
-      if (result.length === 0)
-        throw new TeamFunctionError('WRONG_STATE', { details: { reason: 'settings_missing' } });
+      if (result.length === 0) throw emptyPicturePool();
       const global = result.some(value => isRecord(value) && value.kind === 'global');
       if (
         global &&

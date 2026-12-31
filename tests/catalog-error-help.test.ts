@@ -21,6 +21,7 @@ const ACTIONABLE: Record<string, { en: RegExp; uk: RegExp }> = {
     en: /Add different images/u,
     uk: /Додайте інші картинки/u
   },
+  CATALOG_IMAGE_POOL_EMPTY: { en: /Add some/u, uk: /Додайте їх/u },
   // missing source
   RESTITCH_SCREEN_UNAVAILABLE: { en: /Choose another picture/u, uk: /Оберіть іншу картинку/u },
   // a picture the computer cannot decode: the run failed, it was not skipped

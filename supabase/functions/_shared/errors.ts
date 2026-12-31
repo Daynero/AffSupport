@@ -30,6 +30,7 @@ const STATUS_BY_CODE: Readonly<Record<TeamErrorCode, number>> = {
   GLOBAL_IMAGE_CLEANUP_UNKNOWN: 409,
   CATALOG_IMAGE_UPGRADE_REQUIRED: 409,
   CATALOG_IMAGE_IMPORT_DISABLED: 409,
+  CATALOG_IMAGE_POOL_EMPTY: 409,
   IMAGE_QUOTA_EXCEEDED: 429,
   IMAGE_UPLOAD_CAPACITY_BUSY: 429,
   IMAGE_MANIFEST_INCOMPLETE: 409,
@@ -433,3 +434,7 @@ export function mapUnknownError(error: unknown): TeamFunctionError {
   );
   return new TeamFunctionError('DRIVE_UNAVAILABLE', { retryable: true });
 }
+
+/** A space without product pictures. Sites older than the code know it by the reason beside it. */
+export const emptyPicturePool = () =>
+  new TeamFunctionError('CATALOG_IMAGE_POOL_EMPTY', { details: { reason: 'settings_missing' } });

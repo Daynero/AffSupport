@@ -44,6 +44,22 @@ describe('what an intent step refused with', () => {
       ).toMatchObject({ code, retryable: true });
   });
 
+  it('takes a space without pictures for final, and a bare WRONG_STATE still for a passing one', () => {
+    const rpc = 'service_plan_catalog_resources';
+    expect(
+      catalogIntentRpcFailure(rpc, { message: 'WRONG_STATE', details: 'catalog_images_empty' })
+    ).toMatchObject({
+      code: 'CATALOG_IMAGE_POOL_EMPTY',
+      retryable: false,
+      details: { reason: 'settings_missing' }
+    });
+    for (const details of [undefined, null, 'other'])
+      expect(catalogIntentRpcFailure(rpc, { message: 'WRONG_STATE', details })).toMatchObject({
+        code: 'WRONG_STATE',
+        retryable: true
+      });
+  });
+
   it('reads an answer that is no code as busy, and says which step gave it without its text', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     expect(

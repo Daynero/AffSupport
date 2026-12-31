@@ -58,6 +58,23 @@ begin
 end;
 $pool$;
 
+do $view$
+declare
+  body text := pg_get_viewdef('public.analytics_catalog_generations'::regclass);
+  anchor constant text := '''STORAGE_QUOTA_EXCEEDED''::text, ''CATALOG_IMAGE_POOL_EMPTY''::text])) THEN failure.code';
+begin
+  if (length(body) - length(replace(body, anchor, ''))) <> length(anchor) then
+    raise exception 'EMPTY_PICTURE_POOL_PATCH_MISSING: the codes of analytics_catalog_generations';
+  end if;
+  execute 'create or replace view public.analytics_catalog_generations as '
+    || replace(body, anchor, '''STORAGE_QUOTA_EXCEEDED''::text])) THEN failure.code');
+end $view$;
+
+create or replace function private.vady_user_failure_codes() returns text[]
+language sql immutable set search_path = '' as $$
+  select array['SOURCE_CHANGED', 'NEEDS_REAUTH', 'PERMISSION_DENIED', 'STORAGE_QUOTA_EXCEEDED']::text[]
+$$;
+
 do $guard$
 declare
   definition text := pg_get_functiondef('public.analytics_properties_are_safe_v2(jsonb)'::regprocedure);
