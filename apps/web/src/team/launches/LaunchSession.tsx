@@ -1324,11 +1324,12 @@ export function LaunchSession({
       return;
     }
     if (parsed.value.method === 'catalog') {
+      // Until the read says otherwise: choosing another method then clears the refusal.
+      setCatalogImagesUnavailable(true);
       try {
         const ready = await readLaunchPreparation(catalogReadiness.read(), signal);
         if (!ready) {
           generation.blocked('WRONG_STATE');
-          setCatalogImagesUnavailable(true);
           setError(t('launchesCatalogImagesUnavailable'));
           return;
         }
@@ -1343,7 +1344,6 @@ export function LaunchSession({
           return;
         }
         generation.blocked(e instanceof TeamApiError ? e.code : 'UNKNOWN');
-        setCatalogImagesUnavailable(true);
         reportError(e);
         return;
       }
