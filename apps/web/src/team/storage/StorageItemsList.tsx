@@ -125,6 +125,9 @@ export function StorageItemsList({
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const latest = useRef(0);
+  /** Which list is on screen, and how many of its rows. */
+  const shown = useRef({ list: '', count: 0 });
+  shown.current.count = page?.items.length ?? 0;
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search), SEARCH_SETTLE_MS);
@@ -134,22 +137,36 @@ export function StorageItemsList({
   useEffect(() => {
     const seq = ++latest.current;
     setFailed(false);
-    void client
-      .storageItems({
+    // The same list read again keeps its length: a delete far down it must not fold it.
+    const list = JSON.stringify([teamId, category, full, sort, query]);
+    const wanted = shown.current.list === list ? shown.current.count : 0;
+    const read = (cursor?: string) =>
+      client.storageItems({
         teamId,
         category,
         sort: full ? sort : 'size',
         ...(full && query ? { search: query } : {}),
+        ...(cursor ? { cursor } : {}),
         limit: full ? PAGE : STORAGE_TOP
-      })
-      .then(
-        value => {
-          if (seq === latest.current) setPage(value);
-        },
-        () => {
-          if (seq === latest.current) setFailed(true);
-        }
-      );
+      });
+    const readAll = async () => {
+      let value = await read();
+      while (full && value.nextCursor && value.items.length < wanted && seq === latest.current) {
+        const next = await read(value.nextCursor);
+        value = { ...next, items: [...value.items, ...next.items] };
+      }
+      return value;
+    };
+    void readAll().then(
+      value => {
+        if (seq !== latest.current) return;
+        shown.current.list = list;
+        setPage(value);
+      },
+      () => {
+        if (seq === latest.current) setFailed(true);
+      }
+    );
   }, [asked, category, client, full, query, revision, sort, teamId]);
 
   const more = async () => {

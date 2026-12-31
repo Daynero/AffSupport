@@ -41,15 +41,23 @@ function client(rows = [row(1, 0), row(2, 1), row(3, TRASH_DAYS - 0.5)]): TrashV
   restoreMaterial: ReturnType<typeof vi.fn>;
   emptyTrash: ReturnType<typeof vi.fn>;
 } {
+  const gone = new Set<string>();
   return {
-    listTrashedMaterials: vi.fn().mockResolvedValueOnce(rows).mockResolvedValue([]),
-    restoreMaterial: vi.fn(async (input: { materialId: string }) => ({
-      operationId: `op-${input.materialId}`,
-      state: 'succeeded',
-      materialId: input.materialId,
-      reused: false
-    })),
-    emptyTrash: vi.fn().mockResolvedValue({ deleted: 2 })
+    // The list is read again after every act: it answers what is there by then.
+    listTrashedMaterials: vi.fn(async () => rows.filter(one => !gone.has(one.id))),
+    restoreMaterial: vi.fn(async (input: { materialId: string }) => {
+      gone.add(input.materialId);
+      return {
+        operationId: `op-${input.materialId}`,
+        state: 'succeeded',
+        materialId: input.materialId,
+        reused: false
+      };
+    }),
+    emptyTrash: vi.fn(async (_team: string, ids?: readonly string[]) => {
+      for (const id of ids ?? rows.map(one => one.id)) gone.add(id);
+      return { deleted: 2 };
+    })
   };
 }
 
@@ -170,7 +178,9 @@ describe('several rows in the trash', () => {
 
   it('say how many came back and how many did not', async () => {
     const api = client();
+    const restored = api.restoreMaterial.getMockImplementation()!;
     api.restoreMaterial.mockImplementation(async (input: { materialId: string }) => ({
+      ...(input.materialId.endsWith('2') ? {} : await restored(input)),
       operationId: `op-${input.materialId}`,
       state: input.materialId.endsWith('2') ? 'failed' : 'succeeded',
       materialId: input.materialId,

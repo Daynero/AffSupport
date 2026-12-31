@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent
-} from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { parseTeamFileOperationResult, type TeamErrorCode } from '@video-compressor/shared';
 import type { TeamTrashedMaterial } from '../../api/team';
 import { teamApi, TeamApiError } from '../../api/team';
@@ -14,7 +6,6 @@ import { isR2Space, spaceStorageApi, type SpaceTrashCatalog } from '../../api/sp
 import { useOptionalTeam } from '../TeamContext';
 import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
-import { withReadDeadline } from '../readCoordinator';
 import { WorkspaceMutationJournal } from '../workspace/mutationJournal';
 import { withCatalogCommandDeadline as withMutationDeadline } from '../catalog-updater/catalogCommandCoordinator';
 
@@ -25,6 +16,8 @@ import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
 import { catalogNames, emptiedTrashToast, emptyTrashFully } from '../deletionEffect';
 import { useErasedAlong } from '../useErasedAlong';
 import { useTrashCatalogs } from '../useTrashCatalogs';
+import { renewSpaceUsage } from '../storage/spaceSignals';
+import { useTrashList } from './useTrashList';
 import {
   beginWorkspaceOperation,
   type WorkspaceOperationFlow
@@ -93,7 +86,6 @@ const defaultClient: TrashViewClient = {
   listCatalogScheduleHolds: input => teamApi.listCatalogScheduleHolds(input),
   trashCatalogs: (teamId, materialIds) => spaceStorageApi.trashCatalogs(teamId, materialIds)
 };
-const PAGE_SIZE = 50;
 
 /**
  * What has been trashed, and the way back.
@@ -146,19 +138,21 @@ function TrashViewScope({
   }, []);
   const { t, language } = useI18n();
   const { push, toasts } = useToasts();
-  const [items, setItems] = useState<TeamTrashedMaterial[] | null>(null);
-  const [failed, setFailed] = useState(false);
   // The hours left go on counting while the trash stays open.
   const [, setMinute] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setMinute(minute => minute + 1), 60_000);
     return () => clearInterval(timer);
   }, []);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [exhausted, setExhausted] = useState(false);
   const [restoringIds, setRestoringIds] = useState<ReadonlySet<string>>(() => new Set());
   // 057: an R2 space keeps its own trash (FR-048); Drive's retention is Drive's.
   const r2 = isR2Space(teamId);
+  const { items, failed, exhausted, loadingMore, retry, loadMore, settle } = useTrashList({
+    teamId,
+    client,
+    r2,
+    current: owner.current
+  });
   // The server asks for the same right to bring a file back as to throw it away. Without it the
   // rows are only read: nothing to choose them for, no menu.
   const canDelete = useOptionalTeam()?.can('delete') !== false;
@@ -200,8 +194,6 @@ function TrashViewScope({
     []
   );
   const restoring = useRef(false);
-  const readId = useRef(0);
-  const morePending = useRef(false);
   const factsOf = useTrashRowFacts(teamId, items, pictures);
   /* A tile that did not come is the kind's icon, not an empty square. */
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
@@ -223,41 +215,14 @@ function TrashViewScope({
     [canDelete, items, chosen]
   );
 
-  const load = useCallback(
-    async (before: string | null, beforeId: string | null = null) => {
-      if (!owner.current()) return;
-      const read = ++readId.current;
-      const controller = new AbortController();
-      requestControllers.current.add(controller);
-      try {
-        const page = await withReadDeadline(
-          signal =>
-            client.listTrashedMaterials({ teamId, limit: PAGE_SIZE, before, beforeId, signal }),
-          controller.signal
-        );
-        if (!owner.current() || read !== readId.current) return;
-        setFailed(false);
-        setExhausted(page.length < PAGE_SIZE);
-        setItems(current => (before === null ? page : [...(current ?? []), ...page]));
-      } finally {
-        requestControllers.current.delete(controller);
-      }
-    },
-    [client, teamId, owner]
-  );
-
+  // A row that has left is no longer chosen.
   useEffect(() => {
-    let active = true;
-    setItems(null);
-    setFailed(false);
-    setExhausted(false);
-    void load(null).catch(() => {
-      if (active && owner.current()) setFailed(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, [load, owner]);
+    if (!items) return;
+    const here = new Set(items.map(item => item.id));
+    setChosen(now =>
+      [...now].every(id => here.has(id)) ? now : new Set([...now].filter(id => here.has(id)))
+    );
+  }, [items]);
 
   // Which rows hold a catalog's schedule. A note on the row, never a reason for the list to fail.
   const [scheduleHolds, setScheduleHolds] = useState<ReadonlySet<string>>(() => new Set());
@@ -272,26 +237,6 @@ function TrashViewScope({
       .catch(() => undefined);
     return () => controller.abort();
   }, [client, teamId, owner]);
-
-  const requestPage = (before: string | null, beforeId: string | null = null) => {
-    if (!owner.current() || morePending.current) return;
-    morePending.current = true;
-    setLoadingMore(true);
-    void load(before, beforeId)
-      .catch(() => {
-        if (owner.current()) setFailed(true);
-      })
-      .finally(() => {
-        morePending.current = false;
-        if (owner.current()) setLoadingMore(false);
-      });
-  };
-
-  /** Gone from the list, and from the choice. */
-  const forget = (ids: ReadonlySet<string>) => {
-    setItems(current => current?.filter(row => !ids.has(row.id)) ?? current);
-    setChosen(current => new Set([...current].filter(id => !ids.has(id))));
-  };
 
   const restoreOne = async (item: TeamTrashedMaterial): Promise<RestoreOutcome> => {
     let key = '';
@@ -362,7 +307,8 @@ function TrashViewScope({
     }
     if (!owner.current()) return;
     const done = outcomes.filter(one => one.outcome === 'success');
-    forget(new Set(done.map(one => one.item.id)));
+    // What came along with them (the video of a catalog) is read, not guessed.
+    settle(new Set(done.map(one => one.item.id)));
     const failedOnes = outcomes.length - done.length;
     // One sentence for the run: all of it, none of it, or how much of it.
     const toast =
@@ -399,9 +345,15 @@ function TrashViewScope({
       setConfirmingEmpty(false);
       setChosen(new Set());
       // What a task or a catalog still uses stays in the trash: the list is read again.
-      requestPage(null);
+      const all = emptied.deleted !== undefined && emptied.held + emptied.remaining === 0;
+      if (all) settle('all');
+      else settle(undefined, false);
+      renewSpaceUsage(teamId);
     } catch (cause) {
-      if (owner.current()) push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+      if (!owner.current()) return;
+      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+      // The answer was lost, the erasing may not have been.
+      settle();
     } finally {
       if (owner.current()) setEmptying(false);
     }
@@ -422,10 +374,9 @@ function TrashViewScope({
       if (!owner.current()) return;
       setPurging(null);
       if (result.untoldCatalogs) {
-        if ((result.deleted ?? 0) > 0) {
-          setChosen(new Set());
-          requestPage(null);
-        }
+        if ((result.deleted ?? 0) > 0) setChosen(new Set());
+        settle(undefined, !result.deleted);
+        if (result.deleted) renewSpaceUsage(teamId);
         push({ tone: 'info', text: t('deleteEraseRefused') });
         return;
       }
@@ -436,10 +387,9 @@ function TrashViewScope({
       if (kept > 0 || deleted === 0) {
         const done = targets.length - kept;
         // Which ones stayed is the server's to say: the list is read again.
-        if (deleted > 0) {
-          setChosen(new Set());
-          requestPage(null);
-        }
+        if (deleted > 0) setChosen(new Set());
+        settle(undefined, deleted === 0);
+        if (deleted > 0) renewSpaceUsage(teamId);
         push({
           tone: 'info',
           text:
@@ -451,7 +401,9 @@ function TrashViewScope({
         });
         return;
       }
-      forget(new Set(targets.map(item => item.id)));
+      // Nothing stayed, so the catalogs the question named went too, each with a row of its own.
+      settle(new Set([...targets.map(item => item.id), ...erasedIds]));
+      renewSpaceUsage(teamId);
       push({
         tone: 'success',
         text:
@@ -460,7 +412,9 @@ function TrashViewScope({
             : t('teamTrashDeletedMany', { count: targets.length })
       });
     } catch (cause) {
-      if (owner.current()) push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+      if (!owner.current()) return;
+      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+      settle();
     } finally {
       if (owner.current()) setEmptying(false);
     }
@@ -630,11 +584,7 @@ function TrashViewScope({
 
       {items === null && !failed && <LabeledSkeleton label="teamTrashLoading" rows={3} />}
       {failed && (
-        <ErrorState
-          message={t('teamTrashLoadFailed')}
-          retryLabel={t('retry')}
-          onRetry={() => requestPage(null)}
-        />
+        <ErrorState message={t('teamTrashLoadFailed')} retryLabel={t('retry')} onRetry={retry} />
       )}
       {/* An empty bin is the good state, and there is nothing to do about it. */}
       {items !== null && items.length === 0 && <EmptyState title={t('teamTrashEmpty')} />}
@@ -840,12 +790,7 @@ function TrashViewScope({
       )}
 
       {items !== null && items.length > 0 && !exhausted && (
-        <Button
-          color="neutral"
-          variant="ghost"
-          loading={loadingMore}
-          onClick={() => requestPage(items.at(-1)?.trashedAt ?? null, items.at(-1)?.id ?? null)}
-        >
+        <Button color="neutral" variant="ghost" loading={loadingMore} onClick={loadMore}>
           {t('teamTrashLoadMore')}
         </Button>
       )}

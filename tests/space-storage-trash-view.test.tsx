@@ -168,6 +168,8 @@ describe('one item out of the trash for good (owner, 2026-12-04)', () => {
     rememberSpaceBackend(R2, 'r2');
     const api = client();
     api.emptyTrash.mockResolvedValue({ deleted: 0 });
+    const [kept] = await api.listTrashedMaterials({ teamId: R2 });
+    vi.mocked(api.listTrashedMaterials).mockResolvedValue([kept!]);
     render(
       <ToastProvider>
         <TrashView teamId={R2} client={api} />
