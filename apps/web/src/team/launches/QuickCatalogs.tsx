@@ -101,6 +101,7 @@ import {
   readQuickCatalogDraft,
   releaseSentTable,
   retryableRows,
+  rowRetryable,
   sendTable,
   sendTableBriefly,
   sentTable,
@@ -1455,7 +1456,7 @@ export function QuickCatalogs({
     return written;
   }
 
-  /** A row the server stopped for a silent computer: back in the queue, with what it had made. */
+  /** A row the server stopped but can still take up: back in the queue, with what it had made. */
   async function retryRow(ordinal: number) {
     if (!attempt) return;
     const key = attempt;
@@ -2112,7 +2113,10 @@ export function QuickCatalogs({
                         )}
                       </div>
                       <div className="quick-catalog-row-actions">
-                        {state === 'failed' && row.retry === true && !receipt.canceled && (
+                        {state === 'failed' && row.errorCode === 'CATALOG_IMAGE_POOL_EMPTY' && (
+                          <CatalogFixButton teamId={teamId} code={row.errorCode} />
+                        )}
+                        {state === 'failed' && rowRetryable(row) && !receipt.canceled && (
                           <Button
                             size="sm"
                             color="neutral"

@@ -34,7 +34,7 @@ import { buildXlsx, type XlsxCell } from '../_shared/xlsx.ts';
 import { PRODUCT_CATALOG_SHEET_NAME } from '../_shared/product-catalog.ts';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import { isRecord } from '../_shared/validation.ts';
-import { quotaRefusalDetails, TeamFunctionError } from '../_shared/errors.ts';
+import { emptyPicturePool, quotaRefusalDetails, TeamFunctionError } from '../_shared/errors.ts';
 import type { GoogleDriveClient, DriveFileMetadata } from '../_shared/drive.ts';
 import {
   createProductCatalog,
@@ -173,9 +173,12 @@ const INTENT_STEP_ANSWERS = new Set([
  */
 export function catalogIntentRpcFailure(
   name: string,
-  error: { message?: unknown; code?: unknown }
+  error: { message?: unknown; code?: unknown; details?: unknown }
 ): TeamFunctionError {
   const message = typeof error.message === 'string' ? error.message : '';
+  // The space has no picture for the catalog (20270428100000): a person adds some, no repeat will.
+  if (message === 'WRONG_STATE' && error.details === 'catalog_images_empty')
+    return emptyPicturePool();
   if (INTENT_STEP_ANSWERS.has(message) || message === 'GROUP_RECONCILING')
     return new TeamFunctionError(message as TeamErrorCode, { retryable: true });
   const known = TEAM_ERROR_CODES.find(code => code === message);
@@ -1271,7 +1274,7 @@ export async function createDurableProductCatalog(
     // its input. Keep only the known enum, never arbitrary provider details.
     if (
       error instanceof TeamFunctionError &&
-      error.code === 'WRONG_STATE' &&
+      (error.code === 'WRONG_STATE' || error.code === 'CATALOG_IMAGE_POOL_EMPTY') &&
       (error.details?.reason === 'settings_missing' || error.details?.reason === 'not_a_video')
     ) {
       throw new TeamFunctionError(error.code, {

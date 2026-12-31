@@ -2031,6 +2031,13 @@ function build(): Record<string, CodeLocation> {
     MULTI_CREATIVE_UNSUPPORTED:
       'An action hidden for several creatives or images was attempted (legacy one-link write, restitch on images, catalog off the video protocol). Check the catalog snapshot _catalogCreatives.'
   };
+  creativeFiles.CATALOG_IMAGE_POOL_EMPTY = [
+    'supabase/migrations/20270428100000_empty_picture_pool_is_final.sql',
+    'supabase/functions/_shared/catalog-image-draw.ts',
+    'supabase/functions/drive-ops/catalog-durable.ts'
+  ];
+  creativeChecks.CATALOG_IMAGE_POOL_EMPTY =
+    'The space has no active product picture: a person adds some in the catalog settings, then «Retry». Not repeated by the server.';
   for (const [code, files] of Object.entries(creativeFiles))
     for (const prefix of ['launches:generation', 'catalog:generation', 'catalog:update'])
       map[`${prefix}:${code}`] = {

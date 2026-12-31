@@ -317,6 +317,7 @@ function errorKey(error: unknown): TranslationKey | null {
       : 'catalogPublicationInvalid';
   const details = (error as { details?: Record<string, unknown> } | null)?.details;
   const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'CATALOG_IMAGE_POOL_EMPTY') return null; // its own sentence and door
   if (details?.reason === 'settings_missing') return 'productCatalogErrorSettingsMissing';
   if (details?.reason === 'not_a_video') return 'productCatalogErrorNotVideo';
   if (details?.field === 'link') return 'productCatalogLinkInvalid';

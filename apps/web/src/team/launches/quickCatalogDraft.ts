@@ -402,18 +402,21 @@ export function endSentTable(
 
 interface BatchAnswer {
   canceled: boolean;
-  rows: readonly { ordinal: number; state: string; retry?: unknown }[];
+  rows: readonly { ordinal: number; state: string; retry?: unknown; retryPictures?: unknown }[];
 }
 /** Nothing of the batch is being made any more. */
 export const batchSettled = (batch: BatchAnswer) =>
   batch.canceled || batch.rows.every(row => ['ready', 'failed', 'canceled'].includes(row.state));
 
+/** A failed row the server can still take up. */
+export const rowRetryable = (row: BatchAnswer['rows'][number]): boolean =>
+  row.state === 'failed' && (row.retry === true || row.retryPictures === true);
+
 /** Rows the server stopped and can still take up: «Retry» stands at them, in the batch. */
 export const retryableRows =
   (batch: BatchAnswer) =>
   (ordinal: number): boolean =>
-    !batch.canceled &&
-    batch.rows.some(row => row.ordinal === ordinal && row.state === 'failed' && row.retry === true);
+    !batch.canceled && batch.rows.some(row => row.ordinal === ordinal && rowRetryable(row));
 
 /** Which rows of a settled batch have no catalog and were not given up by the person. */
 export function unmadeRows(

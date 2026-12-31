@@ -32,6 +32,11 @@ interface QuickCatalogRowReceipt {
    * `retryRow` puts it back in the queue with what was already made. Absent from older servers.
    */
   retry?: unknown;
+  /**
+   * `true` on a row that failed because the space had no product pictures (20270428100000): once
+   * some are added, `retryRow` continues it. Absent from older servers.
+   */
+  retryPictures?: unknown;
 }
 export interface QuickCatalogVideoSet {
   setId: string;

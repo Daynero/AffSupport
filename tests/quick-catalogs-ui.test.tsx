@@ -808,6 +808,35 @@ it('a row stopped for a silent computer says so and is taken up again by Retry',
   expect(screen.queryByRole('button', { name: 'Repeat' })).toBeNull();
 });
 
+it('a row without product pictures says so, opens their settings and is taken up by Retry', async () => {
+  localStorage.setItem(storageKey, KEY);
+  const row = { catalogId: null, name: null, url: null, state: 'failed' };
+  const receipt = {
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      { ...row, ordinal: 1, errorCode: 'CATALOG_IMAGE_POOL_EMPTY', retryPictures: true },
+      { ...row, ordinal: 2, errorCode: 'NOT_FOUND', retryPictures: false }
+    ]
+  };
+  api.read.mockResolvedValue(receipt);
+  api.retryRow.mockResolvedValue({
+    ...receipt,
+    rows: [{ ...receipt.rows[0], state: 'pending', errorCode: null }, receipt.rows[1]]
+  });
+  renderCatalogs();
+  expect(
+    await screen.findByText('There are no product pictures. Add some and try again.')
+  ).toBeTruthy();
+  expect(screen.queryByText(/server is not answering/iu)).toBeNull();
+  expect(screen.getAllByRole('link', { name: 'Add pictures' })).toHaveLength(1);
+  const retry = screen.getAllByRole('button', { name: 'Repeat' });
+  expect(retry).toHaveLength(1);
+  fireEvent.click(retry[0]!);
+  await waitFor(() => expect(api.retryRow).toHaveBeenCalledWith(TEAM, ACTOR, KEY, 1));
+});
+
 it('a row says the stage the server names, and reads as before without one', () => {
   const sets = [{ setId: KEY, requestedCount: 3, registeredCount: 1 }];
   const say = (row: Parameters<typeof quickRowStatus>[0], state = 'running') =>

@@ -20,10 +20,13 @@ const ACCEPT =
   'public.service_accept_launch_catalog_video_generation(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb,jsonb)';
 const DEFAULTS = 'private.validate_launch_defaults_row()';
 const EFFECTIVE = 'private.effective_restitch_defaults_json(uuid,uuid)';
+/** The database suite puts a stub in its place; later migrations edit the text of the real one. */
+const FREEZE = 'private.freeze_launch_catalog_resources(uuid,uuid,uuid)';
 
 let db: TeamTestDb;
 let next = 0;
 let was: string[];
+let freeze: string;
 
 const body = async (name: string) =>
   (await db.db.query<{ d: string }>('select pg_get_functiondef($1::regprocedure) d', [name]))
@@ -63,6 +66,7 @@ const saveProfile = (catalog: Record<string, unknown>) =>
 
 beforeAll(async () => {
   db = await createTeamTestDb({ throughMigration: BEFORE });
+  freeze = await body(FREEZE);
   const fixture = readFileSync(FIXTURE, 'utf8').split('-- 1. One re-stitched video')[0]!;
   // Supabase's own columns, which the harness leaves out of its auth.users.
   await db.db.exec(`alter table auth.users add column if not exists aud text,
@@ -110,7 +114,12 @@ describe('before the migration', () => {
 });
 
 describe('after the migration', () => {
-  beforeAll(() => applyMigrationsAfter(db, BEFORE), 120_000);
+  beforeAll(async () => {
+    const stub = await body(FREEZE);
+    await db.db.exec(freeze);
+    await applyMigrationsAfter(db, BEFORE);
+    await db.db.exec(stub);
+  }, 120_000);
 
   it.each<[End, End]>([
     ['image', 'video'],

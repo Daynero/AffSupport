@@ -240,6 +240,37 @@ it('leaves a Launch stopped on a pool code without the wait (before 202612319491
   expect(await listed(generation)).toBe(false);
 });
 
+it('stops a Launch of a space without product pictures at once, and Retry starts it again', async () => {
+  await db.root(
+    "insert into private.catalog_image_config(team_id,mode) values($1,'v2') on conflict(team_id) do update set mode='v2'",
+    [team]
+  );
+  const generation = await acceptedCatalogLaunch();
+  const owner = crypto.randomUUID();
+  const fence = await claim(generation, owner);
+  await expect(
+    db.root('select private.freeze_launch_catalog_resources($1,$2,$3)', [team, generation, ACTOR])
+  ).rejects.toMatchObject({ detail: 'catalog_images_empty' });
+  await db.root(
+    "select public.service_interrupt_launch_generation($1,$2,$3,$4,$5,'CATALOG_IMAGE_POOL_EMPTY')",
+    [team, generation, ACTOR, owner, fence]
+  );
+  await makeDue(generation);
+  expect(await listed(generation)).toBe(false);
+  expect(await row(generation)).toMatchObject({
+    state: 'interrupted',
+    code: 'CATALOG_IMAGE_POOL_EMPTY',
+    waits: 0
+  });
+  await db.asUser(ACTOR, 'select public.retry_launch_generation($1,$2,$3)', [
+    team,
+    generation,
+    `empty-pool-retry-${seq}`
+  ]);
+  expect(await row(generation)).toMatchObject({ state: 'accepted', code: null });
+  await db.root("update private.catalog_image_config set mode='legacy' where team_id=$1", [team]);
+});
+
 it('refuses another code, a stale fence and a caller without the right', async () => {
   const generation = await acceptedCatalogLaunch();
   const owner = crypto.randomUUID();

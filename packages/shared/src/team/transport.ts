@@ -104,6 +104,10 @@ export const TEAM_TRIAL_ERROR_CODES = [
   'TRIAL_HAS_PAID'
 ] as const;
 
+/** The space has no product picture left for a catalog: a person adds some. Never a passing trouble.
+ * Seeded by 20270428090000_empty_picture_pool_error_code.sql. */
+export const CATALOG_IMAGE_POOL_ERROR_CODES = ['CATALOG_IMAGE_POOL_EMPTY'] as const;
+
 export const TEAM_ASSISTANT_ERROR_CODES = [
   'INSUFFICIENT_CREDITS',
   'AI_MONTH_EXHAUSTED',
@@ -287,6 +291,7 @@ export const TEAM_ERROR_CODES = [
   ...TEAM_SEAT_ERROR_CODES,
   ...TEAM_POOL_ERROR_CODES,
   ...TEAM_TRIAL_ERROR_CODES,
+  ...CATALOG_IMAGE_POOL_ERROR_CODES,
   'SPACE_BLOCKED',
   'TARIFF_BOUND',
   'LEGACY_SPACES_REMAIN',

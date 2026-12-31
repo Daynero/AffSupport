@@ -91,7 +91,9 @@ describe('R2 row pairing', () => {
     await expect(
       drawCatalogImagePool(call, 'team', 100, { contractVersion: 2 })
     ).rejects.toMatchObject({
-      code: 'WRONG_STATE',
+      // Final: only a person's pictures mend it. The reason is for sites older than the code.
+      code: 'CATALOG_IMAGE_POOL_EMPTY',
+      retryable: false,
       details: { reason: 'settings_missing' }
     });
     expect(call).toHaveBeenCalledTimes(1);

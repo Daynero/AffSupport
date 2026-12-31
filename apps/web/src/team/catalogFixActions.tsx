@@ -30,6 +30,8 @@ export type CatalogFixAction =
   | 'tariffs'
   /** The re-stitch settings are missing or refused. */
   | 'restitch'
+  /** The space has no product pictures: they are added in its catalog settings. */
+  | 'catalog_images'
   /** The Google account behind the space's Drive is full: its storage page. */
   | 'google_storage'
   /** Passing trouble (Drive slow, rate limit, an unconfirmed answer): the caller's own retry. */
@@ -53,6 +55,7 @@ const ACTION_BY_CODE: Readonly<Record<string, CatalogFixAction>> = {
   // The shared picture pool is not confirmed as serving: nothing of the person's to repair.
   GLOBAL_IMAGE_READINESS_UNKNOWN: 'retry',
   GLOBAL_IMAGE_POOL_UNAVAILABLE: 'retry',
+  CATALOG_IMAGE_POOL_EMPTY: 'catalog_images',
   SOURCE_CHANGED: 'open_catalog',
   // CONNECTION_DETACHED (the catalog stays in the space's previous folder), DISK_FULL (free space
   // on the computer), PERMISSION_DENIED and SHARE_NOT_ALLOWED have no door: the sentence is all.
@@ -220,6 +223,10 @@ export function CatalogFixButton({
       </a>
     ) : (
       <span className="field-hint">{t('catalogFixAskOwner')}</span>
+    );
+  if (action === 'catalog_images')
+    return (
+      <SettingsDoor teamId={teamId} tab="product-catalog" label={t('catalogImagesOpenSettings')} />
     );
   if (action === 'restitch')
     return (

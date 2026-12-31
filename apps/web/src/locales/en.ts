@@ -436,6 +436,8 @@ export const en = {
   catalogImagesStageReused: 'Reused ready copy',
   catalogImagesErrorPairingConflict:
     'The name and description cannot safely match the new picture. Enable text refresh or edit the text and retry. The previous catalog is preserved.',
+  catalogImagesPoolEmpty: 'There are no product pictures. Add some and try again.',
+  catalogImagesOpenSettings: 'Add pictures',
   catalogImagesErrorUnavailable: 'Picture storage is unavailable. Refresh status before retrying.',
   catalogImagesErrorSource:
     'The picture source is unavailable or changed. Check access and select it again.',

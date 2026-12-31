@@ -13,7 +13,7 @@ import {
 } from '../_shared/catalog-image-rows.ts';
 import { classifyMaterial } from '../../../packages/shared/dist/team/material-category.js';
 import type { DriveFileMetadata, GoogleDriveClient } from '../_shared/drive.ts';
-import { TeamFunctionError, mapUnknownError } from '../_shared/errors.ts';
+import { TeamFunctionError, emptyPicturePool, mapUnknownError } from '../_shared/errors.ts';
 import { ensureAnyoneReader } from '../_shared/link-sharing.ts';
 import { createCatalogImageSharer } from '../_shared/catalog-image-sharing.ts';
 import type { OperationAuthority } from '../_shared/operations.ts';
@@ -1231,7 +1231,12 @@ export async function createProductCatalog(
           ...(publishedImage(image) ? { image } : {})
         }))
       });
-      if (!planned) wrongState('settings_missing');
+      if (!planned) {
+        const texted =
+          settings.contentPolicyVersion === 1 || (settings.title && settings.description);
+        if (texted && images.length === 0 && !settings.imageLink) throw emptyPicturePool();
+        wrongState('settings_missing');
+      }
       // An image row keeps the white picture's words and details; it has no video, so no tag.
       if (kind === 'image') planned = planned.map(row => ({ ...row, videoTag: '' }));
       if (deps.rememberRowRecipe) planned = await deps.rememberRowRecipe(planned);

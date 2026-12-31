@@ -552,6 +552,9 @@ export function LaunchGenerationProgress({
             {t('launchesOpenRestitchSettings')}
           </Button>
         )}
+        {teamId && showError && code === 'CATALOG_IMAGE_POOL_EMPTY' && (
+          <CatalogFixButton teamId={teamId} code={code} />
+        )}
         {!cancelling &&
           (current?.state !== 'succeeded' || videoPending) &&
           current?.state !== 'canceled' && (
