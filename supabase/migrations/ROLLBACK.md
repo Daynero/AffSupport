@@ -8648,3 +8648,10 @@ Changes conditions in six functions and adds the code to `private.vady_user_fail
 view `public.analytics_catalog_generations` and to the analytics guard; no row changes. To take it out, run
 `supabase/rollback/20270428100000_empty_picture_pool_is_final.sql`: the functions of this release then get a bare
 WRONG_STATE and repeat it as before. The code stays: rows may already name it.
+
+## 20270429100000 — a catalog stopped for want of a picture takes the pictures added since
+
+Changes conditions in `private.freeze_launch_catalog_resources` and `public.service_plan_catalog_resources`
+and adds `private.catalog_pictures_awaited`; no row changes. To take it out, run
+`supabase/rollback/20270429100000_empty_picture_pool_retry_redraws.sql`: a launch that started without
+pictures then needs a new start after they are added.

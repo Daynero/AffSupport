@@ -1343,6 +1343,8 @@ export function LaunchSession({
           return;
         }
         generation.blocked(e instanceof TeamApiError ? e.code : 'UNKNOWN');
+        if (e instanceof TeamApiError && e.code === 'CATALOG_IMAGE_POOL_EMPTY')
+          setCatalogImagesUnavailable(true);
         reportError(e);
         return;
       }

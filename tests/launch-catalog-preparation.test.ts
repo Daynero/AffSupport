@@ -74,7 +74,9 @@ describe('Launch catalog readiness uses the admitted image source without setup'
       description: 'Details',
       imageLink: 'https://example.invalid/old.jpg'
     });
-    expect(await isLaunchCatalogReady(client, 'team')).toBe(false);
+    await expect(isLaunchCatalogReady(client, 'team')).rejects.toMatchObject({
+      code: 'CATALOG_IMAGE_POOL_EMPTY'
+    });
     expectNoLegacyReads(client);
   });
   it('defers legacy source and fallback admission to the server without reading settings', async () => {

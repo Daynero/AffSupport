@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 import { launchConfig } from './fixtures/launches';
 import { assignLaunchFixture } from './support/launch-assignment';
+import { classifyCatalogImageName } from '../packages/shared/src/team/catalog-images';
 import { launchPreview, parseLaunchSources } from '../packages/shared/src/team/launches';
 
 /**
@@ -289,4 +291,142 @@ it('refuses another code, a stale fence and a caller without the right', async (
   );
   expect(acl).toEqual({ anon: false, authenticated: false, service: true });
   expect((await row(generation)).state).toBe('running');
+});
+
+/**
+ * Walk of 1.9.0 on the beta, 2026-12-31: a launch of a space that never had a product picture kept
+ * the empty list of its start, and «Retry» after pictures were added stopped on the same words.
+ */
+const RETRY = '20270429100000_empty_picture_pool_retry_redraws.sql';
+const frozenBodies = async () =>
+  (
+    await db.root<{ body: string }>(
+      `select pg_get_functiondef(f::regprocedure) body from unnest(array[
+        'private.freeze_launch_catalog_resources(uuid,uuid,uuid)',
+        'public.service_plan_catalog_resources(uuid,uuid,uuid,uuid,text)']) f`
+    )
+  ).map(found => found.body);
+
+/** One executor's turn at the catalog of a launch. */
+async function catalogOf(generation: string) {
+  const owner = crypto.randomUUID();
+  const url = (
+    await db.root<{ url: string }>(
+      'select r.generated_url url from public.team_launch_generations g join public.team_launch_revisions r on r.id=g.revision_id where g.id=$1',
+      [generation]
+    )
+  )[0]!.url;
+  const intent = (
+    await db.root<{ v: { id: string; fence: string } }>(
+      'select public.service_begin_catalog_intent($1,$2,$3,$4,$5::jsonb,$6) v',
+      [
+        team,
+        material,
+        ACTOR,
+        `launch:${generation}:catalog`,
+        JSON.stringify({
+          teamId: team,
+          videoMaterialId: material,
+          sourceLink: url,
+          productCount: launchConfig({ method: 'catalog' }).catalog.productCount,
+          replacesMaterialId: null,
+          catalogImageContractVersion: 2
+        }),
+        owner
+      ]
+    )
+  )[0]!.v;
+  return {
+    plan: async () =>
+      (
+        await db.root<{ v: { images: { kind?: string }[] } }>(
+          'select public.service_plan_catalog_resources($1,$2,$3,$4,$5) v',
+          [team, intent.id, ACTOR, owner, intent.fence]
+        )
+      )[0]!.v.images,
+    stop: (code: string) =>
+      db.root(
+        "select public.service_checkpoint_catalog_intent($1,$2,$3,$4,$5,'interrupted',$6::jsonb)",
+        [team, intent.id, ACTOR, owner, intent.fence, JSON.stringify({ safeErrorCode: code })]
+      )
+  };
+}
+const mode = (value: 'legacy' | 'v2') =>
+  value === 'legacy'
+    ? db.root('delete from private.catalog_image_config where team_id=$1', [team])
+    : db.root(
+        "insert into private.catalog_image_config(team_id,mode) values($1,'v2') on conflict(team_id) do update set mode='v2'",
+        [team]
+      );
+async function addPicture(letter: string) {
+  await mode('v2');
+  const publication = (
+    await db.root<{ id: string }>(
+      "insert into private.catalog_image_publications(team_id,sha256,size_bytes,mime,width,height,classification,state) values($1,repeat($3,64),3,'image/png',1,1,$2::jsonb,'ready') returning id",
+      [team, JSON.stringify(classifyCatalogImageName('IMG_1.png')), letter]
+    )
+  )[0]!.id;
+  await db.root(
+    "update private.catalog_image_publications set public_url='https://media.test/'||object_key where id=$1",
+    [publication]
+  );
+  await db.root(
+    'insert into public.team_catalog_image_pool_entries(team_id,publication_id,public_url,classification) select team_id,id,public_url,classification from private.catalog_image_publications where id=$1',
+    [publication]
+  );
+}
+const withoutPictures = () =>
+  db.root('update public.team_catalog_image_pool_entries set active=false where team_id=$1', [
+    team
+  ]);
+
+it('takes the pictures added to a space that never had one, and draws them once', async () => {
+  await mode('legacy');
+  const generation = await acceptedCatalogLaunch();
+  const first = await catalogOf(generation);
+  expect(await first.plan()).toEqual([]);
+  await first.stop('CATALOG_IMAGE_POOL_EMPTY');
+
+  // Nothing was added: the same answer, not a new one.
+  const still = await catalogOf(generation);
+  expect(await still.plan()).toEqual([]);
+  await still.stop('CATALOG_IMAGE_POOL_EMPTY');
+
+  await addPicture('a');
+  const retried = await catalogOf(generation);
+  const images = await retried.plan();
+  expect(images.length).toBeGreaterThan(0);
+  expect(images[0]).toMatchObject({ kind: 'r2' });
+  // A list with pictures is never drawn again, whatever becomes of the pool.
+  await withoutPictures();
+  expect(await retried.plan()).toEqual(images);
+});
+
+it('takes them in a space whose pictures had all been removed, not as a changed source', async () => {
+  await mode('v2');
+  await withoutPictures();
+  const generation = await acceptedCatalogLaunch();
+  const first = await catalogOf(generation);
+  await expect(first.plan()).rejects.toMatchObject({ detail: 'catalog_images_empty' });
+  await first.stop('CATALOG_IMAGE_POOL_EMPTY');
+  await addPicture('b');
+  expect((await (await catalogOf(generation)).plan()).length).toBeGreaterThan(0);
+  await withoutPictures();
+});
+
+it('still refuses a changed picture source when the launch did not stop for want of one', async () => {
+  await addPicture('c');
+  const generation = await acceptedCatalogLaunch();
+  await addPicture('d');
+  await expect((await catalogOf(generation)).plan()).rejects.toThrow('SOURCE_CHANGED');
+  await withoutPictures();
+});
+
+it('is taken back by its rollback and laid again', async () => {
+  const after = await frozenBodies();
+  for (const body of after) expect(body).toContain('catalog_pictures_awaited');
+  await db.db.exec(readFileSync(`supabase/rollback/${RETRY}`, 'utf8'));
+  for (const body of await frozenBodies()) expect(body).not.toContain('catalog_pictures_awaited');
+  await db.db.exec(`begin; ${readFileSync(`supabase/migrations/${RETRY}`, 'utf8')} commit;`);
+  expect(await frozenBodies()).toEqual(after);
 });

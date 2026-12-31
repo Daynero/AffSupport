@@ -1,3 +1,5 @@
+import { TeamApiError } from '../../api/team';
+
 export class LaunchPreparationError extends Error {
   constructor(readonly reason: 'canceled' | 'timeout') {
     super(reason);
@@ -31,7 +33,9 @@ export async function isLaunchCatalogReady(
   const capabilities = await client.catalogImages.capabilities(teamId);
   if (capabilities.mode === 'v2') {
     const inventory = await client.catalogImages.inventory(teamId);
-    return inventory.total > 0;
+    // Pictures are the person's to add: the refusal says so, instead of «try again later».
+    if (inventory.total === 0) throw new TeamApiError('CATALOG_IMAGE_POOL_EMPTY', false);
+    return true;
   }
   // Legacy source/fallback eligibility is checked by the authoritative generator.
   // Browser admission never depends on retired price/text settings.
