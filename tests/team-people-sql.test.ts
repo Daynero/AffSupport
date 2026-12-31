@@ -100,7 +100,7 @@ interface People {
   pool: { gb: number; people: number } | null;
   free: { gb: number; people: number } | null;
   places: Place[];
-  back?: { gb: number; days: number | null };
+  back?: { bytes: number; days: number | null };
   gb?: number;
 }
 const people = (user: string, team: string) =>
@@ -427,6 +427,7 @@ describe('leaving', () => {
     at('2027-02-05');
     expect((await people(own.user, own.team)).back!.days).toBe(15);
     expect((await people(bare.user, bare.team)).back!.days).toBeNull();
+    expect((await people(bare.user, bare.team)).back!.bytes).toBeGreaterThan(0);
     await asPerson(own.user, 'public.crew_leave($1)', [own.team]);
     expect(await until(own.team)).toBe('2027-02-20');
     await asPerson(user, 'public.crew_remove($1, $2)', [home, bare.team]);

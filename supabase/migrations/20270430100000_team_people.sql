@@ -462,7 +462,16 @@ $t$);
   perform pg_temp.people_edit('private.team_tariff_json(uuid,uuid)',
     $t$'stands', b.crew_days_stand,$t$, $t$'stands', private.crew_days_stand(share.home_id),$t$,
     $t$case when b.crew_days_stand then share.held_from$t$,
-    $t$case when private.crew_days_stand(share.home_id) then share.held_from$t$);
+    $t$case when private.crew_days_stand(share.home_id) then share.held_from$t$,
+    -- The team is told of by the person who leads it, not by the name of their space.
+    $t$jsonb_build_object('home', home.name, $t$,
+    $t$jsonb_build_object('home', home.name,
+          'head', private.person_label(coalesce(private.pool_manager(home.id), home.owner_id)), $t$,
+    -- The old space a plan lies on: its last day moves while another space of the owner is in the team.
+    $t$    'updaterPausedByTariff', exists ($t$,
+    $t$    'waitsFor', case when is_owner and private.crew_stands(p_team) then (
+      select t.name from public.teams as t where t.id = private.crew_plan_of(p_team) and t.id <> p_team) end,
+    'updaterPausedByTariff', exists ($t$);
   -- And while they stand it is a live plan, past the last day it was bought for.
   perform pg_temp.people_edit('private.crew_plan_live(uuid,timestamptz)',
     $t$private.kyiv_day_end(t.ends_on + 3)$t$,
@@ -583,7 +592,7 @@ begin
     select jsonb_build_object('role', 'joined', 'person', private.person_label(coalesce(private.pool_manager(h.id), h.owner_id)),
         'held', s.held_from is not null, 'gb', case when s.held_from is not null then s.gb end, 'usedGb', b.used_gb,
         -- Off the team: the days of the plan of its own, or none and the room there is without one.
-        'back', (select jsonb_build_object('gb', floor(private.space_own_capacity_bytes(p_team) / 1000000000.0)::integer,
+        'back', (select jsonb_build_object('bytes', private.space_own_capacity_bytes(p_team),
                    'days', case when (own.revoked_at is null or own.revoked_at > private.tariff_now())
                      then own.ends_on + private.crew_stood(own.team_id, private.tariff_now()) - private.kyiv_today() end)
                    from (select 1) as one
@@ -825,7 +834,8 @@ create or replace function public.my_crew_asks() returns jsonb
 language sql stable security definer set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object(
       'id', a.id, 'home', h.name, 'head', private.person_label(coalesce(a.asked_by, h.owner_id)), 'gb', a.gb,
-      'wants', a.wants_id,
+      'wants', a.wants_id, 'held', (select lead.held from private.crew_lead(a.home_id) as lead),
+      'stands', private.crew_days_stand(a.home_id),
       'spaces', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name,
                           'usedGb', ceil(private.space_used_bytes(t.id) / 1000000000.0)::integer,
                           'empty', exists (select 1 from private.guest_spaces as g where g.team_id = t.id)
