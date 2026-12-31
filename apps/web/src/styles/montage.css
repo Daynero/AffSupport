@@ -1088,7 +1088,10 @@
   width: var(--montage-export-width);
   max-height: calc(100dvh - var(--montage-bar-height) - var(--space-3));
   padding: var(--space-3);
-  transition: opacity var(--motion-fast) var(--ease-fade);
+  /* Visibility goes with the fade: on its own it hides the window in the first frame. */
+  transition:
+    opacity var(--motion-fast) var(--ease-fade),
+    visibility var(--motion-fast);
 }
 
 .montage-export.is-aside {

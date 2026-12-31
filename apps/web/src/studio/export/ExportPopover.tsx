@@ -126,7 +126,7 @@ export function ExportPopover({
       </Button>
       <Popover
         open={open}
-        // A press beside the stitching settings closes them alone: this window waits for them.
+        // A press beside the stitching settings closes nothing: this window waits for them.
         onClose={() => {
           if (!aside) setOpen(false);
         }}

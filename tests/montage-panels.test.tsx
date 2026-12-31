@@ -892,6 +892,9 @@ describe('ExportPopover with stitching', () => {
     // It lies above every dialog, so it steps aside for the settings and comes back after them.
     const shell = () => document.querySelector('.montage-export')!.classList.contains('is-aside');
     expect(shell()).toBe(true);
+    // A press beside them is not a press beside this window: it is still there, and still aside.
+    fireEvent.mouseDown(document.body);
+    expect(shell()).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'close settings', hidden: true }));
     expect(shell()).toBe(false);
     expect(screen.getByText('strip')).toBeTruthy();
