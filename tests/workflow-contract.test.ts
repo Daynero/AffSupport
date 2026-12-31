@@ -155,3 +155,58 @@ describe('the verification workflow', () => {
     expect(verify).toContain('cancel-in-progress: true');
   });
 });
+
+/**
+ * In a private repository GitHub bills its runners by the minute, and a minute of a Mac
+ * costs ten of Linux. Two repository variables move the jobs off that bill: one names the
+ * repository's own Linux runner, the other keeps the Mac and Windows jobs for the pull
+ * requests that ask for them. With neither set, every job runs where and when it did
+ * before, which is what a public repository wants.
+ */
+describe('where and when the jobs run', () => {
+  const linuxRunner = "runs-on: ${{ vars.SOTY_LINUX_RUNNER || 'ubuntu-latest' }}";
+  const byLabel = "vars.SOTY_MAC_WINDOWS_CHECKS != 'by-label'";
+  const read = (name: string) => readFileSync(path.join(WORKFLOW_DIR, name), 'utf8');
+  const job = (source: string, name: string) => {
+    const from = source.indexOf(`\n  ${name}:\n`);
+    expect(from).toBeGreaterThan(-1);
+    return source.slice(from, source.indexOf('\n    steps:\n', from));
+  };
+
+  it.each(['verify.yml', 'cloud-check.yml'])(
+    'sends every Linux job of %s to the runner the repository names, or to GitHub',
+    name => {
+      // Every one, or none: a job left on `ubuntu-latest` is billed by the minute while the
+      // rest of the run waits for it on the repository's own machine.
+      const source = read(name);
+      expect(source).not.toMatch(/runs-on: ubuntu/u);
+      expect(source.split(linuxRunner).length - 1).toBe(3);
+    }
+  );
+
+  it.each([
+    ['test-macos', 'verify-mac'],
+    ['coverage-macos', 'verify-mac'],
+    ['test-windows', 'verify-windows'],
+    ['build', 'verify-mac'],
+    ['build', 'verify-windows']
+  ])('keeps %s for the pull requests labelled %s, when the repository asks', (name, label) => {
+    const text = job(read('verify.yml'), name);
+    // The variable first: unset, the job runs on every pull request, as it always did.
+    expect(text).toContain(byLabel);
+    expect(text).toContain(`contains(github.event.pull_request.labels.*.name, '${label}')`);
+  });
+
+  it('leaves the Linux jobs out of the label switch', () => {
+    // They are the first answer on every push, and on the repository's own runner they
+    // cost nothing: a label must never be what stands between a change and its tests.
+    const verify = read('verify.yml');
+    for (const name of ['static', 'test-linux']) expect(job(verify, name)).not.toContain('if:');
+  });
+
+  it('starts a run when a label is added', () => {
+    // Without `labeled` the label is read at the next push, and a re-run reads the labels
+    // the pull request had when the run was first started.
+    expect(read('verify.yml')).toMatch(/pull_request:\n(?: +#.*\n)* +types: \[.*\blabeled\b.*\]/u);
+  });
+});
