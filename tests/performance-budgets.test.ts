@@ -775,11 +775,13 @@ const FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE = 181;
 const FEATURE_STUDIO_189C_SHARED_ALLOWANCE = 4_417;
 const FEATURE_STUDIO_189C_LAUNCH_ALLOWANCE = 8;
 // An upload that outlives a restart, over the line (1d9acb743): a finished video is kept until it is
-// uploaded, and the reads of a space are repeated. MEASURED on 96c789665, gzip: on Linux (run 52863037378)
-// total 2 332 570 -> 2 333 461 = +891 B, 60 B over the ratchet of 2 333 401; on macOS 2 332 924, and on
-// Windows (run 52863027353) under the ratchet. Allowed by the orchestrator (t10k): the 60 B exactly, with
-// no room added for a build's own spread.
-const FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE = 60;
+// uploaded, and the reads of a space are repeated. MEASURED, gzip: on Linux in CI (run 52863037378) total
+// 2 332 570 -> 2 333 461 = +891 B. The web carries the SHA of its commit, so the same code weighs
+// differently from commit to commit: 16 builds of it that differ in the SHA alone gave 2 333 155 to
+// 2 333 752 B, counted by the official Node (the build of the CI commit gave the CI number to the byte).
+// The heaviest is 351 B over the ratchet of 2 333 401. Allowed by the orchestrator (t10k): what was
+// measured, with no room added.
+const FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE = 351;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
