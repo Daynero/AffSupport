@@ -8037,6 +8037,15 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A long folder ends with an ellipsis; the root stays whole beside it. */
+.team-task-picker-path nav #team-task-picker-root {
+  flex: none;
+}
+.team-task-picker-path nav button .ui-button-label {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
 .team-task-picker-path nav button:hover {
   color: var(--color-accent-hover);
 }

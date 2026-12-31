@@ -300,6 +300,20 @@
     grid-column: 1 / -1;
     grid-row: auto;
   }
+  /* A stopped row has buttons with words: beside the name they covered it. The reason wraps,
+     then the buttons take a line of their own. */
+  .quick-catalog-result[data-state='failed'] .quick-catalog-row-actions {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .quick-catalog-result-main > .ui-badge {
+    height: auto;
+    min-width: 0;
+    border-radius: var(--radius-md);
+    white-space: normal;
+  }
 }
 
 /* A name or link that copies when pressed; green once copied, as a launch's results are. */

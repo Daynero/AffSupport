@@ -81,11 +81,15 @@ export function ExportPopover({
   const [settings, setSettings] = useState(false);
   useExportNotice(model, open && shown);
   // Left while it was open: the window has nothing to stand by on the home, and is not there on return.
-  if (open && !shown) setOpen(false);
+  if (open && !shown) {
+    setOpen(false);
+    setSettings(false);
+  }
 
   const onSpace = model.target === 'space';
   // Stitching is asked for and switched off in the space: its settings come before the export.
   const settle = stitching.on && stitchReady === 'off';
+  const aside = stitching.on && settings;
   const selected = (chosen ?? [current]).filter(at => at < variations);
   const percent = running ? Math.round(running.percent ?? 0) : 0;
   const longest = t('montageExporting', { percent: 100 });
@@ -122,13 +126,16 @@ export function ExportPopover({
       </Button>
       <Popover
         open={open}
-        onClose={() => setOpen(false)}
+        // A press beside the stitching settings closes them alone: this window waits for them.
+        onClose={() => {
+          if (!aside) setOpen(false);
+        }}
         anchor={trigger}
         placement="bottom-end"
         label={t('insertsExport')}
         // The settings open from here, over the montage, and this window lies above every dialog: it
         // steps aside for them, still open, and is where it was when they close.
-        className={stitching.on && settings ? 'montage-export is-aside' : 'montage-export'}
+        className={aside ? 'montage-export is-aside' : 'montage-export'}
       >
         <div className="montage-export-form">
           <SegmentedControl
