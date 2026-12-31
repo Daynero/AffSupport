@@ -1442,9 +1442,7 @@ export function CreateProductCatalogDialog({
   const checkingCreation = videoUnknown && !requestInFlight && !showVideoUnknown;
   // An empty picture pool is a final answer: «not confirmed» beside it contradicts the reason.
   const picturesMissing =
-    failure !== null &&
-    failureFix?.text === failure &&
-    failureFix.code === 'CATALOG_IMAGE_POOL_EMPTY';
+    failureFix?.code === 'CATALOG_IMAGE_POOL_EMPTY' && failureFix.text === failure;
   // A tracked creation has its own actions (check, resume, cancel the video); the
   // form's close and create would be a second "Скасувати" and a dead "Створити".
   const videoTracked =

@@ -34,7 +34,7 @@ export async function isLaunchCatalogReady(
   if (capabilities.mode === 'v2') {
     const inventory = await client.catalogImages.inventory(teamId);
     // Pictures are the person's to add: the refusal says so, instead of «try again later».
-    if (inventory.total === 0) throw new TeamApiError('CATALOG_IMAGE_POOL_EMPTY', false);
+    if (!inventory.total) throw new TeamApiError('CATALOG_IMAGE_POOL_EMPTY', false);
     return true;
   }
   // Legacy source/fallback eligibility is checked by the authoritative generator.
