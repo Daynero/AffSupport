@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  browserTakesNext,
   handoffBrowserDownload,
-  saveBytesAsDownload
+  saveBytesAsDownload,
+  streamInBrowser
 } from '../apps/web/src/team/materials/browser-download';
+import { downloadMaterial } from '../apps/web/src/team/materials/download-material';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -46,4 +49,69 @@ it('hands the bytes to the browser as a same-origin blob and lets it go afterwar
   vi.advanceTimersByTime(60_000);
   expect(revoke).toHaveBeenCalledWith('blob:local');
   vi.useRealTimers();
+});
+
+const MB = 1024 * 1024;
+const take = (name: string, sizeBytes: number) =>
+  downloadMaterial({
+    teamId: 't',
+    materialId: name,
+    fileName: name,
+    metadata: 'original',
+    requestDownload: () =>
+      Promise.resolve({
+        kind: 'browser',
+        rangeUrl: `https://files.test/${name}`,
+        direct: { sizeBytes }
+      } as never),
+    downloadWithAgent: vi.fn()
+  });
+
+it('saves small files of a space from memory, so the next one cannot drop the last', async () => {
+  const clicked = clicks();
+  Object.assign(URL, { createObjectURL: () => 'blob:here', revokeObjectURL: vi.fn() });
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('a;b'));
+  await take('prices.csv', 3);
+  await take('archive.zip', 32 * MB);
+  expect(clicked.map(anchor => [anchor.href, anchor.download])).toEqual([
+    ['blob:here', 'prices.csv'],
+    ['blob:here', 'archive.zip']
+  ]);
+});
+
+it('hands large files over one at a time, and nothing else is saved in between', async () => {
+  vi.useFakeTimers();
+  try {
+    const clicked = clicks();
+    const asked: Array<string | null> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      asked.push(new Headers(init?.headers).get('range'));
+      return new Response('x', { status: 206 });
+    });
+    const both = [take('one.zip', 33 * MB), take('two.zip', 33 * MB)];
+    const free = vi.fn();
+    await both[0];
+    void browserTakesNext().then(free);
+    await vi.advanceTimersByTimeAsync(1_400);
+    expect(clicked.map(anchor => anchor.download)).toEqual(['one.zip']);
+    await vi.advanceTimersByTimeAsync(200);
+    await both[1];
+    expect(clicked.map(anchor => anchor.download)).toEqual(['one.zip', 'two.zip']);
+    expect(free).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_600);
+    expect(free).toHaveBeenCalledOnce();
+    expect(new Set(asked)).toEqual(new Set(['bytes=0-0']));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('throws for a large file the host refuses, and does not hold the next one', async () => {
+  const clicked = clicks();
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 403 }));
+  await expect(streamInBrowser('https://files.test/gone', 'gone.zip')).rejects.toThrow(
+    'PERMISSION_DENIED'
+  );
+  await browserTakesNext();
+  expect(clicked).toEqual([]);
 });

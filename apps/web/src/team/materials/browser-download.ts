@@ -6,10 +6,10 @@
  * that starts playing — so a creative saved that way was a tab per click (owner, 2026-11-25).
  */
 
-export async function fetchForDownload(url: string): Promise<{ bytes: Uint8Array; type: string }> {
+async function askForFile(url: string, headers?: Record<string, string>): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(url, { credentials: 'omit', cache: 'no-store' });
+    response = await fetch(url, { credentials: 'omit', cache: 'no-store', headers });
   } catch (cause) {
     throw new Error('DRIVE_UNAVAILABLE', { cause });
   }
@@ -19,6 +19,11 @@ export async function fetchForDownload(url: string): Promise<{ bytes: Uint8Array
       response.status === 401 || response.status === 403 ? 'PERMISSION_DENIED' : 'DRIVE_UNAVAILABLE'
     );
   }
+  return response;
+}
+
+export async function fetchForDownload(url: string): Promise<{ bytes: Uint8Array; type: string }> {
+  const response = await askForFile(url);
   return {
     bytes: new Uint8Array(await response.arrayBuffer()),
     type: response.headers.get('content-type') ?? 'application/octet-stream'
@@ -47,4 +52,39 @@ export function handoffBrowserDownload(url: string, fileName: string): void {
   anchor.download = fileName;
   anchor.rel = 'noopener noreferrer';
   anchor.click();
+}
+
+/** What the browser gets past the host's answer to turn the click into a download. */
+const HANDOFF_SETTLE_MS = 1_500;
+
+let handingOver: Promise<void> = Promise.resolve();
+
+/** Answers once the last streamed download is surely the browser's: nothing is saved before. */
+export const browserTakesNext = (): Promise<void> => handingOver;
+
+/** One byte of the file: whether the host gives it, and that it has answered by now. */
+async function probe(url: string): Promise<void> {
+  const response = await askForFile(url, { range: 'bytes=0-0' });
+  await response.body?.cancel().catch(() => undefined);
+}
+
+/**
+ * A file the browser streams to the disk itself, one at a time. Until the host answers, the click
+ * is a navigation, and the page's next one drops it without a word: of five archives taken in a
+ * row the last one came. The page is never told when it became a download, so the next waits for
+ * the host to answer once more. A file the host refuses is thrown, not lost.
+ */
+export function streamInBrowser(url: string, fileName: string): Promise<void> {
+  const handed = handingOver.then(async () => {
+    await probe(url);
+    handoffBrowserDownload(url, fileName);
+  });
+  handingOver = handed.then(
+    async () => {
+      await probe(url).catch(() => undefined);
+      await new Promise(resolve => window.setTimeout(resolve, HANDOFF_SETTLE_MS));
+    },
+    () => undefined
+  );
+  return handed;
 }

@@ -22,10 +22,11 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useToasts, type ToastInput } from '../../components/toast';
 import { formatSize } from '../../format';
 import { useI18n } from '../../i18n';
-import { teamErrorMessageFor } from '../errors';
+import { teamErrorMessageFor, useAmbientStorage } from '../errors';
 import { KindIcon } from '../explorer/KindIcon';
 import { SpaceRemovalDialog, type SpaceRemovalClient } from '../lobby/SpaceRemovalDialog';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
+import { downloadSeveral, missedDownloadsText } from '../materials/download-several';
 import {
   CLOSED_SPACE_DOWNLOAD_MAX,
   TooManyClosedSpaceFiles,
@@ -127,33 +128,42 @@ export function ClosedSpaceExit({
       sticky: true,
       text: t('teamSelectionDownloadPreparing', { count: 0 })
     });
-    let saved = 0;
     let whole = 0;
-    let lastError: unknown = null;
     try {
       const files = await closedSpaceSelection(space.id, items, client.closedSpaceFiles);
-      for (const [index, file] of files.entries()) {
+      const progress = (done: number) =>
         update(toast, {
-          text: t('teamSelectionDownloadProgress', { done: index, total: files.length }),
-          progress: Math.round((index / files.length) * 100)
+          text: t('teamSelectionDownloadProgress', { done, total: files.length }),
+          progress: Math.round((done / files.length) * 100)
         });
-        try {
+      if (files.length) progress(0);
+      const missed = await downloadSeveral(
+        files,
+        async file => {
           if (!(await downloadClosedSpaceFile(space.id, file))) whole += 1;
-          saved += 1;
-        } catch (cause) {
-          lastError = cause;
-        }
-      }
-      if (files.length > 0 && saved === files.length) setChosen(new Set());
+        },
+        progress
+      );
+      const saved = files.length - missed.length;
+      if (saved > 0 && !missed.length) setChosen(new Set());
       update(toast, {
-        tone: lastError ? 'warning' : files.length ? 'success' : 'info',
-        sticky: false,
+        tone: missed.length ? 'warning' : files.length ? 'success' : 'info',
+        // What did not come stays on the screen: after this the person may delete the space.
+        sticky: missed.length > 0,
         progress: undefined,
+        ...(missed.length
+          ? {
+              action: {
+                label: t('retry'),
+                run: () => download(missed.map(({ item }) => item))
+              }
+            }
+          : {}),
         text: files.length
           ? [
               saved > 0 && t('teamSelectionDownloadSaved', { count: saved }),
               whole > 0 && t('closedSpaceSavedWhole', { count: whole }),
-              lastError && teamErrorMessageFor(lastError, t)
+              missedDownloadsText(missed, t)
             ]
               .filter(Boolean)
               .join(' ')
@@ -239,6 +249,8 @@ export function ClosedSpaceExit({
   }, []);
   const allChosen = rows.length > 0 && taken.length === rows.length;
   const drive = page?.backend === 'drive';
+  // A reason here speaks of Soty storage: the workspace, which says so elsewhere, is not open.
+  useAmbientStorage(page?.backend === 'r2');
 
   return (
     <div className="tariff-exit">

@@ -1,5 +1,10 @@
 import { isMetadataBearingFileName, type TeamDownloadGrantResult } from '@video-compressor/shared';
-import { fetchForDownload, handoffBrowserDownload, saveBytesAsDownload } from './browser-download';
+import {
+  browserTakesNext,
+  fetchForDownload,
+  saveBytesAsDownload,
+  streamInBrowser
+} from './browser-download';
 
 /**
  * One door for "download this file" (073).
@@ -155,14 +160,16 @@ export async function downloadMaterial(input: DownloadMaterialInput): Promise<Do
   const fileName = grant.fileName ?? input.fileName;
   if (grant.direct) {
     // An R2 file: the files host answers `attachment` and streams with Range, so the browser's
-    // own download saves it — any size, resumable by the browser — unless it must be cleaned.
+    // own download saves a large one — any size, resumable by the browser — unless it must be
+    // cleaned. A small one comes through memory as from Drive: several in a row cannot collide.
     const inspect = !fileName.includes('.') || isMetadataBearingFileName(fileName);
-    if (input.metadata === 'original' || !inspect) {
-      handoffBrowserDownload(grant.rangeUrl, fileName);
-      return 'browser_handoff';
-    }
     const size = grant.direct.sizeBytes;
-    if (size === null || size > DIRECT_CLEAN_MAX_BYTES) return viaAgent();
+    if (input.metadata === 'original' || !inspect) {
+      if (size === null || size > DRIVE_BROWSER_MAX_BYTES) {
+        await streamInBrowser(grant.rangeUrl, fileName);
+        return 'browser_handoff';
+      }
+    } else if (size === null || size > DIRECT_CLEAN_MAX_BYTES) return viaAgent();
   }
   try {
     await saveInBrowser(grant.rangeUrl, fileName, input.metadata);
@@ -202,5 +209,6 @@ async function saveInBrowser(
     if (!result.supported && !notMedia) throw new Error(NEEDS_AGENT);
     bytes = result.bytes;
   }
+  await browserTakesNext();
   saveBytesAsDownload(bytes, fileName, fetched.type);
 }

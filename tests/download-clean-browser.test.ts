@@ -19,7 +19,8 @@ const picture = Buffer.concat([
 
 vi.mock('../apps/web/src/team/materials/browser-download', () => ({
   fetchForDownload: () => Promise.resolve({ bytes: new Uint8Array(picture), type: 'image/jpeg' }),
-  handoffBrowserDownload: vi.fn(),
+  browserTakesNext: () => Promise.resolve(),
+  streamInBrowser: vi.fn(),
   saveBytesAsDownload: (bytes: Uint8Array) => saved.push(Buffer.from(bytes).toString('latin1'))
 }));
 

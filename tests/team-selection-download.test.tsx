@@ -120,6 +120,26 @@ describe('downloading a selection (073)', () => {
     expect(onNeedsApp).toHaveBeenCalledOnce();
   });
 
+  it('names the files that did not come, and takes only those again', async () => {
+    const good = requestDownload.getMockImplementation()!;
+    requestDownload.mockImplementation(async (team: string, id: string) => {
+      if (id !== 'a') throw new Error('DRIVE_UNAVAILABLE');
+      return good(team, id);
+    });
+    const { result } = renderHook(() => useSelectionDownload({}), { wrapper });
+    const names = ['b.csv', 'c.csv', 'd.csv', 'e.csv'].map(name => file(name, name));
+    await act(() => result.current.download([file('a', 'a.jpg'), ...names], 'clean'));
+    expect(
+      await screen.findByText(
+        /Files downloaded: 1\. Not downloaded: b\.csv, c\.csv, d\.csv and 1 more\. ./u
+      )
+    ).toBeTruthy();
+    requestDownload.mockReset().mockImplementation(good);
+    await act(async () => screen.getByRole('button', { name: 'Repeat' }).click());
+    expect(await screen.findByText('Files downloaded: 4.')).toBeTruthy();
+    expect(requestDownload.mock.calls.map(([, id]) => id)).toEqual(names.map(({ id }) => id));
+  });
+
   it('with Soty ready queues every file under one destination choice, nothing in the browser', async () => {
     state.agent = {
       teamWorkspaceAvailability: 'ready',

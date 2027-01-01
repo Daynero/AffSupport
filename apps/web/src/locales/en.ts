@@ -3779,6 +3779,7 @@ export const en = {
   teamSelectionDownloadFolderEmpty: 'The selected folders contain no files.',
   teamSelectionDownloadProgress: 'Downloading: {done} of {total}',
   teamSelectionDownloadSaved: 'Files downloaded: {count}.',
+  teamSelectionDownloadMissed: 'Not downloaded: {names}.',
   teamSelectionDownloadNeedsApp: '{count} more are downloaded by Soty on a computer.',
   teamSelectionDownloadGetApp: 'Open Soty',
   teamSelectionDownloadPreparing: 'Preparing the file list… Found: {count}',

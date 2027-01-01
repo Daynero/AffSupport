@@ -6,6 +6,7 @@ import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { downloadMaterial, type DownloadMetadata } from '../materials/download-material';
+import { downloadSeveral, missedDownloadsText } from '../materials/download-several';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
 import type { AgentQueueItem } from './useAgentQueue';
 
@@ -77,6 +78,12 @@ async function downloadJobs(
   return [...jobs.values()];
 }
 
+type SelectionDownload = (
+  items: readonly DownloadableSelection[],
+  metadata: DownloadMetadata,
+  options?: { heldBack?: number }
+) => Promise<void>;
+
 export function useSelectionDownload({
   onNeedsApp
 }: {
@@ -91,8 +98,9 @@ export function useSelectionDownload({
   /** Folders are being walked into a file list; nothing is queued yet. */
   const [preparing, setPreparing] = useState(false);
   const running = useRef(false);
+  const again = useRef<SelectionDownload>(() => Promise.resolve());
 
-  const download = useCallback(
+  const download = useCallback<SelectionDownload>(
     async (
       items: readonly DownloadableSelection[],
       metadata: DownloadMetadata,
@@ -174,66 +182,72 @@ export function useSelectionDownload({
         text: t('teamSelectionDownloadProgress', { done: 0, total: files.length }),
         progress: 0
       });
-      let saved = 0;
-      let needsApp = heldBack;
-      let failed = 0;
-      let lastError: unknown = null;
-      try {
-        for (const [index, item] of files.entries()) {
-          try {
-            await downloadMaterial({
-              teamId: item.teamId,
-              materialId: item.id,
-              fileName: item.name,
-              metadata,
-              requestDownload: (team, id, consumer) => teamApi.requestDownload(team, id, consumer),
-              // Without a ready app nothing is handed to it: the file is counted instead.
-              downloadWithAgent: () => Promise.reject(new Error('AGENT_REQUIRED')),
-              takeOverAgentPath: () => Promise.reject(new Error('AGENT_REQUIRED'))
-            });
-            saved += 1;
-          } catch (cause) {
-            const code = cause instanceof Error ? cause.message : '';
-            if (code === 'AGENT_REQUIRED' || code === 'AGENT_UPDATE_REQUIRED') needsApp += 1;
-            else {
-              failed += 1;
-              lastError = cause;
-            }
-          }
+      const left = await downloadSeveral(
+        files,
+        item =>
+          downloadMaterial({
+            teamId: item.teamId,
+            materialId: item.id,
+            fileName: item.name,
+            metadata,
+            requestDownload: (team, id, consumer) => teamApi.requestDownload(team, id, consumer),
+            // Without a ready app nothing is handed to it: the file is counted instead.
+            downloadWithAgent: () => Promise.reject(new Error('AGENT_REQUIRED')),
+            takeOverAgentPath: () => Promise.reject(new Error('AGENT_REQUIRED'))
+          }),
+        done =>
           update(toast, {
-            text: t('teamSelectionDownloadProgress', { done: index + 1, total: files.length }),
-            progress: Math.round(((index + 1) / files.length) * 100)
-          });
-        }
-      } finally {
+            text: t('teamSelectionDownloadProgress', { done, total: files.length }),
+            progress: Math.round((done / files.length) * 100)
+          })
+      ).finally(() => {
         running.current = false;
         setBrowserBusy(false);
-      }
+      });
+      const saved = files.length - left.length;
+      const missed = left.filter(
+        ({ cause }) =>
+          !(cause instanceof Error) ||
+          !['AGENT_REQUIRED', 'AGENT_UPDATE_REQUIRED'].includes(cause.message)
+      );
+      const needsApp = heldBack + left.length - missed.length;
       const needsAppText =
         needsApp > 0 ? t('teamSelectionDownloadNeedsApp', { count: needsApp }) : null;
       update(toast, {
-        tone: failed > 0 || needsApp > 0 ? 'warning' : 'success',
-        sticky: needsApp > 0,
+        tone: missed.length > 0 || needsApp > 0 ? 'warning' : 'success',
+        sticky: missed.length > 0 || needsApp > 0,
         progress: undefined,
         text: [
           saved > 0 ? t('teamSelectionDownloadSaved', { count: saved }) : null,
           needsAppText,
-          failed > 0 && lastError ? teamErrorMessageFor(lastError, t) : null
+          missedDownloadsText(missed, t)
         ]
           .filter(Boolean)
           .join(' '),
-        ...(needsApp > 0 && onNeedsApp
+        ...(missed.length > 0
           ? {
               action: {
-                label: t('teamSelectionDownloadGetApp'),
-                run: () => onNeedsApp(metadata === 'original' ? undefined : 'clean-delivery')
+                label: t('retry'),
+                run: () =>
+                  again.current(
+                    missed.map(({ item }) => item),
+                    metadata
+                  )
               }
             }
-          : {})
+          : needsApp > 0 && onNeedsApp
+            ? {
+                action: {
+                  label: t('teamSelectionDownloadGetApp'),
+                  run: () => onNeedsApp(metadata === 'original' ? undefined : 'clean-delivery')
+                }
+              }
+            : {})
       });
     },
     [agent, dismiss, onNeedsApp, push, space, t, update]
   );
+  again.current = download;
 
   return { download, browserBusy, preparing };
 }

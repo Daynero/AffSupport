@@ -153,6 +153,25 @@ describe('the files of a closed space', () => {
     expect(save.mock.calls.map(([call]) => call.metadata)).toEqual(['clean', 'original']);
   });
 
+  it('that did not come are named, and taken again alone', async () => {
+    const save = vi
+      .spyOn(download, 'downloadMaterial')
+      .mockRejectedValueOnce(new Error('DRIVE_UNAVAILABLE'))
+      .mockResolvedValue('browser_handoff');
+    show(closedClient());
+    await choose('Summer');
+    await choose('outer.mp4');
+    press('Download');
+    expect(
+      await screen.findByText(
+        /^Files downloaded: 1\. With metadata: 1\. Not downloaded: outer\.mp4\. Storage is not responding/u
+      )
+    ).toBeTruthy();
+    press('Repeat');
+    expect(await screen.findByText('Files downloaded: 1.')).toBeTruthy();
+    expect(save.mock.calls.map(([call]) => call.materialId)).toEqual(['outer', 'inner', 'outer']);
+  });
+
   it('are deleted for good after a question, portion by portion, and say how far it is', async () => {
     let finish: (value: unknown) => void = () => {};
     const closedSpaceDeleteFiles = vi

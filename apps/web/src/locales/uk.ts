@@ -3758,6 +3758,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamSelectionDownloadFolderEmpty: 'У вибраних папках немає файлів.',
   teamSelectionDownloadProgress: 'Скачуємо: {done} з {total}',
   teamSelectionDownloadSaved: 'Скачано файлів: {count}.',
+  teamSelectionDownloadMissed: 'Не скачано: {names}.',
   teamSelectionDownloadNeedsApp: 'Ще {count} скачує Soty на комп’ютері.',
   teamSelectionDownloadGetApp: 'Відкрити Soty',
   teamSelectionDownloadPreparing: 'Готуємо список файлів… Знайдено: {count}',
