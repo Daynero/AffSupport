@@ -1,6 +1,6 @@
 -- A big folder of an open space goes to the trash, comes back and leaves the trash within the 8 s a
--- statement and a COMMIT have. Before it a folder of some 3 900 files did not: the COMMIT alone took
--- 2 ms and more for each file, and more with every material of every space.
+-- call has. Before it the call of a folder of some thousands of files did not, and its COMMIT, which no
+-- limit stops, took 2 ms and more for each file, and more with every material of every space.
 --
 -- Nothing a person sees changes, and no signature, grant of an old function, table, index or row does:
 --   1. `track_catalog_settings_observation` finds the catalogues of a material through the indexes;
@@ -28,8 +28,9 @@ begin
           join public.team_product_catalogs as catalog on catalog.material_id = sheet.id
           where sheet.companion_of = material
       ) as affected
-      where exists(select 1 from public.team_catalog_update_profiles where catalog_material_id = candidate)
-         or exists(select 1 from private.catalog_settings_journal where catalog_material_id = candidate)
+      -- `offset 0`: asked of this one catalog, never of a hash of every catalog there is.
+      where exists(select 1 from public.team_catalog_update_profiles where catalog_material_id = candidate offset 0)
+         or exists(select 1 from private.catalog_settings_journal where catalog_material_id = candidate offset 0)
       order by candidate
     loop perform private.record_catalog_settings_observation(id); end loop;
   elsif tg_table_name = 'team_product_catalogs' then
@@ -62,22 +63,33 @@ returns table(payer uuid, bytes bigint) language sql stable security definer set
       ) other
      where other.team_id = p_team and other.connection_id is null and other.lifecycle = 'trashed'
   ), catalogs as (
-    select record.material_id, record.feed_bytes, record.created_by from back
-      join public.team_product_catalogs record on record.material_id = back.id
-      join private.space_catalog_uncounted gone on gone.catalog_id = record.material_id
+    select record.material_id, record.feed_bytes, record.created_by from back cross join lateral (
+      select catalog.material_id, catalog.feed_bytes, catalog.created_by from public.team_product_catalogs catalog
+       where catalog.material_id = back.id and exists (
+         select 1 from private.space_catalog_uncounted gone where gone.catalog_id = catalog.material_id offset 0) offset 0) record
   )
-  select object.charged_to, object.byte_size from public.space_objects object
-   where object.usage_category is null and object.id in (select back.space_object_id from back)
+  -- Each thing by its own key: the planner does not know how much waits without a place, and a guess
+  -- of one row walks the whole folder for every file of it.
+  select object.charged_to, object.byte_size
+    from (select distinct back.space_object_id as id from back) held cross join lateral (
+      select file.charged_to, file.byte_size from public.space_objects file
+       where file.id = held.id and file.usage_category is null offset 0) object
   union all
   select catalogs.created_by, catalogs.feed_bytes from catalogs
   union all
-  select copy.charged_to, copy.size_bytes from private.catalog_video_r2_copies copy
-   where copy.state = 'ready' and not copy.space_counted and copy.id in (
-     select link.copy_id from private.catalog_video_r2_uses link join catalogs on catalogs.material_id = link.catalog_material_id)
+  select copy.charged_to, copy.size_bytes
+    from (select distinct link.copy_id as id from catalogs cross join lateral (
+      select uses.copy_id from private.catalog_video_r2_uses uses
+       where uses.catalog_material_id = catalogs.material_id offset 0) link) held cross join lateral (
+      select made.charged_to, made.size_bytes from private.catalog_video_r2_copies made
+       where made.id = held.id and made.state = 'ready' and not made.space_counted offset 0) copy
   union all
-  select image.charged_to, image.size_bytes from private.launch_creative_images image
-   where image.state = 'ready' and not image.space_counted and image.id in (
-     select link.image_id from private.launch_creative_image_uses link join catalogs on catalogs.material_id = link.catalog_material_id);
+  select image.charged_to, image.size_bytes
+    from (select distinct link.image_id as id from catalogs cross join lateral (
+      select uses.image_id from private.launch_creative_image_uses uses
+       where uses.catalog_material_id = catalogs.material_id offset 0) link) held cross join lateral (
+      select made.charged_to, made.size_bytes from private.launch_creative_images made
+       where made.id = held.id and made.state = 'ready' and not made.space_counted offset 0) image;
 $$;
 
 -- Weighs what comes back once, not once for the space and once more for its people.
@@ -154,6 +166,59 @@ $new$    select child.id, chosen.depth + 1 from chosen cross join lateral (
   end if;
 end;
 $edit$;
+
+-- To the trash and out of it in one call: both have to fit into it.
+CREATE OR REPLACE FUNCTION public.service_delete_space_materials_for_good(p_actor uuid, p_team uuid, p_input jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_result jsonb;
+  v_ids uuid[];
+  v_told uuid[];
+  v_untold integer;
+  v_outcome record;
+  v_revision bigint;
+begin
+  if p_input is null or p_input ->> 'action' is distinct from 'trash' then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  if not private.space_is_r2(p_team) then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  begin
+    select coalesce(array_agg(value::uuid), array[]::uuid[]) into v_told
+      from jsonb_array_elements_text(coalesce(p_input -> 'withCatalogs', '[]'::jsonb));
+  exception when others then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end;
+  -- The ordinary deletion first: the actor check, the revisions, the lock on the space.
+  v_result := public.service_mutate_space_materials(p_actor, p_team, p_input - 'withCatalogs');
+  if v_result ->> 'kind' is distinct from 'ok' then
+    return v_result;
+  end if;
+  select coalesce(array_agg(value::uuid), array[]::uuid[]) into v_ids
+  from jsonb_array_elements_text(coalesce(p_input -> 'materialIds', '[]'::jsonb));
+  -- A catalog chosen by itself must be named too: an open tab of the older web sends the catalogs of
+  -- a video on its own, without a word to the person.
+  select count(*) into v_untold from private.space_trash_catalogs_along(p_team, v_ids) along(id)
+   where not along.id = any(v_told);
+  if v_untold > 0 then
+    return v_result || jsonb_build_object('deleted', 0, 'untoldCatalogs', v_untold);
+  end if;
+  select * into v_outcome from private.space_trash_delete_until(p_team, v_ids, 'trash_emptied',
+    -- What the trash took of this call is not there for the deletion: the rest is asked for again.
+    least(pg_catalog.clock_timestamp() + interval '4 seconds', pg_catalog.statement_timestamp() + interval '5 seconds'));
+  if v_outcome.deleted > 0 then
+    v_revision := private.space_content_changed(p_team, null, true);
+    v_result := v_result || jsonb_build_object('contentRevision', v_revision::text);
+  end if;
+  return v_result || jsonb_build_object('deleted', v_outcome.deleted,
+    'held', cardinality(v_outcome.held), 'remaining', v_outcome.remaining);
+end;
+$function$;
 
 -- 3. The room of a folder is counted once for the folder. File by file, one row of
 -- `space_storage_usage` was written as many times as there are files, and every next time walked past
@@ -374,7 +439,7 @@ begin
   ), changed as (
     update public.team_materials material
        set lifecycle = 'trashed', trashed_at = new.trashed_at, folder_trash_root = new.id, placement_state = 'ready'
-     where material.team_id = new.team_id and material.id in (select id from descendants)
+     where material.team_id = new.team_id and material.id = any(array(select id from descendants))
        and material.lifecycle = 'active'
     returning material.id
   ), told as (
@@ -416,7 +481,7 @@ begin
          set lifecycle = 'trashed', trashed_at = new.trashed_at,
              folder_trash_root = new.id, placement_state = 'ready'
        where material.team_id = new.team_id
-         and material.id in (select id from descendants)
+         and material.id = any(array(select id from descendants))
          and material.lifecycle = 'active'
       returning material.id
     )

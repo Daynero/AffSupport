@@ -1,5 +1,5 @@
 -- Takes 20270503100000 back: every file of a folder is counted by itself again, and a folder of some
--- thousands of files can run into the 8 s of a COMMIT and not go to the trash at all.
+-- thousands of files can run into the 8 s of a call and not go to the trash at all.
 --   psql -v ON_ERROR_STOP=1 -f supabase/rollback/20270503100000_a_big_folder_goes_to_the_trash_in_time.sql
 begin;
 set local lock_timeout = '1900ms';
@@ -230,6 +230,57 @@ begin
   perform pg_catalog.set_config('soty.space_purge_reason', v_previous, true);
   remaining := cardinality(v_chosen) - v_tried + v_busy;
   return next;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.service_delete_space_materials_for_good(p_actor uuid, p_team uuid, p_input jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_result jsonb;
+  v_ids uuid[];
+  v_told uuid[];
+  v_untold integer;
+  v_outcome record;
+  v_revision bigint;
+begin
+  if p_input is null or p_input ->> 'action' is distinct from 'trash' then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  if not private.space_is_r2(p_team) then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  begin
+    select coalesce(array_agg(value::uuid), array[]::uuid[]) into v_told
+      from jsonb_array_elements_text(coalesce(p_input -> 'withCatalogs', '[]'::jsonb));
+  exception when others then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end;
+  -- The ordinary deletion first: the actor check, the revisions, the lock on the space.
+  v_result := public.service_mutate_space_materials(p_actor, p_team, p_input - 'withCatalogs');
+  if v_result ->> 'kind' is distinct from 'ok' then
+    return v_result;
+  end if;
+  select coalesce(array_agg(value::uuid), array[]::uuid[]) into v_ids
+  from jsonb_array_elements_text(coalesce(p_input -> 'materialIds', '[]'::jsonb));
+  -- A catalog chosen by itself must be named too: an open tab of the older web sends the catalogs of
+  -- a video on its own, without a word to the person.
+  select count(*) into v_untold from private.space_trash_catalogs_along(p_team, v_ids) along(id)
+   where not along.id = any(v_told);
+  if v_untold > 0 then
+    return v_result || jsonb_build_object('deleted', 0, 'untoldCatalogs', v_untold);
+  end if;
+  select * into v_outcome from private.space_trash_delete_until(p_team, v_ids, 'trash_emptied',
+    pg_catalog.clock_timestamp() + interval '4 seconds');
+  if v_outcome.deleted > 0 then
+    v_revision := private.space_content_changed(p_team, null, true);
+    v_result := v_result || jsonb_build_object('contentRevision', v_revision::text);
+  end if;
+  return v_result || jsonb_build_object('deleted', v_outcome.deleted,
+    'held', cardinality(v_outcome.held), 'remaining', v_outcome.remaining);
 end;
 $function$;
 
