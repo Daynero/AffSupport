@@ -8701,3 +8701,15 @@ Changes the loop of `public.closed_space_delete_files`: portions of 25 files, th
 portion, and no portion that would not fit into 3.5 s. No row, grant or signature changes, and the web asks the same
 way. To take it out, run `supabase/rollback/20270502100000_a_closed_space_deletes_in_short_calls.sql`:
 a folder of some thousands of files can then run into the 8 s of a statement again and not be deleted at all.
+
+## 20270503100000 — a big folder goes to the trash, back and out of it in time
+
+Changes how three things are computed, not what they come to: `private.track_catalog_settings_observation` looks a
+file's catalogs up by key; `private.space_restore_fits` weighs what comes back once, and the trash finds what it holds
+by key (`space_restore_weighs`, `space_trash_catalogs_along`, `space_trash_delete_until`); and a folder that goes to the
+trash or back writes its files into the ledger of the space together (`private.space_ledger_step`,
+`space_objects_account_all`, `space_material_refs_sync_all`, and the triggers that leave it to them). No table, index,
+grant or signature of a called function changes, and no row is rewritten: what both versions wrote reads the same. To
+take it out, run `supabase/rollback/20270503100000_a_big_folder_goes_to_the_trash_in_time.sql`: a folder of a thousand
+files and more can then run into the 8 s of a statement again and stay where it is. Nothing has to be repaired after
+either step: a call that runs out of time is undone whole.
