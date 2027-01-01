@@ -36,6 +36,7 @@ import {
   TEAM_POOL_ERROR_CODES,
   TEAM_TRIAL_ERROR_CODES,
   CATALOG_IMAGE_POOL_ERROR_CODES,
+  TEAM_PEOPLE_ERROR_CODES,
   SPACE_STORAGE_ERROR_CODES,
   SPACE_LIMIT_ERROR_CODES,
   TEAM_INVITATION_DELIVERY_STATES,
@@ -110,7 +111,9 @@ const extensionCodes = new Set([
   // 101: a team's plan and the trial; hand-written (20270423120000), never part of the base seed.
   ...TEAM_TRIAL_ERROR_CODES,
   // An empty picture pool; hand-written (20270428090000), never part of the base seed.
-  ...CATALOG_IMAGE_POOL_ERROR_CODES
+  ...CATALOG_IMAGE_POOL_ERROR_CODES,
+  // The people of a team's plan; hand-written (20270430090000), never part of the base seed.
+  ...TEAM_PEOPLE_ERROR_CODES
 ]);
 const baselineErrorCodes = TEAM_ERROR_CODES.filter(code => !extensionCodes.has(code));
 if (
@@ -145,7 +148,8 @@ if (
       TEAM_SEAT_ERROR_CODES.length +
       TEAM_POOL_ERROR_CODES.length +
       TEAM_TRIAL_ERROR_CODES.length +
-      CATALOG_IMAGE_POOL_ERROR_CODES.length
+      CATALOG_IMAGE_POOL_ERROR_CODES.length +
+      TEAM_PEOPLE_ERROR_CODES.length
 )
   fail('Duplicate team error code');
 

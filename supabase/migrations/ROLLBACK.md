@@ -8656,6 +8656,11 @@ and adds `private.catalog_pictures_awaited`; no row changes. To take it out, run
 `supabase/rollback/20270429100000_empty_picture_pool_retry_redraws.sql`: a launch that started without
 pictures then needs a new start after they are added.
 
+## 20270430090000 — the codes of the people of a team
+
+Adds two rows to `public.team_error_codes`. Nothing to undo: a code nobody raises does no harm, and
+receipts already written may name it.
+
 ## 20270430100000 — a «Team» plan is people, and one that does not end
 
 Makes `private.crew_shares` anew (it stops with `CREW_TABLES_IN_USE` when a row is there or in

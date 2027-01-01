@@ -99,12 +99,16 @@ export const TEAM_TRIAL_ERROR_CODES = [
   'CREW_NO_ROOM',
   'CREW_NO_SEATS',
   'CREW_SHARE_IN_USE',
-  'CREW_ASKED',
-  'CREW_PLAN_BOUGHT',
   'CREW_NOT_ALONE',
   'NO_ACTIVE_PLAN',
   'TRIAL_HAS_PAID'
 ] as const;
+
+/**
+ * The people of a «Team» plan: a person who is already asked, and a plan that was paid for and is not
+ * added to by hand. Seeded by 20270430090000_team_people_error_codes.sql.
+ */
+export const TEAM_PEOPLE_ERROR_CODES = ['CREW_ASKED', 'CREW_PLAN_BOUGHT'] as const;
 
 /** The space has no product picture left for a catalog: a person adds some. Never a passing trouble.
  * Seeded by 20270428090000_empty_picture_pool_error_code.sql. */
@@ -294,6 +298,7 @@ export const TEAM_ERROR_CODES = [
   ...TEAM_POOL_ERROR_CODES,
   ...TEAM_TRIAL_ERROR_CODES,
   ...CATALOG_IMAGE_POOL_ERROR_CODES,
+  ...TEAM_PEOPLE_ERROR_CODES,
   'SPACE_BLOCKED',
   'TARIFF_BOUND',
   'LEGACY_SPACES_REMAIN',
