@@ -31,6 +31,7 @@ drop function private.crew_standing_plan_kept();
 drop function private.crew_stays(uuid);
 drop function private.crew_tidy(uuid);
 drop function private.crew_unask(uuid);
+drop function private.plan_people_used(uuid,text);
 drop function public.crew_accept(uuid,uuid);
 drop function public.crew_buy(uuid,integer,integer,uuid,integer);
 drop function public.crew_people(uuid);
@@ -126,6 +127,17 @@ AS $function$
       and private.kyiv_today() >= b.starts_on
       and private.kyiv_today() < b.ends_on
   ), 0);
+$function$;
+
+CREATE OR REPLACE FUNCTION private.billing_people_fit(p_team uuid, p_people integer, p_buyers integer, p_plan text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select private.billing_people_fit(p_team, p_people, p_buyers) and (p_plan is distinct from 'lead' or coalesce((
+    select sum(private.team_seats_used(c.team_id)) <= p_people and sum(private.team_buyers(c.team_id, true)) <= p_buyers
+      from private.crew_spaces as c where c.home_id = p_team), true));
 $function$;
 
 CREATE OR REPLACE FUNCTION private.billing_subscription_json(p_tariff space_tariffs)
@@ -1263,6 +1275,87 @@ begin
         and private.tariff_now() < private.kyiv_day_end(paid.ends_on + 3)
     )
   );
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.validate_commercial_tariff()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare capacity integer;
+begin
+  if new.team_id is not null then
+    perform 1 from public.teams where id = new.team_id for update;
+    if new.owner_id is not null and not exists (select 1 from public.teams where id = new.team_id and owner_id = new.owner_id) then
+      raise exception 'TARIFF_BOUND' using errcode = 'P0001';
+    end if;
+    select base_seats + new.extra_seats into capacity from public.tariff_plans where code = new.plan_code;
+    if new.revoked_at is null and capacity < private.team_seats_used(new.team_id) then
+      raise exception 'SEATS_IN_USE' using errcode = '22023';
+    end if;
+  end if;
+  return new;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.admin_update_space_tariff(p_id uuid, p_plan text, p_ends_on date, p_extra_seats integer, p_note text, p_external_ref text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  actor uuid := private.require_tariff_admin();
+  previous public.space_tariffs%rowtype;
+  updated public.space_tariffs%rowtype;
+  plan public.tariff_plans%rowtype;
+  was_allowed boolean;
+  new_ends date;
+  new_extra integer;
+begin
+  if coalesce(current_setting('soty.tariff_mutation',true),'off') <> 'on' then
+    raise exception 'WRONG_STATE' using errcode='P0001';
+  end if;
+  select * into previous from public.space_tariffs where id = p_id for update;
+  if previous.id is null then
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
+  end if;
+  if previous.revoked_at is not null then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  new_ends := coalesce(p_ends_on, previous.ends_on);
+  new_extra := coalesce(p_extra_seats, previous.extra_seats);
+  if coalesce(p_plan, previous.plan_code) = previous.plan_code and new_extra = previous.extra_seats then
+    select * into plan from public.tariff_plans as p where p.code = previous.plan_code;
+  else
+    plan := private.checked_tariff_terms(coalesce(p_plan, previous.plan_code), new_extra);
+  end if;
+  if new_ends <> previous.ends_on and new_ends < private.kyiv_today() then
+    raise exception 'TARIFF_DATE_INVALID' using errcode = '22023';
+  end if;
+  if previous.team_id is not null
+     and plan.base_seats + new_extra < private.team_seats_used(previous.team_id) then
+    raise exception 'SEATS_IN_USE' using errcode = '22023';
+  end if;
+  was_allowed := private.team_workspace_allowed(previous.team_id);
+
+  update public.space_tariffs as tariff
+     set plan_code = plan.code,
+         ends_on = new_ends,
+         extra_seats = new_extra,
+         note = nullif(btrim(p_note), ''),
+         external_ref = nullif(btrim(p_external_ref), ''),
+         updated_at = clock_timestamp()
+   where tariff.id = p_id
+  returning * into updated;
+
+  insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, before, after)
+  values (p_id, updated.team_id, actor, 'updated',
+          private.space_tariff_snapshot(previous), private.space_tariff_snapshot(updated));
+  perform private.after_space_tariff_change(updated.team_id, was_allowed);
+  return private.admin_tariff_row(p_id);
 end;
 $function$;
 

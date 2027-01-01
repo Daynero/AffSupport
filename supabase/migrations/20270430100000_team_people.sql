@@ -212,6 +212,21 @@ language sql stable security definer set search_path = '' as $$
         cross join lateral private.crew_brings(t.id) as b) as x;
 $$;
 
+-- Who works in the space counts against its plan, unless a team is on the plan: that one is for places.
+create function private.plan_people_used(p_team uuid, p_plan text) returns integer
+language sql stable security definer set search_path = '' as $$
+  select case when p_plan = 'lead' and exists (select 1 from private.crew_spaces as c where c.home_id = p_team)
+              then 0 else private.team_seats_used(p_team) end;
+$$;
+
+create or replace function private.billing_people_fit(p_team uuid, p_people integer, p_buyers integer, p_plan text)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select case when p_plan = 'lead' and exists (select 1 from private.crew_spaces as c where c.home_id = p_team)
+              then (private.crew_needs(p_team, '{}') ->> 'people')::integer <= p_people
+              else private.billing_people_fit(p_team, p_people, p_buyers) end;
+$$;
+
 create or replace function private.crew_refusal(p_home uuid, p_teams uuid[]) returns text
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -418,6 +433,10 @@ begin
 $t$    select case
       when private.crew_stays(team.id) then live.bytes
       when pilot.max_space_bytes is null$t$);
+  perform pg_temp.people_edit('private.validate_commercial_tariff()',
+    $t$private.team_seats_used(new.team_id)$t$, $t$private.plan_people_used(new.team_id, new.plan_code)$t$);
+  perform pg_temp.people_edit('public.admin_update_space_tariff(uuid,text,date,integer,text,text)',
+    $t$private.team_seats_used(previous.team_id)$t$, $t$private.plan_people_used(previous.team_id, plan.code)$t$);
   -- Neither the calendar, nor the trial, nor closed payments end it.
   perform pg_temp.people_edit('private.crew_lead(uuid)', $t$  select * into tariff from private.team_current_tariff(p_home, private.tariff_now());
 $t$,
@@ -902,10 +921,14 @@ create function public.crew_accept(p_ask uuid, p_team uuid default null) returns
 language plpgsql security definer set search_path = '' as $$
 declare
   me uuid := auth.uid();
-  home uuid := private.crew_ask_of(p_ask);
+  home uuid;
   mine uuid := p_team;
   label text;
+  came text;
 begin
+  -- Two pages of one person go one after the other: the second finds what the first has done.
+  perform pg_advisory_xact_lock(hashtextextended('space-create:' || me::text, 0));
+  home := private.crew_ask_of(p_ask);
   if home is null then
     -- The same press again.
     select t.id into mine from private.crew_shares as s join public.teams as t on t.id = s.team_id
@@ -928,7 +951,13 @@ begin
          and lower(btrim(t.name)) = lower(label)) then
     update public.teams as t set name = label where t.id = mine;
   end if;
-  return jsonb_build_object('state', private.crew_enter(p_ask, mine, me), 'team', mine);
+  came := private.crew_enter(p_ask, mine, me);
+  -- The head may have written another address while the locks were waited for.
+  if not exists (select 1 from private.crew_shares as s
+                  where s.id = p_ask and s.email = lower(private.team_confirmed_email(me)::text)) then
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
+  end if;
+  return jsonb_build_object('state', came, 'team', mine);
 end;
 $$;
 
@@ -1140,7 +1169,7 @@ declare
 begin
   foreach fn in array array[
     'private.crew_stays(uuid)', 'private.crew_days_stand(uuid)', 'private.crew_pool(uuid)', 'private.crew_free(uuid)',
-    'private.crew_brings(uuid)', 'private.crew_leads(uuid)', 'private.crew_own_gb(uuid)',
+    'private.crew_brings(uuid)', 'private.plan_people_used(uuid,text)', 'private.crew_leads(uuid)', 'private.crew_own_gb(uuid)',
     'private.crew_begin(uuid,uuid)', 'private.crew_tidy(uuid)', 'private.crew_enter(uuid,uuid,uuid)',
     'private.crew_give(uuid,uuid,integer,integer,text)', 'private.crew_unask(uuid)',
     'private.crew_new_space(uuid,uuid)', 'private.crew_standing_plan_kept()', 'private.crew_standing_home_kept()',

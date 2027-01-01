@@ -7,7 +7,7 @@ import { createTeamTestDb, teamSession, type TeamTestDb } from './support/team-d
 import { trialWorld, type Choice } from './support/team-trial';
 
 /**
- * 20270423100000 and 20270423110000 with two people at the same moment. The first has done its part
+ * 20270423100000, 20270423110000 and 20270430100000 with two people at the same moment. The first has done its part
  * and has not committed when the second starts; that needs two connections, which PGlite has not.
  */
 
@@ -72,14 +72,27 @@ async function meet<A, B>(first: (s: Side) => Promise<A>, second: (s: Side) => P
 const put = (home: string, team: string) => (s: Side) =>
   s.db.root('select private.crew_put($1, $2, null)', [home, team]);
 const drop = (team: string) => (s: Side) => s.db.root('select private.crew_drop($1, null)', [team]);
-const share = (h: Head, team: string, gb: number, buyers: number, helpers: number) => (s: Side) =>
-  s.w.asPerson(h.user, 'public.crew_share_set($1, $2, $3, $4, $5)', [
-    h.team,
-    team,
-    gb,
-    buyers,
-    helpers
-  ]);
+/** What a place has: gigabytes, and how many may work in the space. */
+const give =
+  (h: Head, place: string, gb: number, members: number | null = null) =>
+  (s: Side) =>
+    s.w.asPerson(h.user, 'public.crew_place_set($1, $2, $3, $4)', [h.team, place, gb, members]);
+const readdress = (h: Head, place: string, email: string) => (s: Side) =>
+  s.w.asPerson(h.user, 'public.crew_place_set($1, $2, null, null, $3)', [h.team, place, email]);
+const ask =
+  (h: Head, email: string, gb = 30) =>
+  (s: Side) =>
+    s.w.asPerson<string>(h.user, 'public.crew_place_add($1, $2, $3)', [h.team, email, gb]);
+const takeBack = (h: Head, place: string) => (s: Side) =>
+  s.w.asPerson(h.user, 'public.crew_take_back($1)', [place]);
+const buy =
+  (h: Head, people: number, gb: number, place: string | null = null, to: number | null = null) =>
+  (s: Side) =>
+    s.w.asPerson(h.user, 'public.crew_buy($1, $2, $3, $4, $5)', [h.team, people, gb, place, to]);
+const accept = (user: string, place: string, team: string | null) => (s: Side) =>
+  s.w.asPerson<{ state: string; team: string }>(user, 'public.crew_accept($1, $2)', [place, team]);
+const emailOf = (user: string) =>
+  w.value<string>('(select email::text from auth.users where id = $1)', [user]);
 const paid = (invoice: string, cents: number) => (s: Side) => s.w.event('paid', invoice, cents);
 /** The invoice is there and nobody has paid it yet. */
 async function invoice(h: Head, choice: Omit<Choice, 'team'>) {
@@ -118,6 +131,13 @@ async function head(extra = 8): Promise<Head> {
   await w.bought(h.user, h.team);
   return h;
 }
+/** With a plan that does not end, for so many people with 30 GB each. */
+async function standing(people: number): Promise<Head> {
+  const user = await w.person();
+  const team = await w.space(user);
+  await db.root('select private.crew_standing_begin($1, $2, $3)', [team, people, people * 30]);
+  return { user, team };
+}
 async function joiner(people = 1, plan = 'solo'): Promise<Head> {
   const user = await w.person();
   const team = await w.space(user);
@@ -151,17 +171,51 @@ const days = (team: string) =>
     [team]
   );
 
-/** What was given is never more than what was bought, and nobody has less than their people take. */
+/** What was given is never more than what was bought, and nobody has less than is taken there. */
 async function sound(h: Head) {
-  const [now] = await db.root<{ bought: number; given: number; short: number }>(
-    `select private.team_own_seat_limit($1) as bought,
-            coalesce(sum(s.buyers + s.helpers), 0)::int + private.team_seats_used($1) as given,
-            (count(*) filter (where s.buyers + s.helpers < private.team_seats_used(s.team_id)))::int as short
-       from private.crew_shares as s where s.home_id = $1 and s.held_from is not null`,
+  const [now] = await db.root<{ gb: number; people: number; short: number }>(
+    `select free.gb, free.people,
+            (select count(*)::int from private.crew_shares as s
+              cross join lateral private.crew_brings(s.team_id) as b
+              where s.home_id = $1 and s.held_from is not null
+                and (s.gb < b.used_gb or s.members < b.people)) as short
+       from private.crew_free($1) as free`,
     [h.team]
   );
-  expect(now!.given).toBeLessThanOrEqual(now!.bought);
+  expect(now!.gb).toBeGreaterThanOrEqual(0);
+  expect(now!.people).toBeGreaterThanOrEqual(0);
   expect(now!.short).toBe(0);
+}
+const places = (h: Head) => w.count('private.crew_shares where home_id = $1', [h.team]);
+const plan = (h: Head) =>
+  w.value('(select to_jsonb(pool) from private.crew_pool($1) as pool)', [h.team]);
+
+/** Five people who press whatever there is: the same choices on every run, interleaved by the server. */
+async function crowd(
+  numbers: number[],
+  expected: RegExp,
+  acts: (pick: (below: number) => number) => ((at: Side) => Promise<unknown>)[]
+) {
+  const strange: string[] = [];
+  let done = 0;
+  await Promise.all(
+    numbers.map(async number => {
+      const s = await side(number);
+      let state = number * 7919;
+      const pick = (below: number) => {
+        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+        return Math.floor((state / 2_147_483_648) * below);
+      };
+      for (let i = 0; i < 30; i += 1) {
+        const all = acts(pick);
+        const said = await settled<unknown>(all[pick(all.length)]!(s));
+        if (said.error === undefined) done += 1;
+        else if (!expected.test(said.error)) strange.push(said.error);
+      }
+    })
+  );
+  expect(strange).toEqual([]);
+  expect(done).toBeGreaterThan(50);
 }
 
 describeRequiring(localPostgres, 'two at the same moment on a plan without money', () => {
@@ -203,13 +257,13 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     }
   });
 
-  it('the last place of a joined space: taken away, or somebody is invited to it', async () => {
+  it('the last free chair of a joined space: taken away, or somebody is invited to it', async () => {
     for (const first of ['invite', 'less']) {
       const h = await head();
       const j = await joiner();
       await put(h.team, j.team)(a);
-      await share(h, j.team, 20, 2, 0)(a);
-      const less = share(h, j.team, 20, 1, 0);
+      await give(h, j.team, 20, 2)(a);
+      const less = give(h, j.team, 20, 1);
       const met = first === 'invite' ? await meet(invite(j), less) : await meet(less, invite(j));
       expect(met.waited).toBe(true);
       expect(met.two.error).toBe(first === 'invite' ? 'CREW_SHARE_IN_USE' : 'SEATS_FULL');
@@ -217,9 +271,9 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     }
   });
 
-  it('two spaces for the last places: one joins', async () => {
-    const h = await head(2);
-    const [x, y] = [await joiner(2, 'lead'), await joiner(2, 'lead')];
+  it('two spaces for the last place: one joins', async () => {
+    const h = await head(0);
+    const [x, y] = [await joiner(), await joiner()];
     const met = await meet(put(h.team, x.team), put(h.team, y.team));
     expect(met).toMatchObject({ waited: true, two: { error: 'CREW_NO_SEATS' } });
     expect([await held(x.team), await held(y.team)]).toEqual([true, false]);
@@ -231,11 +285,11 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
       const h = await head();
       const j = await joiner();
       await put(h.team, j.team)(a);
-      const more = share(h, j.team, 30, 3, 0);
+      const more = give(h, j.team, 40, 60);
       const met =
         first === 'leaves' ? await meet(drop(j.team), more) : await meet(more, drop(j.team));
       expect(met.waited).toBe(true);
-      expect(met.two.error).toBe(first === 'leaves' ? 'WRONG_STATE' : undefined);
+      expect(met.two.error).toBe(first === 'leaves' ? 'NOT_FOUND' : undefined);
       expect([await held(j.team), await allowed(j.team), await days(j.team)]).toEqual([
         false,
         true,
@@ -274,8 +328,8 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
           ? await meet(joins, edits(h.team, 1))
           : await meet(edits(h.team, 1), joins);
       expect(met.waited).toBe(true);
-      // Four people do not come into three places. Those who are in stay, whatever the plan becomes.
-      expect(met.two.error).toBe(first === 'joins' ? undefined : 'CREW_NO_SEATS');
+      // 120 GB do not come into the 60 that are free. Who is in stays, whatever the plan becomes.
+      expect(met.two.error).toBe(first === 'joins' ? undefined : 'CREW_NO_ROOM');
       expect(await held(j.team)).toBe(first === 'joins');
       expect(await seats(j.team)).toBeGreaterThanOrEqual(4);
       expect(await allowed(j.team)).toBe(true);
@@ -357,32 +411,22 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     await w.pay(h.user, { team: h.team, buyers: 14 });
     const joiners = [await joiner(), await joiner(), await joiner(2, 'lead')];
     const own = joiners.map(j => j.team);
-    const EXPECTED =
-      /^(?:CREW_NO_ROOM|CREW_NO_SEATS|CREW_SHARE_IN_USE|WRONG_STATE|SEATS_FULL|CHANGE_SCHEDULED|PRICE_CHANGED)$/u;
-    const strange: string[] = [];
-    let done = 0;
-
-    async function worker(number: number) {
-      const s = await side(number);
-      // The same choices on every run; how they interleave is up to the server.
-      let state = number * 7919;
-      const pick = (below: number) => {
-        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-        return Math.floor((state / 2_147_483_648) * below);
-      };
-      for (let i = 0; i < 30; i += 1) {
+    await crowd(
+      [3, 4, 5, 6, 7],
+      /^(?:CREW_NO_ROOM|CREW_NO_SEATS|CREW_SHARE_IN_USE|WRONG_STATE|NOT_FOUND|SEATS_FULL|CHANGE_SCHEDULED|PRICE_CHANGED)$/u,
+      pick => {
         const j = joiners[pick(joiners.length)]!;
-        const acts = [
+        return [
           put(h.team, j.team),
           put(h.team, j.team),
           drop(j.team),
-          share(h, j.team, 10 + pick(40), 1 + pick(4), pick(2)),
-          share(h, j.team, 10 + pick(40), 1 + pick(4), 0),
+          give(h, j.team, 10 + pick(40), 1 + pick(4)),
+          give(h, j.team, 10 + pick(40)),
           invite(j),
           edits(h.team, 8 + pick(8)),
-          (at: Side) => at.db.root('select private.crew_sync_due()'),
+          at => at.db.root('select private.crew_sync_due()'),
           // The plan may be another one by the time the money comes: then a person looks at it.
-          async (at: Side) => {
+          async at => {
             const made = await at.w.create(h.user, { team: h.team, buyers: 10 + pick(8) });
             if (!made.ok) throw new Error(made.code);
             const { id, dueCents } = made.invoice!;
@@ -390,23 +434,161 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
             if (told !== 'paid' && told !== 'review') throw new Error(told);
           }
         ];
-        const said = await settled<unknown>(acts[pick(acts.length)]!(s));
-        if (said.error === undefined) done += 1;
-        else if (!EXPECTED.test(said.error)) strange.push(said.error);
       }
-    }
-    await Promise.all([3, 4, 5, 6, 7].map(worker));
-    expect(strange).toEqual([]);
-    expect(done).toBeGreaterThan(50);
-    await w.value('private.crew_sync_due()');
-    const [short] = await db.root<{ n: number }>(
-      `select count(*)::int as n from private.crew_shares as s
-        where s.held_from is not null and s.buyers + s.helpers < private.team_seats_used(s.team_id)`
     );
-    expect(short!.n).toBe(0);
+    await w.value('private.crew_sync_due()');
+    await sound(h);
     for (const team of own) await drop(team)(a);
     for (const team of own)
       expect([await held(team), await allowed(team), await days(team)]).toEqual([false, true, 20]);
+  }, 120_000);
+
+  it('two pages say yes to one invitation: one space, one place, and no error', async () => {
+    for (const from of ['nothing', 'guest', 'own']) {
+      const h = await standing(4);
+      const user = await w.person();
+      const team = from === 'own' ? await w.space(user) : null;
+      const place = await ask(h, await emailOf(user))(a);
+      await db.root('update private.guest_space_settings set enabled = $1', [from === 'guest']);
+      try {
+        const met = await meet(accept(user, place, team), accept(user, place, team));
+        expect(met.waited).toBe(true);
+        expect(met.two.error).toBeUndefined();
+        expect(met.two.value).toEqual(met.one);
+        expect(met.one.state).toBe('in');
+      } finally {
+        await db.root('update private.guest_space_settings set enabled = false');
+      }
+      expect([await w.count('public.teams where owner_id = $1', [user]), await places(h)]).toEqual([
+        1, 1
+      ]);
+      await sound(h);
+    }
+  });
+
+  it('one space says yes to two teams: it is in the first of them', async () => {
+    const [h, other] = [await standing(4), await standing(4)];
+    const j = await joiner();
+    const email = await emailOf(j.user);
+    const [here, there] = [await ask(h, email)(a), await ask(other, email)(a)];
+    const met = await meet(accept(j.user, here, j.team), accept(j.user, there, j.team));
+    expect(met).toMatchObject({ waited: true, two: { error: 'WRONG_STATE' } });
+    expect(await w.value('private.space_home($1)', [j.team])).toBe(h.team);
+    // The other invitation waits on, for another space of the same person.
+    expect(await places(other)).toBe(1);
+  });
+
+  it('an invitation is taken back while the person says yes', async () => {
+    for (const first of ['yes', 'back']) {
+      const h = await standing(4);
+      const user = await w.person();
+      const place = await ask(h, await emailOf(user))(a);
+      const yes = accept(user, place, null);
+      const met =
+        first === 'yes' ? await meet(yes, takeBack(h, place)) : await meet(takeBack(h, place), yes);
+      expect(met.waited).toBe(true);
+      expect(met.two.error).toBe(first === 'yes' ? undefined : 'NOT_FOUND');
+      // Nothing is left behind of a yes that came too late.
+      const n = first === 'yes' ? 1 : 0;
+      expect([await w.count('public.teams where owner_id = $1', [user]), await places(h)]).toEqual([
+        n,
+        n
+      ]);
+    }
+  });
+
+  it('an invitation gets another address while the person of the old one says yes', async () => {
+    for (const first of ['yes', 'address']) {
+      const h = await standing(4);
+      const j = await joiner();
+      const place = await ask(h, await emailOf(j.user))(a);
+      const yes = accept(j.user, place, j.team);
+      const moves = readdress(h, place, `other-${first}@trial.test`);
+      const met = first === 'yes' ? await meet(yes, moves) : await meet(moves, yes);
+      expect(met.waited).toBe(true);
+      expect(met.two.error).toBe(first === 'yes' ? 'WRONG_STATE' : 'NOT_FOUND');
+      expect(await held(j.team)).toBe(first === 'yes');
+    }
+  });
+
+  it('two people are added to the last place, or one of them twice', async () => {
+    const h = await standing(2);
+    const last = await meet(ask(h, 'one@trial.test'), ask(h, 'two@trial.test'));
+    expect(last).toMatchObject({ waited: true, two: { error: 'CREW_NO_SEATS' } });
+    const other = await standing(4);
+    const same = await meet(ask(other, 'one@trial.test'), ask(other, 'one@trial.test'));
+    expect(same).toMatchObject({ waited: true, two: { value: same.one } });
+    expect([await places(h), await places(other)]).toEqual([1, 1]);
+  });
+
+  it('more is bought from two pages: the same number once, and never under what is given', async () => {
+    const h = await standing(3);
+    const j = await joiner();
+    await put(h.team, j.team)(a);
+    await ask(h, 'waits@trial.test')(a);
+    const ten = buy(h, 3, 100, j.team, 40);
+    const met = await meet(ten, ten);
+    expect(met.waited).toBe(true);
+    expect(met.two.error).toBeUndefined();
+    expect(await plan(h)).toEqual({ gb: 100, people: 3 });
+    expect(await w.value('private.space_capacity_bytes($1)', [j.team])).toBe(40_000_000_000);
+    // A page that has not seen the fourth person: they have a place by now.
+    const fourth = async (s: Side) => {
+      await buy(h, 4, 130)(s);
+      return ask(h, 'fourth@trial.test')(s);
+    };
+    const late = await meet(fourth, buy(h, 3, 110));
+    expect(late).toMatchObject({ waited: true, two: { error: 'CREW_SHARE_IN_USE' } });
+    expect(await plan(h)).toEqual({ gb: 130, people: 4 });
+    await sound(h);
+  });
+
+  it('everybody at once on a plan that stays: nobody is stopped for good', async () => {
+    const h = await standing(5);
+    const all = await Promise.all([1, 2, 3, 4, 5, 6].map(() => joiner()));
+    const emails = await Promise.all(all.map(j => emailOf(j.user)));
+    const waiting = () =>
+      db.root<{ id: string; email: string }>(
+        'select id, email from private.crew_shares where home_id = $1 and team_id is null order by email',
+        [h.team]
+      );
+    await crowd(
+      [8, 9, 10, 11, 12],
+      /^(?:CREW_NO_ROOM|CREW_NO_SEATS|CREW_SHARE_IN_USE|CREW_ASKED|WRONG_STATE|NOT_FOUND)$/u,
+      pick => {
+        const i = pick(all.length);
+        const j = all[i]!;
+        const of = async (
+          act: (place: string, whose: number) => (at: Side) => Promise<unknown>,
+          at: Side
+        ) => {
+          const waits = await waiting();
+          const one = waits[pick(Math.max(1, waits.length))];
+          return one && act(one.id, emails.indexOf(one.email))(at);
+        };
+        return [
+          ask(h, emails[i]!, 10 + 10 * pick(3)),
+          ask(h, emails[i]!, 10 + 10 * pick(3)),
+          at => of((place, whose) => accept(all[whose]!.user, place, all[whose]!.team), at),
+          at => of((place, whose) => accept(all[whose]!.user, place, all[whose]!.team), at),
+          at => of(place => takeBack(h, place), at),
+          at => of(place => give(h, place, 10 * pick(6)), at),
+          drop(j.team),
+          give(h, j.team, 10 * pick(6), 1 + pick(60)),
+          buy(h, 4 + pick(4), 240 + 10 * pick(5)),
+          at => at.db.root('select private.crew_sync_due()')
+        ];
+      }
+    );
+    await sound(h);
+    for (const j of all) await drop(j.team)(a);
+    for (const j of all)
+      expect([await held(j.team), await allowed(j.team), await days(j.team)]).toEqual([
+        false,
+        true,
+        20
+      ]);
+    expect(await w.value('(select private.crew_stays($1))', [h.team])).toBe(true);
   }, 120_000);
 
   /** The plan is on the old Google Drive space, and there are two new ones. */
@@ -464,8 +646,7 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
   it('is taken out while spaces live on the plan of a head, and goes back in', async () => {
     const h = await head();
     const own = [await joiner(2), await joiner(3)];
-    for (const j of own) await put(h.team, j.team)(a);
-    expect(await held(own[0]!.team)).toBe(true);
+    const people = '20270430100000_team_people';
     const names = [
       '20270423100000_team_tariff_trial',
       '20270423110000_team_shares',
@@ -473,6 +654,19 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     ];
     const file = (kind: string, name: string) =>
       readFileSync(`supabase/${kind}/${name}.sql`, 'utf8');
+    // The places of people do not fit into the table there was before: everybody leaves first.
+    for (const { home } of await db.root<{ home: string }>(
+      'select home_id as home from private.crew_standing'
+    ))
+      await db.root('select private.crew_standing_end($1)', [home]);
+    for (const { team } of await db.root<{ team: string }>(
+      'select team_id as team from private.crew_spaces where team_id <> home_id'
+    ))
+      await drop(team)(a);
+    await db.root('delete from private.crew_shares where team_id is null');
+    await db.db.exec(file('rollback', people));
+    for (const j of own) await put(h.team, j.team)(a);
+    expect(await held(own[0]!.team)).toBe(true);
     for (const name of [...names].reverse()) await db.db.exec(file('rollback', name));
     for (const j of own)
       expect([await allowed(j.team), await days(j.team), await seats(j.team)]).toEqual([
@@ -481,7 +675,8 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
         expect.any(Number)
       ]);
     expect(await w.value("to_regclass('private.crew_shares') is null")).toBe(true);
-    for (const name of names) await db.db.exec(`begin; ${file('migrations', name)} commit;`);
+    for (const name of [...names, people])
+      await db.db.exec(`begin; ${file('migrations', name)} commit;`);
     expect(await w.value('private.task_cleanup_coverage_verified()')).toBe(true);
   });
 });

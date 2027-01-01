@@ -295,6 +295,27 @@ describe('places', () => {
 });
 
 describe('cells', () => {
+  it('are bought whoever works in the space of the head, and sold for as many as are taken', async () => {
+    const { user, home } = await headWith(3);
+    await hire(home, 6);
+    expect((await buy(user, home, 4, 120)).pool).toEqual({ gb: 120, people: 4 });
+    // On a plan that is bought by the month too: two places are taken, however many work in the spaces.
+    const payer = await person();
+    const own = await space(payer);
+    await plan(own, payer, '2027-03-01', 2, 'lead');
+    await put(payer);
+    await db.root(
+      `update private.billing_trials as t set tariff_id = p.id, started_on = private.kyiv_today()
+         from public.space_tariffs as p where t.user_id = $1 and p.team_id = $2`,
+      [payer, own]
+    );
+    const { team } = await member(own, '2027-03-01');
+    await hire(team, 7);
+    const fits = (n: number) =>
+      value('private.billing_people_fit($1, $2, $2, $3)', [own, n, 'lead']);
+    expect([await fits(1), await fits(2)]).toEqual([false, true]);
+  });
+
   it('are for the person of the place, and of the own plan for as many as it was bought for', async () => {
     const { user, home } = await headWith(5);
     const one = await member(home, '2027-01-20', 1);
