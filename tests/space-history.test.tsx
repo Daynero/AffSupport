@@ -108,11 +108,19 @@ describe('the space history', () => {
         subjectLabel: 'Alpha',
         target: { from: '30 · 1 · 0', to: '60 · 3 · 1' },
         occurredAt: at(3)
+      }),
+      event({
+        action: 'crew.share',
+        subjectLabel: 'Beta',
+        target: { from: '30', to: '40' },
+        occurredAt: at(4)
       })
     ]);
     expect(await screen.findByText('Space joined the team')).toBeTruthy();
     expect(screen.getByText('Space left the team')).toBeTruthy();
-    expect(screen.getByText(/60 GB · 3 buyers · 1 helper/)).toBeTruthy();
+    // An older entry names the seats too; people are told of the storage alone.
+    expect(screen.getByText('Storage: 60 GB')).toBeTruthy();
+    expect(screen.getByText('Storage: 40 GB')).toBeTruthy();
     expect(screen.queryByText(/crew\./)).toBeNull();
   });
   it('pages earlier events with the oldest cursor and retains loaded events after a read failure', async () => {

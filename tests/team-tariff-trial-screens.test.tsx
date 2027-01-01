@@ -1,16 +1,13 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BillingTrialClient } from '../apps/web/src/api/billing-trial';
 import type { BillingTrialAdminClient } from '../apps/web/src/api/billing-trial-admin';
-import type { CrewShares as Shares, CrewSharesClient } from '../apps/web/src/api/crew-shares';
-import { parseCrewShares } from '../apps/web/src/api/crew-shares';
 import { TeamApiError } from '../apps/web/src/api/team';
 import BillingPage from '../apps/web/src/billing/BillingPage';
 import { billingRoute } from '../apps/web/src/billing/route';
 import { BillingTrialCard } from '../apps/web/src/pages/admin/BillingTrialCard';
-import { CrewShares } from '../apps/web/src/team/crew/CrewShares';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { SpaceTariffSection } from '../apps/web/src/team/tariffs/SpaceTariffSection';
 import { parseTeamTariff } from '../packages/shared/src/team/tariffs';
@@ -184,124 +181,6 @@ describe('a plan of the trial', () => {
   });
 });
 
-const amount = (gb: number, buyers: number, helpers: number) => ({ gb, buyers, helpers });
-const reply = (free = amount(40, 1, 0)) => ({
-  role: 'head',
-  held: true,
-  until: '2027-01-28',
-  needs: amount(60, 3, 1),
-  pool: amount(120, 4, 2),
-  free,
-  spaces: [
-    { id: 'a', name: 'Goor', owner: 'daynero', own: true, usedGb: 12, usedBuyers: 1, people: 2 },
-    { id: 'b', name: 'Обід', owner: 'sova', own: false, usedGb: 30, usedBuyers: 2, people: 2 }
-  ].map((space, index) => ({ ...space, ...(index ? amount(30, 2, 1) : amount(50, 1, 1)) }))
-});
-
-describe('the shares of a team', () => {
-  const head = parseCrewShares(reply())!;
-  const show = (client: CrewSharesClient) => render(<CrewShares teamId="a" client={client} />);
-  const row = async (name: string) =>
-    within((await screen.findByText(name)).closest('li') as HTMLElement);
-
-  it('are read whole or not at all', () => {
-    expect(head).toMatchObject({ role: 'head', shared: { pool: { gb: 120 } } });
-    expect(parseCrewShares({ ...reply(), free: null })).toBeNull();
-    expect(parseCrewShares({ ...reply(), needs: { gb: 1 } })).toBeNull();
-    // Joined a moment ago and given nothing yet.
-    const spaces = [...reply().spaces, { id: 'c', name: 'Нова', gb: null }];
-    expect(parseCrewShares({ ...reply(), spaces })).toEqual(head);
-    expect(parseCrewShares({ role: 'head', held: false, needs: amount(1, 1, 0) })).toEqual({
-      role: 'head',
-      needs: amount(1, 1, 0),
-      shared: null
-    });
-    expect(parseCrewShares({ role: 'joined', ...amount(5, 1, 0) })).toEqual({
-      role: 'joined',
-      ...amount(5, 1, 0)
-    });
-    expect(parseCrewShares({ role: 'none' })).toEqual({ role: 'none' });
-    expect(parseCrewShares(null)).toBeNull();
-  });
-
-  it('move a place at once, one after another, and end as the server says', async () => {
-    const sent: Parameters<CrewSharesClient['give']>[] = [];
-    const done: (() => void)[] = [];
-    const give = (...args: Parameters<CrewSharesClient['give']>) => {
-      sent.push(args);
-      return new Promise<Shares>(resolve =>
-        done.push(() => resolve(parseCrewShares(reply(amount(40, 0, 1)))!))
-      );
-    };
-    show({ read: async () => head, give });
-    const second = await row('Обід');
-    fireEvent.click(second.getByRole('button', { name: 'Обід: Більше баєрів' }));
-    // Nothing is free any more, so nobody can add one.
-    expect(second.getByRole('button', { name: 'Обід: Більше баєрів' })).toHaveProperty(
-      'disabled',
-      true
-    );
-    fireEvent.click(second.getByRole('button', { name: 'Обід: Менше помічників' }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    done[0]!();
-    await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent).toEqual([
-      ['a', 'b', amount(30, 3, 1)],
-      ['a', 'b', amount(30, 3, 0)]
-    ]);
-    done[1]!();
-    await waitFor(() => expect(second.getAllByText('2')).toBeTruthy());
-  });
-
-  it('do not take a place somebody sits on', async () => {
-    show({ read: async () => head, give: vi.fn() });
-    const own = await row('Goor');
-    expect(own.getByRole('button', { name: 'Goor: Менше баєрів' })).toHaveProperty(
-      'disabled',
-      true
-    );
-    expect(own.getByRole('button', { name: 'Goor: Менше помічників' })).toHaveProperty(
-      'disabled',
-      true
-    );
-  });
-
-  it('go back when the server refuses, and it says why', async () => {
-    const read = vi.fn(async () => head);
-    show({
-      read,
-      give: () => Promise.reject(new TeamApiError('CREW_NO_SEATS', false))
-    });
-    const second = await row('Обід');
-    fireEvent.click(second.getByRole('button', { name: 'Обід: Більше баєрів' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('місць уже немає');
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(second.getByRole('button', { name: 'Обід: Більше баєрів' })).toHaveProperty(
-      'disabled',
-      false
-    );
-  });
-
-  it('show whoever joined their own, and a space of no team nothing', async () => {
-    const give = vi.fn();
-    show({ read: async () => ({ role: 'joined', ...amount(30, 2, 1) }), give });
-    expect(await screen.findByText('30 ГБ · 2 баєри · 1 помічник')).toBeTruthy();
-    cleanup();
-    const read = vi.fn(async () => null);
-    const { container } = show({ read, give });
-    await waitFor(() => expect(read).toHaveBeenCalled());
-    expect(container.textContent).toBe('');
-  });
-
-  it('say what the team needs before there is a plan for it', async () => {
-    show({
-      read: async () => ({ role: 'head', needs: amount(60, 3, 1), shared: null }),
-      give: vi.fn()
-    });
-    expect(await screen.findByText('Команді треба: 60 ГБ · 3 баєри · 1 помічник')).toBeTruthy();
-  });
-});
-
 describe('the plan of a space on a team', () => {
   const RENEW = 'Продовжити чи додати місця — написати адміністратору';
   const answer = {
@@ -314,21 +193,34 @@ describe('the plan of a space on a team', () => {
     isOwner: true,
     current: true
   };
-  const show = (onTeam?: unknown) =>
+  const show = (onTeam?: unknown, rest = {}) =>
     render(
       <ToastProvider>
         <SpaceTariffSection
           teamId={BILLING_SPACE}
           spaceName="Alpha"
-          client={{ getTeamTariff: async () => parseTeamTariff({ ...answer, onTeam })! }}
+          client={{ getTeamTariff: async () => parseTeamTariff({ ...answer, onTeam, ...rest })! }}
         />
       </ToastProvider>
     );
 
-  it('says whose it is and that the days of one’s own wait, and offers nothing to renew', async () => {
+  it('names its head, not their space, and offers nothing to renew', async () => {
+    show({ home: 'Soty', head: 'Roman', stands: true, ownDaysLeft: 6 });
+    expect(await screen.findByText('Команда · Roman')).toBeTruthy();
+    // What waits is said where the team is left.
+    expect(screen.queryByText(/Власний тариф/u)).toBeNull();
+    expect(screen.queryByText(RENEW)).toBeNull();
+    cleanup();
+    // From a server that names no head yet.
     show({ home: 'Soty', stands: true, ownDaysLeft: 6 });
     expect(await screen.findByText('Команда · Soty')).toBeTruthy();
-    expect(screen.getByText('Власний тариф чекає: 6 днів')).toBeTruthy();
+  });
+
+  it('says what it waits for, and no last day that moves with it', async () => {
+    show(null, { planCode: 'solo', planNameUk: 'Соло', endsOn: '2027-02-10', waitsFor: 'New' });
+    expect(await screen.findByText('Тариф чекає, поки простір «New» у команді')).toBeTruthy();
+    expect(screen.getByText('Соло')).toBeTruthy();
+    expect(screen.queryByText(/включно/u)).toBeNull();
     expect(screen.queryByText(RENEW)).toBeNull();
   });
 
@@ -369,7 +261,7 @@ describe('the trial in the administration', () => {
     setEnabled: vi.fn(async on => ({ enabled: on, people: [person] })),
     setPerson: vi.fn(async (_id, on) => ({ enabled: true, people: on ? [person] : [] })),
     find: async () => null,
-    needs: vi.fn(async () => amount(340, 12, 5)),
+    needs: vi.fn(async () => ({ gb: 340, people: 12 })),
     ...rest
   });
 
@@ -379,7 +271,7 @@ describe('the trial in the administration', () => {
     fireEvent.click(await screen.findByRole('switch', { name: 'Обкатка тарифів' }));
     await waitFor(() => expect(client.setEnabled).toHaveBeenCalledWith(true));
     fireEvent.click(button('Порахувати'));
-    expect(await screen.findByText('340 ГБ · 12 баєрів · 5 помічників')).toBeTruthy();
+    expect(await screen.findByText('340 ГБ · 12 людей')).toBeTruthy();
     fireEvent.click(button('Прибрати'));
     await waitFor(() => expect(client.setPerson).toHaveBeenCalledWith('u1', false));
     await waitFor(() => expect(screen.queryByText('head@example.com')).toBeNull());

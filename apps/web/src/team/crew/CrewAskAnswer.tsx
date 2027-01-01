@@ -24,7 +24,7 @@ export function CrewAskAnswer({
   teamId?: string | undefined;
   title?: 'strong' | 'h1';
   /** It no longer waits for an answer. */
-  onAnswered?(): void;
+  onAnswered?(joined: boolean): void;
 }) {
   const { t, language } = useI18n();
   const { push } = useToasts();
@@ -59,7 +59,7 @@ export function CrewAskAnswer({
           tone: join ? 'success' : 'info',
           text: t(join ? 'teamToastInvitationAccepted' : 'teamToastInvitationDeclined')
         });
-        onAnswered?.();
+        onAnswered?.(join);
       }
       if (entry?.state === 'in') {
         if (entry.team !== teamId) await enter(entry.team);

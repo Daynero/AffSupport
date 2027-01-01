@@ -50,8 +50,6 @@
   white-space: nowrap;
 }
 .team-inserts-copy > span,
-.team-crew-people,
-.team-crew-storage,
 .team-inserts-names {
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
@@ -125,34 +123,12 @@
 }
 .team-crew-space {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px 110px 150px 32px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--space-4);
   padding-block: var(--space-3);
 }
-.team-crew-space.is-asked {
-  grid-template-columns: minmax(0, 1fr) 32px;
-}
-.team-crew-people {
-  justify-self: start;
-  margin-inline-start: calc(var(--space-2) * -1);
-}
-.team-crew-storage[data-lapsed] {
-  color: var(--color-warning-text);
-}
-.team-crew-gives {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-1);
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-caption);
-}
-.team-crew-gives[data-state='asked'] {
-  display: flex;
-  align-items: center;
-}
-.team-crew-names {
-  padding-block-end: var(--space-3);
+.team-crew-clips {
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
 }
@@ -161,17 +137,12 @@
   border-block-start: 1px solid var(--color-neutral-border);
   padding-block-start: var(--space-3);
 }
-.team-crew-ask,
 .team-crew-mine {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
-.team-crew-ask {
-  padding-block-start: var(--space-3);
-}
-.team-crew-ask > :first-child,
 .team-crew-mine > :first-child {
   flex: 1 1 220px;
   min-width: 0;
@@ -214,26 +185,5 @@
   }
   .team-inserts-run-copy {
     flex: 1;
-  }
-  .team-crew-space {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
-  }
-  .team-crew-space.is-asked {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .team-crew-space:not(.is-asked) > .team-inserts-copy {
-    grid-column: 1 / 3;
-  }
-  .team-crew-space:not(.is-asked) > :last-child {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .team-crew-space > .team-crew-gives {
-    display: flex;
-    grid-column: 1 / -1;
-    align-items: center;
-    gap: var(--space-3);
-    padding-block-start: var(--space-1);
   }
 }

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiCreditsStatus } from '@video-compressor/shared';
 import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { crewPeopleApi, type CrewPeople } from '../apps/web/src/api/crew-people';
 import * as api from '../apps/web/src/api/team-inserts';
 import type { Crew, GivenInserts, InsertsReview } from '../apps/web/src/api/team-inserts';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
@@ -20,8 +21,8 @@ import {
 import * as runs from '../apps/web/src/team/inserts/insertsRun';
 import { TeamInsertsTab } from '../apps/web/src/team/inserts/TeamInsertsTab';
 import { useInsertsKeeper } from '../apps/web/src/team/inserts/useInsertsKeeper';
-import { SpaceAccessContext } from '../apps/web/src/team/tariffs/useSpaceAccess';
 import { adminAuthStub } from './support/auth-stub';
+import { crewOf, crewPlace, crewServer } from './support/crew-people';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { fakeAgentValue } from './support/fake-agent';
 
@@ -56,6 +57,7 @@ let spaces = 0;
 let space = '';
 let review: InsertsReview;
 let crew: Crew;
+let people: CrewPeople | null;
 let given: GivenInserts;
 const start = vi.fn(async () => undefined);
 const status = (over: Partial<AiCreditsStatus>) =>
@@ -80,6 +82,7 @@ beforeEach(() => {
   rememberSpaceBackend(space, 'r2');
   review = NOTHING;
   crew = { role: 'none' };
+  people = { role: 'none' };
   given = {
     team: true,
     manage: true,
@@ -91,6 +94,7 @@ beforeEach(() => {
   start.mockClear();
   vi.spyOn(api, 'readInsertsReview').mockImplementation(async () => review);
   vi.spyOn(api, 'readCrew').mockImplementation(async () => crew);
+  vi.spyOn(crewPeopleApi, 'read').mockImplementation(async () => people);
   vi.spyOn(api, 'readGivenInserts').mockImplementation(async () => given);
   vi.spyOn(runs, 'startInserts').mockImplementation(start);
   vi.spyOn(access, 'useAiWithheld').mockReturnValue(false);
@@ -327,17 +331,14 @@ describe('a run that waits for the next day', () => {
 });
 
 describe('the team of a space', () => {
-  const joined = (gives: 'off' | 'on') =>
-    ({
-      role: 'joined',
-      head: 'Roman',
-      home: 'Goor',
-      gives,
-      clips: 0,
-      spaces: 3,
-      bySoty: false,
-      since: '2026-12-30T10:00:00Z'
-    }) as Crew;
+  const joined = (gives: 'off' | 'on'): Crew => ({
+    role: 'joined',
+    head: 'Roman',
+    gives,
+    clips: 0,
+    spaces: 3,
+    tell: false
+  });
 
   it('says who sees the inserts until the team takes them', async () => {
     crew = joined('off');
@@ -349,46 +350,12 @@ describe('the team of a space', () => {
     await waitFor(() => expect(screen.queryByText('Only your space sees them')).toBeNull());
   });
 
-  it('says before leaving what the space goes back to', async () => {
-    crew = joined('off');
-    const leaving = async (ownDaysLeft: number | null) => {
-      const access = {
-        teams: [{ teamId: space, tariff: { onTeam: { home: 'Goor', stands: true, ownDaysLeft } } }]
-      };
-      const view = render(
-        <SpaceAccessContext.Provider
-          value={{ access: access as never, status: 'ready', recheck: async () => undefined }}
-        >
-          <ToastProvider>
-            <TeamInsertsTab teamId={space} client={client} />
-          </ToastProvider>
-        </SpaceAccessContext.Provider>
-      );
-      fireEvent.click(await screen.findByRole('button', { name: 'Leave the team' }));
-      const words = (await screen.findByRole('dialog')).textContent;
-      view.unmount();
-      return words;
-    };
-    expect(await leaving(12)).toContain('The space goes back to its own plan: 12 days.');
-    expect(await leaving(null)).toContain('The space stops until it has a plan of its own.');
-  });
-
   it('asks nobody by a broken email, nor the head by their own', async () => {
-    const row = {
-      id: space,
-      name: 'Head',
-      owner: 'Ann',
-      own: true,
-      people: [],
-      usedBytes: 0,
-      capacityBytes: 1,
-      lapsed: false,
-      gives: 'on',
-      clips: 0,
-      total: null
-    };
-    crew = { role: 'head', spaces: [row], asks: [] } as unknown as Crew;
-    const invite = vi.spyOn(api.crewApi, 'ask').mockResolvedValue(undefined as never);
+    const places = [crewPlace(space, { state: 'head', person: 'Ann' })];
+    const server = crewServer(places);
+    crew = crewOf(places);
+    people = server.lead();
+    const add = vi.spyOn(crewPeopleApi, 'add').mockImplementation(server.client.add);
     const auth = adminAuthStub({ user: { email: 'Ann@example.test' } as never });
     render(
       <AuthContextOverride value={auth}>
@@ -398,41 +365,45 @@ describe('the team of a space', () => {
       </AuthContextOverride>
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Invite a space' }));
-    const field = screen.getByRole('textbox', { name: 'Email of the space owner' });
+    await user.click(await screen.findByRole('button', { name: 'Add a person' }));
+    const field = screen.getByRole('textbox', { name: 'Email (Google account)' });
     await user.type(field, 'bob@mail{Enter}');
     expect(await screen.findByText(/^Check the email/u)).toBeTruthy();
     await user.clear(field);
     expect(screen.queryByText(/^Check the email/u)).toBeNull();
     await user.type(field, 'ann@example.test{Enter}');
     expect(await screen.findByText(/^This is your own email\./u)).toBeTruthy();
-    expect(invite).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
     await user.clear(field);
     await user.type(field, 'bob@example.test{Enter}');
-    await waitFor(() => expect(invite).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(add).toHaveBeenCalledWith(space, 'bob@example.test', 30));
   });
 
   it('lets a space leave, and reads the team anew', async () => {
-    crew = {
+    crew = joined('off');
+    people = {
       role: 'joined',
-      head: 'Roman',
-      home: 'Goor',
-      gives: 'off',
-      clips: 0,
-      spaces: 3,
-      bySoty: false,
-      since: '2026-12-30T10:00:00Z'
+      person: 'Roman',
+      held: true,
+      gb: 30,
+      usedGb: 1,
+      back: { bytes: 0, days: 12 }
     };
     const leave = vi.spyOn(api.crewApi, 'leave').mockImplementation(async () => {
       crew = { role: 'none' };
+      people = { role: 'none' };
     });
     show();
-    expect(await screen.findByText('Roman · Goor')).toBeTruthy();
+    expect(await screen.findByText('Lead: Roman')).toBeTruthy();
+    await screen.findByText(/^You have: 30\sGB$/u);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Leave the team' }));
+    expect((await screen.findByRole('dialog')).textContent).toContain(
+      'The space goes back to its own plan: 12 days.'
+    );
     await user.click((await screen.findAllByRole('button', { name: /Leave/u })).at(-1)!);
     await waitFor(() => expect(leave).toHaveBeenCalledWith(space));
-    await waitFor(() => expect(screen.queryByText('Roman · Goor')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Lead: Roman')).toBeNull());
     expect(renderHook(() => crewStore.use(space)).result.current.value).toEqual({ role: 'none' });
   });
 });

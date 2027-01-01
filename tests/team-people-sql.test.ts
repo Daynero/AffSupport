@@ -70,6 +70,7 @@ const hire = async (team: string, n: number) => {
 };
 const emailOf = (user: string) =>
   value<string>('(select email::text from auth.users where id = $1)', [user]);
+const nameOf = (user: string) => value<string>('private.person_label($1)', [user]);
 const cells = (user: string) => value<number>('private.ai_daily_grant($1)', [user]);
 const seats = (team: string) => value<number | null>('private.team_seat_limit($1)', [team]);
 const room = async (team: string) =>
@@ -199,13 +200,13 @@ describe('a plan that stays', () => {
   });
 
   it('keeps an old Google Drive space of the person on the team too', async () => {
-    const { home } = await headWith(5);
+    const { home, user: head } = await headWith(5);
     const user = await person();
     const old = await space(user);
     await db.root('set session_replication_role = replica');
     await db.root("update public.teams set storage_backend = 'drive' where id = $1", [old]);
     await db.root('set session_replication_role = origin');
-    await plan(old, user, '2027-01-10');
+    await plan(old, user, '2027-01-07');
     await db.root(
       'insert into public.storage_r2_pilots (user_id, max_space_bytes, max_spaces) values ($1, 25000000000, 5)',
       [user]
@@ -220,6 +221,14 @@ describe('a plan that stays', () => {
     expect(await allowed(old)).toBe(true);
     expect(await value('private.crew_plan_live($1, now())', [old])).toBe(true);
     expect(await value('private.crew_plan($1)', [fresh])).toBe(old);
+    // Two days were left and two there will be: nothing of it ends, and it says what it waits for.
+    const tariff = (team: string) =>
+      value<Record<string, unknown>>('private.team_tariff_json($1, $2)', [team, user]);
+    expect(await tariff(old)).toMatchObject({ state: 'active', waitsFor: 'New', onTeam: null });
+    expect(await tariff(fresh)).toMatchObject({
+      waitsFor: null,
+      onTeam: { head: await nameOf(head), stands: true, ownDaysLeft: 2 }
+    });
   });
 });
 
@@ -319,6 +328,19 @@ describe('an invitation', () => {
     expect(waits).toMatchObject({ id: ask, state: 'waits', email: 'new@example.test', gb: 30 });
     await asPerson(user, 'public.crew_take_back($1)', [ask]);
     expect((await people(user, home)).free).toEqual({ gb: 30, people: 1 });
+  });
+
+  it('says who leads the team, what it gives, and whether the own days wait', async () => {
+    const { user: head, home } = await headWith(3);
+    const user = await person();
+    await add(head, home, await emailOf(user), 40);
+    const asks = () => asPerson<Record<string, unknown>[]>(user, 'public.my_crew_asks()');
+    expect(await asks()).toMatchObject([
+      { head: await nameOf(head), gb: 40, held: true, stands: true, wants: null }
+    ]);
+    // Of a head whose plan has ended nothing is promised.
+    await db.root('select private.crew_standing_end($1)', [home]);
+    expect((await asks()).every(ask => ask.held === false && ask.stands === false)).toBe(true);
   });
 
   it('changes its address and keeps its link', async () => {

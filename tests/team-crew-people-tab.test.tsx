@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+/** The team where it stands: «Команда» of the settings, for its head and for whoever is in it. */
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { CrewMine } from '../apps/web/src/api/crew-people';
+import { crewOf, crewPlace, crewServer } from './support/crew-people';
+
+const api = vi.hoisted(() => ({
+  read: vi.fn(),
+  set: vi.fn(),
+  crew: vi.fn(),
+  remove: vi.fn(),
+  leave: vi.fn()
+}));
+vi.mock('../apps/web/src/api/team-inserts', async load => {
+  const real = await load<typeof import('../apps/web/src/api/team-inserts')>();
+  return {
+    ...real,
+    readCrew: api.crew,
+    readInsertsReview: async () => null,
+    readGivenInserts: async () => null,
+    crewApi: { ...real.crewApi, remove: api.remove, leave: api.leave }
+  };
+});
+vi.mock('../apps/web/src/api/crew-people', async load => ({
+  ...(await load<typeof import('../apps/web/src/api/crew-people')>()),
+  crewPeopleApi: { read: api.read, set: api.set, add: vi.fn(), buy: vi.fn() }
+}));
+// The files of a re-stitch have a test of their own (crew-restitch).
+vi.mock('../apps/web/src/api/team-restitch-pools', async load => ({
+  ...(await load<typeof import('../apps/web/src/api/team-restitch-pools')>()),
+  readCrewRestitchSources: async () => null
+}));
+const { TeamInsertsTab } = await import('../apps/web/src/team/inserts/TeamInsertsTab');
+
+const places = () => [
+  crewPlace('a', { state: 'head', space: 'Goor', person: 'Голова' }),
+  crewPlace('b', { space: 'Обід', person: 'Сова' }),
+  crewPlace('c', { space: 'Вечеря', person: 'Пугач' })
+];
+const open = (teamId: string) =>
+  render(<TeamInsertsTab teamId={teamId} client={{} as never} />).container;
+const row = async (person: string) => within(await screen.findByRole('listitem', { name: person }));
+const mine = (over: Partial<CrewMine> = {}): CrewMine => ({
+  role: 'joined',
+  person: 'Голова',
+  held: true,
+  gb: 30,
+  usedGb: 5,
+  back: { bytes: 5_000_000_000, days: null },
+  ...over
+});
+const inTeam = { role: 'joined', head: 'Голова', gives: 'off', clips: 0, spaces: 2, tell: false };
+
+let server: ReturnType<typeof crewServer>;
+beforeEach(() => {
+  localStorage.setItem('language', 'uk');
+  server = crewServer(places());
+  api.read.mockReset().mockImplementation(async () => server.lead());
+  api.set.mockReset().mockImplementation(server.client.set);
+  api.crew.mockReset().mockImplementation(async () => crewOf(server.lead().places));
+  api.remove.mockReset().mockImplementation(async (_home, id: string) => void server.drop(id));
+  api.leave.mockReset().mockResolvedValue(undefined);
+});
+afterEach(cleanup);
+
+it('has a person gone from every list once they are taken off the team', async () => {
+  open('tab-remove');
+  fireEvent.click((await row('Пугач')).getByRole('button', { name: 'Дії: Пугач' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Прибрати з команди' }));
+  const asked = within(await screen.findByRole('dialog', { name: 'Прибрати Пугач з команди?' }));
+  expect(asked.getByText(/Простір і файли залишаться в людини\./u).textContent).toContain(
+    'Командні картинки й відео для зашивки зникнуть одразу'
+  );
+  fireEvent.click(asked.getByRole('button', { name: 'Прибрати з команди' }));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('tab-remove', 'c'));
+  await waitFor(() => expect(screen.queryByText('Пугач')).toBeNull());
+  expect(screen.queryByText('Вечеря')).toBeNull();
+  expect((await row('Сова')).getByText('Обід')).toBeTruthy();
+});
+
+it('reads the team anew after a change, and the people once', async () => {
+  open('tab-give');
+  const second = await row('Сова');
+  await waitFor(() => expect(api.crew).toHaveBeenCalledTimes(1));
+  fireEvent.click(second.getByRole('button', { name: 'Більше пам’яті: Сова' }));
+  await waitFor(() => expect(api.set).toHaveBeenCalledWith('tab-give', 'b', { gb: 40 }));
+  await waitFor(() => expect(api.crew).toHaveBeenCalledTimes(2));
+  expect(api.read).toHaveBeenCalledTimes(1);
+});
+
+it('says that the people did not come, and reads them again by a press', async () => {
+  api.read.mockRejectedValueOnce(new Error('offline'));
+  open('tab-refused');
+  fireEvent.click(await screen.findByRole('button', { name: 'Повторити' }));
+  expect((await row('Сова')).getByText('Обід')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Повторити' })).toBeNull();
+});
+
+it('shows whoever is in it the head and their own room, and says what leaving costs', async () => {
+  api.crew.mockImplementation(async () => inTeam);
+  api.read.mockImplementation(async () => mine());
+  open('tab-joined');
+  expect(await screen.findByText('Голова: Голова')).toBeTruthy();
+  expect(await screen.findByText(/^Вам дано: 30\sГБ$/u)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Вийти з команди' }));
+  const words = (await screen.findByRole('dialog')).textContent;
+  expect(words).toMatch(/Пам’ять стане 5\sГБ\. Файли залишаться\./u);
+  expect(words).toContain('Командні картинки й відео для зашивки зникнуть одразу');
+});
+
+it('promises the days of the own plan to who has them, and no room under a head without a plan', async () => {
+  api.crew.mockImplementation(async () => inTeam);
+  api.read.mockImplementation(async () =>
+    mine({ held: false, gb: null, back: { bytes: 0, days: 12 } })
+  );
+  open('tab-own-days');
+  fireEvent.click(await screen.findByRole('button', { name: 'Вийти з команди' }));
+  expect(await screen.findByText(/Простір повернеться на власний тариф: 12 днів\./u)).toBeTruthy();
+  expect(screen.queryByText(/Вам дано/u)).toBeNull();
+});
+
+it('draws nothing for a space of no team', async () => {
+  api.crew.mockImplementation(async () => ({ role: 'none' }));
+  api.read.mockImplementation(async () => ({ role: 'none' }));
+  const container = open('tab-none');
+  await waitFor(() => expect(api.crew).toHaveBeenCalledWith('tab-none'));
+  await waitFor(() => expect(container.textContent).toBe(''));
+});

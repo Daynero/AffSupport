@@ -116,6 +116,8 @@ export interface TeamTariff {
   current?: boolean;
   /** The space lives on the plan of a team (101); absent when it lives on its own. */
   onTeam?: { home: string; head: string; stands: boolean; ownDaysLeft: number | null };
+  /** The space in a team this plan stands for: its days wait, and its last day moves with them. */
+  waitsFor?: string;
   recovery?: WorkspaceRecovery | null;
 }
 
@@ -471,6 +473,7 @@ export function parseTeamTariff(value: unknown): TeamTariff | null {
           }
         }
       : {}),
+    ...(text(row.waitsFor) ? { waitsFor: text(row.waitsFor)! } : {}),
     ...(row.recovery !== undefined ? { recovery: parseWorkspaceRecovery(row.recovery) } : {})
   };
 }

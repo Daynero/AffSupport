@@ -444,6 +444,9 @@ $t$  if private.crew_stays(p_team)
   if exists (select 1 from public.admin_users as owner_admin where owner_admin.user_id = owner)
      and not private.trial_space(p_team) then
 $t$,
+    -- Days that stand do not run out, however few they are.
+    $t$case when remaining > 3 then 'active'$t$,
+    $t$case when remaining > 3 or private.crew_stands(p_team) then 'active'$t$,
     $t$greatest(0, plan_seats - (
         select coalesce(sum(s.buyers + s.helpers), 0)::integer from private.crew_shares as s
          where s.home_id = p_team and s.held_from is not null))$t$,

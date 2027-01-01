@@ -78,7 +78,14 @@ describe('every space of this account is paused', () => {
                 id: 'ask-1',
                 home: 'Head space',
                 head: 'Roman',
-                spaces: [{ id: paused.teams[0]!.teamId, name: 'Paused space' }]
+                gb: 30,
+                held: true,
+                wants: null,
+                stands: true,
+                spaces: [
+                  { id: paused.teams[0]!.teamId, name: 'Paused space', usedGb: 1, empty: false }
+                ],
+                busy: []
               }
             ]
           : null
@@ -95,7 +102,7 @@ describe('every space of this account is paused', () => {
       </AuthContextOverride>
     );
 
-    expect(await screen.findByText('Head space')).toBeTruthy();
+    expect(await screen.findByText(/^Roman (invites you|кличе вас)/u)).toBeTruthy();
     expect(screen.getByRole('button', { name: /^(Join|Приєднатися)$/u })).toBeTruthy();
   });
 

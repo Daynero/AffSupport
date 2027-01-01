@@ -14,35 +14,49 @@ import { crewApi } from '../apps/web/src/api/team-inserts';
 import { SpaceAccessContext } from '../apps/web/src/team/tariffs/useSpaceAccess';
 import { adminAuthStub } from './support/auth-stub';
 
-/** A team of spaces outside the settings (100): the ask, the word about Soty, the history. */
+/** A team outside the settings (101): the invitation, the word about a space put in, the history. */
 
 const MINE = '10000000-0000-4000-8000-0000000000a1';
 const OTHER = '10000000-0000-4000-8000-0000000000a2';
-const ask = (spaces: { id: string; name: string }[]) => ({
+const ask = (spaces: { id: string; name: string; empty?: boolean }[], over = {}) => ({
   id: 'ask-1',
   home: 'Head space',
   head: 'Roman',
-  spaces
+  gb: 30,
+  held: true,
+  wants: null,
+  stands: true,
+  spaces: spaces.map(space => ({ usedGb: 4, empty: false, ...space })),
+  busy: [] as { id: string; name: string }[],
+  ...over
 });
+const INVITES = 'Roman invites you to a team';
 
 let asks: unknown[] = [];
 let crew: unknown = { role: 'none' };
 let refuse: Error | null = null;
+/** What the server makes of a yes; null is a plain «in». */
+let entry: unknown = null;
 const told: [string, unknown][] = [];
 
 beforeEach(() => {
   asks = [];
   crew = { role: 'none' };
   refuse = null;
+  entry = null;
   told.length = 0;
   localStorage.setItem('language', 'en');
   vi.spyOn(teamModule, 'untypedTeamRpcIfPresent').mockImplementation(async (name, args) => {
     if (name === 'my_crew_asks') return { present: true, data: asks };
     if (name === 'crew_overview') return { present: true, data: crew };
-    if (name === 'crew_join' || name === 'crew_decline') {
+    if (name === 'crew_accept' || name === 'crew_decline' || name === 'crew_told_seen') {
       told.push([name, args]);
       if (refuse) throw refuse;
-      asks = [];
+      if (name === 'crew_accept') {
+        if (!entry) asks = [];
+        return { present: true, data: entry ?? { state: 'in', team: MINE } };
+      }
+      if (name === 'crew_decline') asks = [];
     }
     return { present: true, data: null };
   });
@@ -59,7 +73,7 @@ afterEach(async () => {
 
 const show = (node: React.ReactNode) => render(<ToastProvider>{node}</ToastProvider>);
 
-describe('the ask to join a team', () => {
+describe('the invitation into a team', () => {
   it('draws nothing while there is none', async () => {
     const { container } = show(<CrewAskList />);
     await waitFor(() => expect(teamModule.untypedTeamRpcIfPresent).toHaveBeenCalled());
@@ -69,12 +83,15 @@ describe('the ask to join a team', () => {
   it('joins the only space without asking which', async () => {
     asks = [ask([{ id: MINE, name: 'Mine' }])];
     const onAnswered = vi.fn();
-    show(<CrewAskList onAnswered={onAnswered} />);
-    expect(await screen.findByText('Roman invites your space to the team')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Your space/ })).toBeNull();
+    show(<CrewAskList teamId={MINE} onAnswered={onAnswered} />);
+    expect(await screen.findByText(INVITES)).toBeTruthy();
+    expect(screen.getByText(/^Your space: 30\sGB\. Nothing to pay\.$/u)).toBeTruthy();
+    // The name of the lead's own space is nobody's business but theirs.
+    expect(screen.queryByText(/Head space/u)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Space/u })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Join' }));
-    await waitFor(() => expect(screen.queryByText('Head space')).toBeNull());
-    expect(told).toEqual([['crew_join', { p_ask: 'ask-1', p_team: MINE }]]);
+    await waitFor(() => expect(screen.queryByText(INVITES)).toBeNull());
+    expect(told).toEqual([['crew_accept', { p_ask: 'ask-1', p_team: MINE }]]);
     expect(onAnswered).toHaveBeenCalledOnce();
   });
 
@@ -87,23 +104,58 @@ describe('the ask to join a team', () => {
     ];
     show(<CrewAskList teamId={OTHER} />);
     const user = userEvent.setup();
-    const chooser = await screen.findByRole('button', { name: /Your space/ });
+    const chooser = await screen.findByRole('button', { name: /Space/u });
     expect(chooser.textContent).toContain('Second');
     await user.click(chooser);
     await user.click(await screen.findByRole('option', { name: 'Mine' }));
     await user.click(screen.getByRole('button', { name: 'Join' }));
-    await waitFor(() => expect(told).toEqual([['crew_join', { p_ask: 'ask-1', p_team: MINE }]]));
+    await waitFor(() => expect(told).toEqual([['crew_accept', { p_ask: 'ask-1', p_team: MINE }]]));
+  });
+
+  it('names no empty space: whoever has nothing else comes with a new one', async () => {
+    asks = [ask([{ id: MINE, name: 'Empty', empty: true }])];
+    show(<CrewAskList teamId={MINE} />);
+    await screen.findByText(INVITES);
+    expect(screen.queryByText('Empty')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Join' }));
+    await waitFor(() => expect(told).toEqual([['crew_accept', { p_ask: 'ask-1' }]]));
+  });
+
+  it('shows a space of another team, and does not let it be taken', async () => {
+    asks = [ask([], { busy: [{ id: OTHER, name: 'Second' }] })];
+    show(<CrewAskList />);
+    const user = userEvent.setup();
+    const chooser = await screen.findByRole('button', { name: /Space/u });
+    expect(chooser.textContent).toContain('New space');
+    await user.click(chooser);
+    const busy = await screen.findByRole('option', { name: 'Second · already in a team' });
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('stays, and says so, while the lead finds room for a space that has more', async () => {
+    const waits = { wants: MINE, spaces: [{ id: MINE, name: 'Mine', usedGb: 44, empty: false }] };
+    asks = [ask([{ id: MINE, name: 'Mine' }])];
+    entry = { state: 'waits', team: MINE };
+    const onAnswered = vi.fn();
+    show(<CrewAskList onAnswered={onAnswered} />);
+    await screen.findByText(INVITES);
+    asks = [ask([], waits)];
+    await userEvent.click(screen.getByRole('button', { name: 'Join' }));
+    expect(await screen.findByText(/44\sGB/u)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Join' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeTruthy();
+    expect(onAnswered).not.toHaveBeenCalled();
   });
 
   it('declines', async () => {
     asks = [ask([{ id: MINE, name: 'Mine' }])];
     show(<CrewAskList />);
     await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
-    await waitFor(() => expect(screen.queryByText('Head space')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(INVITES)).toBeNull());
     expect(told).toEqual([['crew_decline', { p_ask: 'ask-1' }]]);
   });
 
-  it('says before the answer what becomes of the plan of the space', async () => {
+  it('promises the days of the own plan only where they wait, and no room without a plan', async () => {
     asks = [ask([{ id: MINE, name: 'Mine' }])];
     const at = (tariff: object) => (
       <SpaceAccessContext.Provider
@@ -119,9 +171,16 @@ describe('the ask to join a team', () => {
       </SpaceAccessContext.Provider>
     );
     const { rerender } = render(at({ daysLeft: 12, current: true }));
-    expect(await screen.findByText(/^The days of your plan will wait: 12 days\./u)).toBeTruthy();
+    const days = /^The days of your plan will wait: 12 days\./u;
+    expect(await screen.findByText(days)).toBeTruthy();
     rerender(at({ daysLeft: null }));
-    expect(await screen.findByText(/^The space will run on the plan of the team\./u)).toBeTruthy();
+    expect(screen.queryByText(/^The days of your plan/u)).toBeNull();
+    asks = [ask([{ id: MINE, name: 'Mine' }], { held: false, stands: false })];
+    await crewAsks.refresh('mine');
+    rerender(at({ daysLeft: 12, current: true }));
+    expect(screen.getByText(INVITES)).toBeTruthy();
+    expect(screen.queryByText(days)).toBeNull();
+    expect(screen.queryByText(/^Your space:/u)).toBeNull();
   });
 
   it('keeps the row and says what the server refused', async () => {
@@ -130,49 +189,37 @@ describe('the ask to join a team', () => {
     show(<CrewAskList />);
     await userEvent.click(await screen.findByRole('button', { name: 'Join' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(screen.getByText('Head space')).toBeTruthy();
+    expect(screen.getByText(INVITES)).toBeTruthy();
   });
 });
 
-describe('the word that Soty added a space', () => {
-  const joined = (bySoty: boolean, home = 'Head space', since = '2026-12-30T10:00:00Z') => ({
+describe('the word that a space was put into a team', () => {
+  const joined = (tell: boolean) => ({
     role: 'joined',
     head: 'Roman',
-    home,
-    since,
     gives: 'off',
     clips: 0,
     spaces: 2,
-    bySoty
+    tell
   });
-  const words = 'Soty added your space to the team “Roman”';
+  const words = /^Your space is now in a team\. The lead is Roman\./u;
 
-  it('is said until closed, and never again', async () => {
+  it('is said until closed, and the server is told that it was read', async () => {
     crew = joined(true);
-    const first = show(<CrewNotices teamId={MINE} onSoty />);
-    expect(await screen.findByText(words)).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-    first.unmount();
     show(<CrewNotices teamId={MINE} onSoty />);
+    const notice = await screen.findByText(words);
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(told).toEqual([['crew_told_seen', { p_team: MINE }]]));
+    expect(notice.closest('.ui-collapse')?.classList.contains('is-open')).toBe(false);
+    cleanup();
+    crew = joined(false);
     await crewStore.refresh(MINE);
+    show(<CrewNotices teamId={MINE} onSoty />);
     expect(screen.queryByText(words)).toBeNull();
-    // Nor when the head's space is renamed; a space put in anew is told of again.
-    crew = joined(true, 'Renamed space');
-    await crewStore.refresh(MINE);
-    expect(screen.queryByText(words)).toBeNull();
-    crew = joined(true, 'Renamed space', '2027-01-05T10:00:00Z');
-    await crewStore.refresh(MINE);
-    expect(await screen.findByText(words)).toBeTruthy();
   });
 
-  it('is not said to who joined by their own word, and asks nothing of a Drive space', async () => {
-    crew = joined(false);
-    show(<CrewNotices teamId={MINE} onSoty />);
-    await crewStore.refresh(MINE);
-    expect(screen.queryByText(words)).toBeNull();
-    cleanup();
+  it('asks nothing of a Drive space', async () => {
     const spy = vi.mocked(teamModule.untypedTeamRpcIfPresent);
-    spy.mockClear();
     show(<CrewNotices teamId={MINE} onSoty={false} />);
     await waitFor(() => expect(spy).toHaveBeenCalled());
     expect(spy.mock.calls.map(([name]) => name)).not.toContain('crew_overview');
@@ -183,12 +230,10 @@ describe('the head asks for the inserts', () => {
   const asked = {
     role: 'joined',
     head: 'Roman',
-    home: 'Head space',
-    since: '2026-12-30T10:00:00Z',
     gives: 'asked',
     clips: 5,
     spaces: 3,
-    bySoty: false
+    tell: false
   };
 
   it.each([

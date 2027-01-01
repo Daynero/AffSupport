@@ -93,20 +93,18 @@ describe('the object noun', () => {
     'crewRestitch',
     'restitchLevelCrew',
     'crewGivesYours',
-    'crewHead',
-    'crewAsksYou',
     'crewLeave',
     'crewAskInvites',
-    'crewAddedBySoty',
-    // What a space is told before it joins, and the mark beside its name after.
-    'crewJoinPlain',
+    'crewTold',
+    // What a person is told before they join, and the mark beside the name of the space after.
+    'crewSpaceBusy',
+    'crewPlaceInvited',
     'teamSpaceInCrew',
     'historyCrewJoined',
     'historyCrewLeft',
     'insertsOfTeam',
-    // The shares of that tariff (101): its head, whoever joined it, and the administrator.
-    'crewShareMine',
-    'crewNeeds',
+    // The room of that tariff (101): what it lacks, and the plan that waits for it.
+    'tariffSettingsWaits',
     'crewNoRoom',
     'crewNoSeats',
     'crewNotAlone',

@@ -20,7 +20,8 @@ import { useOptionalSpaceAccess } from './useSpaceAccess';
  * a space that is on a running plan — one the old rule or an administrator
  * holds open has nothing here to say (US2), so the section is not drawn.
  * On a team (101) the plan is its head's: the owner reads whose, and that the
- * days of their own wait. There is nothing to ask the administrator for.
+ * days of their own wait. There is nothing to ask the administrator for. Nor is there while the
+ * plan waits for another space of theirs that is on a team: its last day would be another tomorrow.
  */
 export function SpaceTariffSection(props: {
   teamId: string;
@@ -73,7 +74,7 @@ function TariffSection({
   }
 
   const plan = planName(tariff, language);
-  const { onTeam } = tariff;
+  const { onTeam, waitsFor } = tariff;
   const ownDays = onTeam?.ownDaysLeft ?? 0;
   const email = spaceAccess?.access?.showcase?.email || auth?.user?.email || '';
 
@@ -97,7 +98,7 @@ function TariffSection({
     >
       <div className="flex flex-col gap-2">
         <p>
-          {tariff.endsOn
+          {tariff.endsOn && !waitsFor
             ? t('tariffSettingsPlanUntil', {
                 plan,
                 date: formatTariffDay(tariff.endsOn, language, tariff.tariffToday)
@@ -107,13 +108,16 @@ function TariffSection({
         <p className="text-ink-muted">
           {t('tariffSettingsSeats', { used: tariff.seatsUsed, total: tariff.seatsTotal })}
         </p>
+        {waitsFor && (
+          <p className="text-ink-muted">{t('tariffSettingsWaits', { name: waitsFor })}</p>
+        )}
         {/* Days that wait for the team are said where it is left, not here. */}
         {onTeam && !onTeam.stands && ownDays > 0 && (
           <p className="text-ink-muted">
             {t('tariffSettingsOwn', { days: counted(language, 'day', ownDays) })}
           </p>
         )}
-        {!onTeam && (
+        {!onTeam && !waitsFor && (
           <div>
             <ContactAdminButton
               contact={spaceAccess?.access?.showcase?.contact}

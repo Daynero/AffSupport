@@ -34,10 +34,11 @@ function CrewPlace({ signedIn }: { signedIn: boolean }) {
   const id = crewPlaceOf(location.search);
   /** undefined: not read yet; null: the link asks nobody any more. */
   const [hint, setHint] = useState<string | null | undefined>(id ? undefined : null);
-  const [failed, setFailed] = useState(false);
+  const [unread, setUnread] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [leaving, setLeaving] = useState(false);
-  const asks = crewAsks.use(signedIn ? 'mine' : '').value;
+  const { value: asks, error: asksUnread } = crewAsks.use(signedIn ? 'mine' : null);
+  const failed = unread || (signedIn && asks === undefined && Boolean(asksUnread));
   const ask = signedIn ? asks?.find(one => one.id === id) : undefined;
 
   useEffect(() => {
@@ -47,11 +48,11 @@ function CrewPlace({ signedIn }: { signedIn: boolean }) {
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
-    setFailed(false);
+    setUnread(false);
     readCrewPlaceHint(id, controller.signal)
       .then(setHint)
       .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) setUnread(true);
       });
     return () => controller.abort();
   }, [attempt, id]);
@@ -66,7 +67,14 @@ function CrewPlace({ signedIn }: { signedIn: boolean }) {
           color="error"
           live="alert"
           action={
-            <Button size="sm" variant="secondary" onClick={() => setAttempt(n => n + 1)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setAttempt(n => n + 1);
+                if (signedIn) void crewAsks.refresh('mine');
+              }}
+            >
               {t('retry')}
             </Button>
           }
@@ -74,7 +82,11 @@ function CrewPlace({ signedIn }: { signedIn: boolean }) {
           {t('teamInvitationLoadFailed')}
         </Alert>
       );
-    if (ask) return <CrewAskAnswer ask={ask} title="h1" onAnswered={() => navigateTo('/team')} />;
+    if (ask)
+      return (
+        // Who joined goes into their space by themselves.
+        <CrewAskAnswer ask={ask} title="h1" onAnswered={joined => joined || navigateTo('/team')} />
+      );
     if (hint === undefined || (signedIn && asks === undefined)) return <SotyLoader size={26} />;
     if (hint === null)
       return (

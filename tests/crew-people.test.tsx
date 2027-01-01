@@ -1,0 +1,311 @@
+// @vitest-environment jsdom
+/** The head's list of people: GB move under the hand, and what is missing is one press away. */
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseCrewPeople, type CrewPeopleClient } from '../apps/web/src/api/crew-people';
+import { TeamApiError } from '../apps/web/src/api/team';
+import { crewApi } from '../apps/web/src/api/team-inserts';
+import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
+import { ToastProvider } from '../apps/web/src/components/toast';
+import { SpaceCrew } from '../apps/web/src/team/crew/SpaceCrew';
+import { missingGb } from '../apps/web/src/team/crew/useCrewPeople';
+import { adminAuthStub } from './support/auth-stub';
+import { crewOf, crewPlace, crewServer } from './support/crew-people';
+
+const HOME = '10000000-0000-4000-8000-0000000000a1';
+const ASK = '10000000-0000-4000-8000-0000000000a9';
+const places = () => [
+  crewPlace(HOME, { state: 'head', space: 'Goor', person: 'Lead', usedGb: 10 }),
+  crewPlace('b', { space: 'Lunch', person: 'Ann', usedGb: 29 }),
+  crewPlace('c', { space: 'Dinner', person: 'Bob', usedGb: 3 })
+];
+const show = (server: ReturnType<typeof crewServer>, client: CrewPeopleClient = server.client) =>
+  render(
+    <AuthContextOverride value={adminAuthStub({ user: { email: 'lead@example.com' } as never })}>
+      <ToastProvider>
+        <SpaceCrew teamId={HOME} crew={crewOf(server.lead().places)} client={client} />
+      </ToastProvider>
+    </AuthContextOverride>
+  );
+const row = async (name: string) => within(await screen.findByRole('listitem', { name }));
+const list = () => within(screen.getByRole('list', { name: 'People' }));
+const order = () =>
+  list()
+    .queryAllByRole('listitem')
+    .map(item => item.getAttribute('aria-label'));
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+const writeText = vi.fn();
+beforeEach(() => {
+  localStorage.setItem('language', 'en');
+  writeText.mockReset().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('an answer about the people of a team', () => {
+  it('is read whole or not at all', () => {
+    const answer = {
+      ...crewServer(places()).lead(),
+      places: [{ id: 'x', state: 'waits', email: 'a@example.com', gb: 30 }]
+    };
+    expect(parseCrewPeople(answer)).toMatchObject({
+      stays: true,
+      pool: { gb: 120, people: 4 },
+      places: [{ id: 'x', state: 'waits', email: 'a@example.com', gb: 30, usedGb: null, people: 0 }]
+    });
+    expect(parseCrewPeople({ ...answer, free: null })).toBeNull();
+    expect(parseCrewPeople({ ...answer, places: [{ id: 'x', state: 'gone' }] })).toBeNull();
+    expect(parseCrewPeople({ ...answer, held: false, pool: null })).toMatchObject({
+      held: false,
+      pool: null,
+      free: null
+    });
+    expect(parseCrewPeople({ role: 'joined', person: 'Lead', held: true, gb: 30 })).toEqual({
+      role: 'joined',
+      person: 'Lead',
+      held: true,
+      gb: 30,
+      usedGb: 0,
+      back: { bytes: 0, days: null }
+    });
+    expect(parseCrewPeople({ role: 'none' })).toEqual({ role: 'none' });
+    expect(parseCrewPeople(null)).toBeNull();
+  });
+
+  it('counts what is missing in whole steps', () => {
+    expect([missingGb(30, 30), missingGb(25, 30), missingGb(-40, 30)]).toEqual([0, 10, 30]);
+  });
+});
+
+describe('the people of a team', () => {
+  it('stand with the head first and then the fullest, who is marked', async () => {
+    show(crewServer(places()));
+    await row('Lead');
+    expect(order()).toEqual(['Lead', 'Ann', 'Bob']);
+    expect((await row('Ann')).getByText('Almost full')).toBeTruthy();
+    expect((await row('Bob')).queryByText('Almost full')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  it('get GB at once, one press after another, and keep their place in the list', async () => {
+    const server = crewServer(places());
+    show(server);
+    await row('Bob');
+    press('More storage: Bob');
+    press('More storage: Bob');
+    expect((await row('Bob')).getByRole('button', { name: /3 of 50\sGB/u })).toBeTruthy();
+    await waitFor(() => expect(server.calls).toHaveLength(2));
+    expect(server.calls).toEqual([
+      ['set', HOME, 'c', { gb: 40 }],
+      ['set', HOME, 'c', { gb: 50 }]
+    ]);
+    expect(order()).toEqual(['Lead', 'Ann', 'Bob']);
+  });
+
+  it('take an exact number, and never less than is taken already', async () => {
+    const server = crewServer(places());
+    show(server);
+    const user = userEvent.setup();
+    await user.click((await row('Ann')).getByRole('button', { name: /29 of 30\sGB/u }));
+    await user.clear(screen.getByRole('textbox', { name: 'Storage: Ann' }));
+    await user.type(screen.getByRole('textbox', { name: 'Storage: Ann' }), '4{Enter}');
+    await waitFor(() => expect(server.calls).toEqual([['set', HOME, 'b', { gb: 29 }]]));
+    expect((await row('Ann')).getByRole('button', { name: 'Less storage: Ann' })).toHaveProperty(
+      'disabled',
+      true
+    );
+    await user.click((await row('Ann')).getByRole('button', { name: /29 of 29\sGB/u }));
+    await user.type(screen.getByRole('textbox', { name: 'Storage: Ann' }), '99{Escape}');
+    expect(server.calls).toHaveLength(1);
+  });
+
+  it('are offered what the plan lacks, and one press adds it and gives it', async () => {
+    const server = crewServer(places(), { pool: { gb: 95, people: 4 } });
+    show(server);
+    await row('Bob');
+    press('More storage: Bob');
+    expect((await row('Bob')).getByText(/5\sGB free/u)).toBeTruthy();
+    expect(server.calls).toEqual([]);
+    fireEvent.click((await row('Bob')).getByRole('button', { name: /10\sGB/u }));
+    await waitFor(() =>
+      expect(server.calls).toEqual([['buy', HOME, { gb: 105, people: 4 }, { place: 'c', gb: 40 }]])
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^Storage: Bob: 3 of 40/u })).toBeTruthy()
+    );
+  });
+
+  it('are offered nothing for nothing where the plan is a bought one', async () => {
+    const server = crewServer(places(), { pool: { gb: 90, people: 3 }, stays: false });
+    show(server);
+    await row('Bob');
+    press('More storage: Bob');
+    const bob = await row('Bob');
+    expect(bob.getByText(/0\sGB free/u)).toBeTruthy();
+    expect(bob.queryByRole('button', { name: /^(Add|Buy) \d/u })).toBeNull();
+    expect(server.calls).toEqual([]);
+  });
+
+  it('go back to what the server has when it refuses, and it says why', async () => {
+    const server = crewServer(places());
+    const set = () => Promise.reject(new TeamApiError('CREW_NO_ROOM', false));
+    show(server, { ...server.client, set });
+    await row('Bob');
+    press('More storage: Bob');
+    expect((await screen.findByRole('alert')).textContent).toBe('The team has no such free GB.');
+    expect((await row('Bob')).getByRole('button', { name: /3 of 30\sGB/u })).toBeTruthy();
+  });
+
+  it('are searched by name, space and address once there are many', async () => {
+    const many = Array.from({ length: 11 }, (_, n) =>
+      crewPlace(`m${n}`, { person: `Person ${n}`, space: `Room ${n}` })
+    );
+    many.push(crewPlace(ASK, { state: 'waits', email: 'late@example.com', person: '', space: '' }));
+    show(crewServer([...places(), ...many], { pool: { gb: 900, people: 30 } }));
+    const find = await screen.findByRole('searchbox');
+    fireEvent.change(find, { target: { value: 'room 7' } });
+    expect(order()).toEqual(['Person 7']);
+    fireEvent.change(find, { target: { value: 'LATE@' } });
+    expect(order()).toEqual(['late@example.com']);
+    fireEvent.change(find, { target: { value: 'nobody' } });
+    expect(order()).toEqual([]);
+    expect(screen.getByText('Nobody found')).toBeTruthy();
+  });
+});
+
+describe('a person added to the team', () => {
+  const form = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a person' }));
+    return screen.getByRole('textbox', { name: 'Email (Google account)' });
+  };
+
+  it('is an address and GB, and the link is in the clipboard', async () => {
+    const server = crewServer(places());
+    show(server);
+    // A set-up user brings a clipboard of its own.
+    const user = userEvent;
+    const email = await form();
+    await user.type(email, 'bob@mail{Enter}');
+    expect(await screen.findByText(/^Check the email/u)).toBeTruthy();
+    await user.clear(email);
+    await user.type(email, 'Lead@example.com{Enter}');
+    expect(await screen.findByText(/^This is your own email\./u)).toBeTruthy();
+    expect(server.calls).toEqual([]);
+    await user.clear(email);
+    await user.type(email, 'new@example.com');
+    await user.click(screen.getByRole('button', { name: 'Copy the link' }));
+    await waitFor(() => expect(server.calls).toEqual([['add', HOME, 'new@example.com', 30]]));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(writeText.mock.calls[0]![0]).toMatch(/\/join\?place=30000000-/u);
+    const waits = await row('new@example.com');
+    expect(waits.getByText('Waiting')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Email (Google account)' })).toBeNull();
+  });
+
+  it('shows the link itself when the browser does not let it be copied', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    show(crewServer(places()));
+    await userEvent.type(await form(), 'new@example.com{Enter}');
+    const link = await screen.findByDisplayValue(/\/join\?place=30000000-/u);
+    expect(link).toHaveProperty('readOnly', true);
+  });
+
+  it('needs a seat: one press adds it with its GB, and the address stays typed', async () => {
+    const server = crewServer(places(), { pool: { gb: 90, people: 3 } });
+    show(server);
+    const email = await form();
+    await userEvent.type(email, 'new@example.com');
+    expect(screen.getByText('The team has no free seats.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy the link' })).toHaveProperty('disabled', true);
+    press('Buy a seat');
+    await waitFor(() => expect(server.calls).toEqual([['buy', HOME, { gb: 120, people: 4 }]]));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Copy the link' })).toHaveProperty(
+        'disabled',
+        false
+      )
+    );
+    expect(email).toHaveProperty('value', 'new@example.com');
+  });
+
+  it('says what the server refused and keeps the form', async () => {
+    const server = crewServer(places());
+    const add = () => Promise.reject(new TeamApiError('CREW_ASKED', false));
+    show(server, { ...server.client, add });
+    await userEvent.type(await form(), 'new@example.com{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('This person is already invited.');
+    expect(screen.getByRole('textbox', { name: 'Email (Google account)' })).toBeTruthy();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+});
+
+describe('the menu of a person', () => {
+  const choose = async (name: string, item: string | RegExp) => {
+    fireEvent.click((await row(name)).getByRole('button', { name: `Actions: ${name}` }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+  };
+  const waiting = () =>
+    crewServer([
+      ...places(),
+      crewPlace(ASK, { state: 'waits', email: 'late@example.com', person: '', space: '' })
+    ]);
+
+  it('gives the link of who has not come again, another address, and takes it back', async () => {
+    const server = waiting();
+    show(server);
+    const late = await row('late@example.com');
+    fireEvent.click(late.getByRole('button', { name: 'Copy the link' }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining(`/join?place=${ASK}`))
+    );
+    await choose('late@example.com', 'Change the email');
+    const field = await screen.findByRole('textbox', { name: 'Email (Google account)' });
+    await userEvent.clear(field);
+    await userEvent.type(field, 'other@example.com{Enter}');
+    await waitFor(() =>
+      expect(server.calls).toEqual([['set', HOME, ASK, { email: 'other@example.com' }]])
+    );
+    await row('other@example.com');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const takeBack = vi.spyOn(crewApi, 'takeBack').mockResolvedValue(undefined as never);
+    await choose('other@example.com', 'Cancel the invitation');
+    await waitFor(() => expect(takeBack).toHaveBeenCalledWith(ASK));
+  });
+
+  it('sets how many may work in the space, no fewer than do', async () => {
+    const server = crewServer([
+      places()[0]!,
+      crewPlace('b', { person: 'Ann', members: 3, people: 2 })
+    ]);
+    show(server);
+    await choose('Ann', /^People in the space: up to 3/u);
+    const number = within(await screen.findByRole('dialog')).getByRole('textbox');
+    await userEvent.clear(number);
+    await userEvent.type(number, '1');
+    // A press, not a bare click: the number is taken when the field is left.
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(server.calls.at(-1)).toEqual(['set', HOME, 'b', { members: 2 }]));
+  });
+
+  it('takes the limit typed in by Enter too', async () => {
+    const server = crewServer([places()[0]!, crewPlace('b', { person: 'Ann', members: 3 })]);
+    show(server);
+    await choose('Ann', /^People in the space: up to 3/u);
+    const number = within(await screen.findByRole('dialog')).getByRole('textbox');
+    await userEvent.clear(number);
+    await userEvent.type(number, '7{Enter}');
+    await waitFor(() => expect(server.calls.at(-1)).toEqual(['set', HOME, 'b', { members: 7 }]));
+  });
+
+  it('takes nobody off who is the head, and says no limit there is not', async () => {
+    show(crewServer([{ ...places()[0]!, members: null }, places()[1]!]));
+    const head = await row('Lead');
+    expect(head.queryByRole('button', { name: 'Actions: Lead' })).toBeNull();
+  });
+});
