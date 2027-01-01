@@ -32,7 +32,7 @@ export {
 } from '../../analytics/file-attempt-errors';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { teamErrorMessage } from '../errors';
+import { teamErrorMessageFor } from '../errors';
 import { trashAppliedDespite } from '../explorer/trashTruth';
 import { eraseReport, type DeletionTold, type Erased } from '../deletionAnswer';
 import {
@@ -152,14 +152,21 @@ export function useMaterialActions(input: {
    *
    * The old component put `Error.message` — the raw machine code — straight
    * into the page, and said nothing at all on success (findings S1, S2). Both
-   * now go through the one mapper and the one channel.
+   * now go through the one mapper and the one channel. It is given the failure
+   * itself: a code alone loses what the server said beside it (a folder too big
+   * for one call is the same code as storage that does not answer).
    */
   const report = useCallback(
-    (action: TeamAnalyticsAction, code: string | null, successKey?: TranslationKey | null) => {
-      if (code) {
+    (action: TeamAnalyticsAction, cause: unknown, successKey?: TranslationKey | null) => {
+      if (cause) {
         // A taken name is told in the rename field, where it can be fixed (FR-026).
-        if (action === 'rename' && code === 'NAME_CONFLICT' && material.kind === 'folder') return;
-        push({ tone: 'error', text: teamErrorMessage(code, t) });
+        if (
+          action === 'rename' &&
+          errorCodeOf(cause) === 'NAME_CONFLICT' &&
+          material.kind === 'folder'
+        )
+          return;
+        push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
         return;
       }
       // `null` means the caller is raising its own confirmation — the trash
@@ -238,7 +245,7 @@ export function useMaterialActions(input: {
         }
         const code = errorCodeOf(caught);
         setErrorCode(code);
-        report(action, code);
+        report(action, caught);
         return code;
       } finally {
         if (!owner || owner.current()) setBusy(false);
@@ -291,7 +298,7 @@ export function useMaterialActions(input: {
           setConflictFile(file);
         } else {
           setErrorCode(code);
-          report('upload', code);
+          report('upload', caught);
         }
         return code;
       } finally {

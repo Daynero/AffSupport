@@ -6,7 +6,7 @@
  * differently. The server prepared the rows with the versions it saw; a row changed since is
  * refused by the server and counted as failed, never overwritten.
  */
-import { teamApi } from '../../api/team';
+import { teamApi, type TeamApiError } from '../../api/team';
 import { teamFinanceApi } from '../../api/team-finance';
 import { accountsWorkspaceApi } from '../../api/team-accounts-workspace';
 import { launchApi } from '../../api/launches';
@@ -25,6 +25,8 @@ export interface ToolOutcome {
   failed: number;
   /** The first refusal's code, so the card can say why. */
   code: string | null;
+  /** What the server said beside that code: the same code can be two different sentences. */
+  details?: TeamApiError['details'];
 }
 
 type Row = Record<string, unknown> & { label: string };
@@ -52,7 +54,10 @@ async function each(
         outcome.done++;
       } catch (error) {
         outcome.failed++;
-        outcome.code ??= codeOf(error);
+        if (outcome.code === null) {
+          outcome.code = codeOf(error);
+          outcome.details = (error as TeamApiError | null)?.details;
+        }
       }
     }
   };

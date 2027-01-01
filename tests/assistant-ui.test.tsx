@@ -105,6 +105,8 @@ const budget = vi.hoisted(() => ({
 }));
 vi.mock('../apps/web/src/api/ai-budget', () => ({ aiBudgetApi: budget }));
 
+import { TeamApiError, teamApi } from '../apps/web/src/api/team';
+import { translate } from '../apps/web/src/i18n';
 import { AssistantWidget } from '../apps/web/src/team/assistant/AssistantWidget';
 import { CreditsButton } from '../apps/web/src/credits/CreditsButton';
 import { AiBudgetPanel } from '../apps/web/src/pages/admin/AiBudgetPanel';
@@ -387,6 +389,41 @@ describe('the space assistant', () => {
       expect.objectContaining({ failed: 0 })
     );
     expect(await screen.findByText('Removed: 2')).toBeTruthy();
+  });
+
+  it('says a folder was too big for one call, as the trash itself says it', async () => {
+    const restore = vi
+      .spyOn(teamApi, 'restoreMaterial')
+      .mockRejectedValue(new TeamApiError('STORAGE_UNAVAILABLE', false, { outOfTime: true }));
+    api.open.mockResolvedValueOnce({
+      enabled: true,
+      canSaveDefaults: true,
+      ...dialog,
+      credits,
+      messages: [
+        message([
+          {
+            id: 'card-restore',
+            kind: 'review',
+            state: 'open',
+            commandId: 'cmd-1',
+            payload: {
+              purpose: 'tool',
+              tool: 'restore_materials',
+              items: [{ id: 'f1', label: 'Big folder' }]
+            },
+            createdAt: 'x'
+          }
+        ])
+      ]
+    });
+    assistant();
+    await userEvent.click(await screen.findByRole('button', { name: /^Restore/u }));
+    await waitFor(() => expect(restore).toHaveBeenCalledOnce());
+    expect(
+      await screen.findByText(translate('en', 'spaceStorageErrorOutOfTime'), { exact: false })
+    ).toBeTruthy();
+    restore.mockRestore();
   });
 
   it('runs nothing when the card was already claimed in another tab', async () => {

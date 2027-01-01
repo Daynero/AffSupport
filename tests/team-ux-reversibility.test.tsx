@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { analytics } from '../apps/web/src/analytics/service';
+import { TeamApiError } from '../apps/web/src/api/team';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TrashView, type TrashViewClient } from '../apps/web/src/team/catalog/TrashView';
 import { useMaterialActions } from '../apps/web/src/team/catalog/useMaterialActions';
@@ -283,6 +284,28 @@ describe('trashing a file', () => {
       finish({ operationId: 'op', state: 'succeeded', materialId: material.id, reused: false })
     );
     expect(screen.queryByText('Restored')).toBeNull();
+  });
+
+  /** A folder with more files than one call has time for: the code every page knows, and a detail. */
+  const outOfTime = () => new TeamApiError('STORAGE_UNAVAILABLE', false, { outOfTime: true });
+
+  it('says a folder was too big for one call, not that the storage is silent', async () => {
+    const client = actionsClient();
+    vi.mocked(client.trashMaterial).mockRejectedValue(outOfTime());
+    await openMenu(client);
+    await clickMaterialAction('Delete');
+    expect(await screen.findByText(translate('en', 'spaceStorageErrorOutOfTime'))).toBeTruthy();
+    expect(screen.queryByText(translate('en', 'spaceStorageErrorUnavailable'))).toBeNull();
+  });
+
+  it('says the same of an Undo that had no time for the folder', async () => {
+    const client = actionsClient();
+    vi.mocked(client.restoreMaterial).mockRejectedValue(outOfTime());
+    await openMenu(client);
+    await clickMaterialAction('Delete');
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(translate('en', 'spaceStorageErrorOutOfTime'))).toBeTruthy();
+    expect(screen.queryByText(translate('en', 'spaceStorageErrorUnavailable'))).toBeNull();
   });
 
   it('says what went wrong when the undo loses a race', async () => {

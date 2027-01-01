@@ -628,7 +628,10 @@ export function AssistantWidget({ teamId, canEdit, openOnMount = false }: Assist
           [
             t('assistantToolFailedShort', { count: outcome.failed }),
             outcome.code
-              ? teamErrorMessageFor(new TeamApiError(outcome.code as never, false), t)
+              ? teamErrorMessageFor(
+                  new TeamApiError(outcome.code as never, false, outcome.details),
+                  t
+                )
               : null
           ]
             .filter(Boolean)
