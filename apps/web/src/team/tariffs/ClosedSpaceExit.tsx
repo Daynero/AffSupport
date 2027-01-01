@@ -256,22 +256,24 @@ export function ClosedSpaceExit({
                       size="sm"
                       variant="ghost"
                       color="neutral"
+                      aria-label={t('materialActionDownload')}
                       loading={working === 'download'}
                       disabled={working !== null}
                       leading={<Download size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
                       onClick={() => void download(taken)}
                     >
-                      {t('materialActionDownload')}
+                      <span className="ui-selection-act-label">{t('materialActionDownload')}</span>
                     </Button>
                     <Button
                       size="sm"
                       variant="ghost"
                       color="error"
+                      aria-label={t('deleteItemsConfirm')}
                       disabled={working !== null}
                       leading={<Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
                       onClick={() => setConfirming(taken)}
                     >
-                      {t('deleteItemsConfirm')}
+                      <span className="ui-selection-act-label">{t('deleteItemsConfirm')}</span>
                     </Button>
                   </>
                 }

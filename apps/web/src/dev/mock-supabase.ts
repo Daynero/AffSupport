@@ -668,7 +668,9 @@ function spaceAccess() {
         ownerName: 'Soty Developer',
         tariff: blocked
           ? { ...TEAM_TARIFF, state: 'blocked', endsOn: kyivDay(-5), daysLeft: -5 }
-          : TEAM_TARIFF
+          : TEAM_TARIFF,
+        // Its owner may still take the files out.
+        ...(blocked ? { exit: true } : {})
       }
     ],
     invitations: [],
@@ -747,6 +749,52 @@ const ADMIN_TARIFFS = [
     updatedAt: ago(60 * 24)
   }
 ];
+
+/* The files of the closed space, deleted in place so the whole way out can be walked. */
+let closedRows: Row[] = [
+  ...ROOT_ROWS,
+  row({
+    id: 'm-long',
+    name: 'nutra-de-weight-loss-testimonial-long-hook-9x16-final-v12-approved.mp4',
+    kind: 'video',
+    sizeBytes: 1_480_000_000
+  }),
+  ...FOLDERS.flatMap(folder =>
+    Array.from({ length: folder.files }, (_, index) =>
+      row({
+        id: `${folder.id}-${index}`,
+        name: `${folder.name} ${index + 1}.mp4`,
+        kind: 'video',
+        sizeBytes: 21_000_000 * (index + 1),
+        parentFolderId: folder.id
+      })
+    )
+  )
+];
+
+const CLOSED_SPACE_RPC: Record<string, (args: Record<string, unknown>) => unknown> = {
+  closed_space_files: args => {
+    const rows = closedRows.filter(item => item.parentFolderId === (args.p_folder ?? null));
+    return { backend: 'r2', driveFolderId: null, rows, total: rows.length, next: null };
+  },
+  closed_space_delete_files: args => {
+    const ids = args.p_ids as string[];
+    const before = closedRows.length;
+    closedRows = closedRows.filter(
+      item => !ids.includes(item.id) && !ids.includes(item.parentFolderId ?? '')
+    );
+    return { deleted: before - closedRows.length, held: 0, remaining: 0 };
+  },
+  get_space_removal_preview: () => ({
+    role: 'owner',
+    otherMembers: MEMBERS.length - 1,
+    files: closedRows.filter(item => item.kind !== 'folder').length,
+    catalogs: 2,
+    tasks: TASKS.length,
+    purgeAfter: new Date(Date.now() + 7 * 86_400_000).toISOString()
+  }),
+  list_removed_spaces: () => []
+};
 
 const TARIFF_RPC: Record<string, (args: Record<string, unknown>) => unknown> = {
   get_my_space_access: () => spaceAccess(),
@@ -976,7 +1024,7 @@ function mockVadyConnect() {
   };
 }
 
-Object.assign(RPC, TARIFF_RPC, VADY_RPC);
+Object.assign(RPC, TARIFF_RPC, CLOSED_SPACE_RPC, VADY_RPC);
 
 /** Everything an unanswered call should look like: empty, not broken. */
 function fallback(name: string) {

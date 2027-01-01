@@ -146,7 +146,11 @@ const localDevSnapshot: AuthSnapshot = {
    * dashboard is part of the product. Real local dev, which talks to a real
    * Supabase, still asks it (`is_admin`) rather than assuming.
    */
-  isAdmin: import.meta.env.DEV && import.meta.env.VITE_MOCK_DATA === 'true',
+  // An administrator is never asked what opens their spaces, so a mock of a closed one is not theirs.
+  isAdmin:
+    import.meta.env.DEV &&
+    import.meta.env.VITE_MOCK_DATA === 'true' &&
+    !window.localStorage.getItem('soty.mock.space-access'),
   error: null
 };
 

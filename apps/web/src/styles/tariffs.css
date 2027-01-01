@@ -89,6 +89,25 @@
   flex: 1;
   min-width: 0;
 }
+/* One line on a phone too: with room short the words of the bar go, its icons stay. */
+.tariff-exit-head > .ui-selection-bar {
+  flex-wrap: nowrap;
+  min-height: var(--control-height-lg);
+  padding-block: 0;
+  padding-inline: var(--space-2);
+}
+.tariff-exit-head .ui-selection-count {
+  font-size: var(--text-label);
+  white-space: nowrap;
+}
+.tariff-exit-head .ui-selection-bar .ui-button {
+  flex: none;
+}
+.tariff-exit-head .ui-selection-actions {
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: var(--space-1);
+}
 .tariff-exit-name {
   display: flex;
   align-items: center;
