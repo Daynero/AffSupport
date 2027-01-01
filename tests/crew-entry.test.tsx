@@ -112,11 +112,19 @@ describe('the invitation into a team', () => {
     await waitFor(() => expect(told).toEqual([['crew_accept', { p_ask: 'ask-1', p_team: MINE }]]));
   });
 
-  it('names no empty space: whoever has nothing else comes with a new one', async () => {
+  it('names no empty space: whoever has nothing else comes with it, and is not given a second', async () => {
     asks = [ask([{ id: MINE, name: 'Empty', empty: true }])];
     show(<CrewAskList teamId={MINE} />);
     await screen.findByText(INVITES);
     expect(screen.queryByText('Empty')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Join' }));
+    await waitFor(() => expect(told).toEqual([['crew_accept', { p_ask: 'ask-1', p_team: MINE }]]));
+  });
+
+  it('asks for a new space when there is none at all', async () => {
+    asks = [ask([])];
+    show(<CrewAskList />);
+    await screen.findByText(INVITES);
     await userEvent.click(screen.getByRole('button', { name: 'Join' }));
     await waitFor(() => expect(told).toEqual([['crew_accept', { p_ask: 'ask-1' }]]));
   });
