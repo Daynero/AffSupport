@@ -10,6 +10,8 @@ declare
 begin
   for edit in
     select * from (values
+      ('public.get_space_removal_preview(uuid)', $a$
+  if actor_role is null and private.closed_space_owner(p_team, actor) then actor_role := 'owner'; end if;$a$, ''),
       ('public.delete_space(uuid)', $a$ and not private.closed_space_owner(p_team, actor) then$a$, $b$ then$b$),
       ('public.delete_space(uuid)', $a$if private.team_workspace_allowed(p_team) and exists ($a$, $b$if exists ($b$),
       ('public.get_my_space_access()', $a$

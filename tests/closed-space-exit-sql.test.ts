@@ -20,7 +20,6 @@ const next = () => uuid(900_000 + (seq += 1));
 
 interface Files {
   backend: string;
-  others: number;
   driveFolderId: string | null;
   total: number;
   rows: { id: string; name: string; kind: string; contentId: string | null }[];
@@ -88,6 +87,8 @@ const reader = (user: string, team: string) =>
   value<string | null>('public.service_closed_space_reader($1, $2)', [user, team]);
 const remove = (user: string, team: string) =>
   db.asUser(user, 'select ok from public.delete_space($1)', [team]);
+const preview = (user: string, team: string) =>
+  asPerson<Record<string, unknown>>(user, 'public.get_space_removal_preview($1)', [team]);
 const exit = async (user: string, team: string) =>
   (
     await asPerson<{ teams: { teamId: string; accessState: string; exit: boolean }[] }>(
@@ -101,7 +102,7 @@ const join = (team: string, user: string, role = 'admin') =>
     user,
     role
   ]);
-/** The four ways out and what the page is told: all there, or none. */
+/** The ways out and what the page is told: all there, or none. */
 async function ways(user: string, team: string, id: string) {
   const open = (work: Promise<unknown>) =>
     work.then(
@@ -113,11 +114,12 @@ async function ways(user: string, team: string, id: string) {
     list: await open(files(user, team)),
     read: (await reader(user, team)) !== null,
     erase: await open(erase(user, team, [id])),
+    preview: await open(preview(user, team)),
     remove: await open(remove(user, team))
   };
 }
-const ALL = { told: true, list: true, read: true, erase: true, remove: true };
-const NONE = { told: false, list: false, read: false, erase: false, remove: false };
+const ALL = { told: true, list: true, read: true, erase: true, preview: true, remove: true };
+const NONE = { told: false, list: false, read: false, erase: false, preview: false, remove: false };
 const planOf = (team: string) =>
   value<string>(
     '(select id from public.space_tariffs where team_id = $1 order by created_at desc limit 1)',
@@ -146,7 +148,7 @@ describe('the owner of a space no plan opens', () => {
     const c = await closed();
     expect(await exit(c.user, c.team)).toMatchObject({ accessState: 'blocked', exit: true });
     const top = await files(c.user, c.team);
-    expect(top).toMatchObject({ backend: 'r2', others: 0, total: 2, driveFolderId: null });
+    expect(top).toMatchObject({ backend: 'r2', total: 2, driveFolderId: null });
     expect(top.rows.map(row => [row.name, row.kind])).toEqual([
       ['Folder', 'folder'],
       ['outer.mp4', 'video']
@@ -190,7 +192,11 @@ describe('the owner of a space no plan opens', () => {
   it('deletes the space, with people in it too, and may bring it back', async () => {
     const c = await closed();
     await join(c.team, await person());
-    expect((await files(c.user, c.team)).others).toBe(1);
+    expect(await preview(c.user, c.team)).toMatchObject({
+      role: 'owner',
+      files: 2,
+      otherMembers: 1
+    });
     expect(await remove(c.user, c.team)).toEqual([{ ok: true }]);
     expect(await remove(c.user, c.team)).toEqual([{ ok: true }]);
     expect(await refusal(files(c.user, c.team))).toContain('PERMISSION_DENIED');
@@ -325,7 +331,7 @@ describe('what stays shut', () => {
     expect(await seen()).toEqual([1, 4, 1]);
   });
 
-  it('asks the right in five places and nowhere else', async () => {
+  it('asks the right in six places and nowhere else', async () => {
     const asked = await db.root<{ name: string }>(
       `select n.nspname || '.' || p.proname as name from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace
         where p.prosrc like '%closed_space_owner%' order by 1`
@@ -335,6 +341,7 @@ describe('what stays shut', () => {
       'public.closed_space_files',
       'public.delete_space',
       'public.get_my_space_access',
+      'public.get_space_removal_preview',
       'public.service_closed_space_reader'
     ]);
     expect(
@@ -360,7 +367,8 @@ describe('who has no way out', () => {
     const c = await closed();
     await own(c.team, c.user, 'lead', 30);
     await join(c.team, await person());
-    expect(await ways(c.user, c.team, c.outer)).toEqual(NONE);
+    // What goes with a space is told to the owner of an open one as it always was.
+    expect(await ways(c.user, c.team, c.outer)).toEqual({ ...NONE, preview: true });
     expect(await refusal(remove(c.user, c.team))).toContain('OWNER_TRANSFER_REQUIRED');
   });
 

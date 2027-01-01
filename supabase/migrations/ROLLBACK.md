@@ -8681,7 +8681,7 @@ their owner may have.
 
 ## 20270430120000 — the way out of a closed space, for its owner
 
-Adds five functions and changes lines in `public.delete_space` and `public.get_my_space_access`; no row
-changes. To take it out, put the space-storage function and the web of before it back first, then run
+Adds five functions and changes lines in `public.get_space_removal_preview`, `public.delete_space` and
+`public.get_my_space_access`; no row changes. To take it out, put the space-storage function and the web of before it back first, then run
 `supabase/rollback/20270430120000_closed_space_exit.sql`. Files and spaces deleted meanwhile stay deleted; a
 space can still be brought back for its week.

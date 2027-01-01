@@ -2,12 +2,13 @@
 --
 -- A space without a plan is closed to everybody, and until now to its owner too: the files could not be
 -- taken, and the space could not be deleted (NOT_FOUND). private.can and everything that asks it stay as
--- they are. What an owner may do here is a right of its own, `private.closed_space_owner`, asked in five
+-- they are. What an owner may do here is a right of its own, `private.closed_space_owner`, asked in six
 -- places and nowhere else:
 --
 --   public.closed_space_files          the files, folder by folder
 --   public.service_closed_space_reader the read grant of space-storage: a download
 --   public.closed_space_delete_files   files deleted for good
+--   public.get_space_removal_preview   what goes with the space, told before it is deleted
 --   public.delete_space                the space deleted, with the week to bring it back
 --   public.get_my_space_access         `exit`, so the page knows to offer the above
 --
@@ -47,8 +48,6 @@ $$;
 create function public.closed_space_files(p_team uuid, p_folder uuid default null,
   p_after_sort_key text default null, p_after_id uuid default null) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare
-  others integer;
 begin
   if auth.uid() is null or not private.closed_space_owner(p_team, auth.uid()) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
@@ -56,15 +55,13 @@ begin
   if (p_after_sort_key is null) <> (p_after_id is null) then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
-  select count(*) into others from public.team_members as m
-   where m.team_id = p_team and m.status = 'active' and m.user_id <> auth.uid();
   if not private.space_is_r2(p_team) then
-    return jsonb_build_object('backend', 'drive', 'others', others, 'rows', '[]'::jsonb, 'total', 0, 'next', null,
+    return jsonb_build_object('backend', 'drive', 'rows', '[]'::jsonb, 'total', 0, 'next', null,
       'driveFolderId', (select c.root_folder_id from public.team_drive_connections as c
         where c.team_id = p_team and c.root_folder_id is not null order by c.connected_at desc nulls last limit 1));
   end if;
   return private.space_list_folder_page(p_team, p_folder::text, null, p_after_sort_key, p_after_id, 100)
-    || jsonb_build_object('backend', 'r2', 'others', others, 'driveFolderId', null);
+    || jsonb_build_object('backend', 'r2', 'driveFolderId', null);
 end;
 $$;
 
@@ -119,7 +116,7 @@ begin
 end;
 $$;
 
--- Two functions others have rewritten before: only the lines named here change.
+-- Three functions others have rewritten before: only the lines named here change.
 do $rewrite$
 declare
   d text;
@@ -127,6 +124,10 @@ declare
 begin
   for edit in
     select * from (values
+      ('public.get_space_removal_preview(uuid)',
+       $a$actor_role := private.team_role(p_team, actor);$a$,
+       $b$actor_role := private.team_role(p_team, actor);
+  if actor_role is null and private.closed_space_owner(p_team, actor) then actor_role := 'owner'; end if;$b$),
       ('public.delete_space(uuid)',
        $a$if private.team_role(p_team, actor) is null then$a$,
        $b$if private.team_role(p_team, actor) is null and not private.closed_space_owner(p_team, actor) then$b$),
