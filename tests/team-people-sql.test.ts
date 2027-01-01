@@ -343,6 +343,23 @@ describe('an invitation', () => {
     expect((await asks()).every(ask => ask.held === false && ask.stands === false)).toBe(true);
   });
 
+  it('tells the page of paying that the plan has no last day, and of no other plan', async () => {
+    const { home } = await headWith(4, 130);
+    const bought = await space(await person());
+    await plan(
+      bought,
+      await value<string>('(select owner_id from public.teams where id = $1)', [bought]),
+      '2027-03-01'
+    );
+    const told = (team: string) =>
+      value<Record<string, unknown>>(
+        '(select private.billing_subscription_json(t) from public.space_tariffs as t where t.team_id = $1)',
+        [team]
+      );
+    expect(await told(home)).toMatchObject({ stays: true, buyers: 4, helpers: 0, storageGb: 10 });
+    expect(await told(bought)).toMatchObject({ stays: false, buyers: 1 });
+  });
+
   it('changes its address and keeps its link', async () => {
     const { user, home } = await headWith(4);
     const ask = await add(user, home, 'wrong@example.test');

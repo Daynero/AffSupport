@@ -25,31 +25,27 @@ export function planTitle(language: Language, code: string | null): string {
   return spec ? translate(language, spec.nameKey) : (code ?? '');
 }
 
-/** «3 баєри, 2 помічники», and one buyer alone is not worth saying. */
-const peopleText = (language: Language, buyers: number, helpers: number) =>
-  [
-    buyers > 1 ? counted(language, 'buyer', buyers) : '',
-    helpers > 0 ? counted(language, 'helper', helpers) : ''
-  ].filter(Boolean);
-
-/** «Команда, 3 баєри, 2 помічники, +50 ГБ». */
+/** «Команда, 5 людей, +50 ГБ»: one person alone is not worth saying. */
 export const termsText = (language: Language, terms: BillingTerms) =>
   [
     planTitle(language, terms.planCode),
-    ...peopleText(language, terms.buyers, terms.helpers),
+    terms.buyers + terms.helpers > 1
+      ? counted(language, 'person', terms.buyers + terms.helpers)
+      : '',
     terms.storageGb > 0 ? `+${storageText(language, terms.storageGb)}` : ''
   ]
     .filter(Boolean)
     .join(', ');
 
-/** What was added to a plan that runs: «+1 баєр, +50 ГБ». */
+/** What was added to a plan that runs: «+1 людина, +50 ГБ». */
 export const addedText = (
   language: Language,
   added: { buyers: number; helpers: number; storageGb: number }
 ) =>
   [
-    added.buyers > 0 ? `+${counted(language, 'buyer', added.buyers)}` : '',
-    added.helpers > 0 ? `+${counted(language, 'helper', added.helpers)}` : '',
+    added.buyers + added.helpers > 0
+      ? `+${counted(language, 'person', added.buyers + added.helpers)}`
+      : '',
     added.storageGb > 0 ? `+${storageText(language, added.storageGb)}` : ''
   ]
     .filter(Boolean)

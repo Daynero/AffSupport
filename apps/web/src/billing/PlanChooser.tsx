@@ -316,7 +316,17 @@ function PlanCard({
     onDraft({ ...draft, storageGb: points[clamp(index, 0, points.length - 1)] ?? 0 });
   const saving = billingStorageSaving(catalog, draft.storageGb);
   const storageCents = billingStorageCents(catalog, draft.storageGb) ?? 0;
-  const opens = plan.addons || plan.helpersMax > 0 || plan.buyersMax > plan.buyersMin;
+  // A team grows by whole people; a plan for one takes more of them with less to each.
+  const team = plan.buyersMax > plan.buyersMin;
+  const people = draft.buyers + draft.helpers;
+  const setPeople = (count: number) => {
+    const buyers = clamp(count - draft.helpers, plan.buyersMin, plan.buyersMax);
+    onDraft({
+      ...draft,
+      ...(team ? { buyers, helpers: count - buyers } : { helpers: count - draft.buyers })
+    });
+  };
+  const opens = plan.addons || plan.helpersMax > 0 || team;
   const nextSeat = (step: BillingCatalog['buyer'], have: number) => {
     const cents = billingSeatCents(step, have + 1);
     const less = Math.round(100 - (100 * cents) / step.first);
@@ -368,14 +378,7 @@ function PlanCard({
         </Badge>
       ) : null}
       <ul className="billing-facts">
-        <li>
-          {[
-            counted(language, 'buyer', draft.buyers),
-            draft.helpers > 0 ? counted(language, 'helper', draft.helpers) : ''
-          ]
-            .filter(Boolean)
-            .join(', ')}
-        </li>
+        <li>{counted(language, 'person', people)}</li>
         {sellsStorage && (
           <li>
             <Tween value={storage} format={gb => storageText(language, gb)} />
@@ -391,43 +394,38 @@ function PlanCard({
       {opens && (
         <Collapse open={selected} className="billing-calc">
           <div className="billing-calc-body">
-            {plan.buyersMax > plan.buyersMin && (
+            {(team || plan.helpersMax > 0) && (
               <Counter
-                name={t('billingBuyers')}
-                hint={t('billingBuyersHint', {
-                  step: usd(catalog.buyer.step),
-                  floor: usd(catalog.buyer.floor)
-                })}
-                less={t('billingBuyersLess')}
-                more={t('billingBuyersMore')}
-                value={draft.buyers}
+                name={t('billingPeople')}
+                hint={
+                  team
+                    ? t('billingPeopleHint', {
+                        step: usd(catalog.buyer.step),
+                        floor: usd(catalog.buyer.floor)
+                      })
+                    : t('billingPeopleNextHint', {
+                        size: storageText(language, catalog.helper.storageGb),
+                        cells: counted(language, 'cell', catalog.helper.cells)
+                      })
+                }
+                less={t('billingPeopleLess')}
+                more={t('billingPeopleMore')}
+                value={people}
                 min={plan.buyersMin}
-                max={plan.buyersMax}
-                next={nextSeat(catalog.buyer, draft.buyers)}
-                onChange={buyers => onDraft({ ...draft, buyers })}
-              />
-            )}
-            {plan.helpersMax > 0 && (
-              <Counter
-                name={t('billingHelpers')}
-                hint={t('billingHelpersHint', {
-                  size: storageText(language, catalog.helper.storageGb),
-                  cells: counted(language, 'cell', catalog.helper.cells)
-                })}
-                less={t('billingHelpersLess')}
-                more={t('billingHelpersMore')}
-                value={draft.helpers}
-                min={0}
-                max={plan.helpersMax}
-                next={nextSeat(catalog.helper, draft.helpers)}
-                onChange={helpers => onDraft({ ...draft, helpers })}
+                max={team ? plan.buyersMax + draft.helpers : draft.buyers + plan.helpersMax}
+                next={
+                  team
+                    ? nextSeat(catalog.buyer, draft.buyers)
+                    : nextSeat(catalog.helper, draft.helpers)
+                }
+                onChange={setPeople}
               />
             )}
             {plan.addons && sellsStorage && (
               <>
                 <div className="billing-line">
                   <span className="billing-line-name">
-                    {t('billingStorage')}
+                    {t('billingMemory')}
                     <small>
                       {draft.storageGb > 0 ? (
                         <>
@@ -440,7 +438,7 @@ function PlanCard({
                   </span>
                   <span className="billing-stepper">
                     <IconButton
-                      label={t('billingStorageLess')}
+                      label={t('billingMemoryLess')}
                       variant="outline"
                       disabled={point === 0}
                       onClick={() => setPoint(point - 1)}
@@ -451,7 +449,7 @@ function PlanCard({
                       +<Tween value={draft.storageGb} format={gb => storageText(language, gb)} />
                     </output>
                     <IconButton
-                      label={t('billingStorageMore')}
+                      label={t('billingMemoryMore')}
                       variant="outline"
                       disabled={point === points.length - 1}
                       onClick={() => setPoint(point + 1)}
@@ -461,7 +459,7 @@ function PlanCard({
                   </span>
                 </div>
                 <Slider
-                  aria-label={t('billingStorageExtra')}
+                  aria-label={t('billingMemoryExtra')}
                   min={0}
                   max={points.length - 1}
                   step={1}

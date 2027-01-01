@@ -224,7 +224,8 @@ export default function BillingPage({
     if (place.screen === 'plans' && !space && bare.length > 1)
       return <SpacesScreen overview={overview} onGo={go} onNewSpace={newSpace} />;
 
-    if (place.screen === 'home') {
+    // A plan that stays is not changed for another one: every way here leads to what it has.
+    if (place.screen === 'home' || plan?.stays) {
       if (space && plan)
         return (
           <SpaceScreen
@@ -234,6 +235,7 @@ export default function BillingPage({
             client={client}
             trial={trial}
             onOverview={moved}
+            onChanged={load}
             onGo={go}
             onNewSpace={newSpace}
           />
@@ -250,6 +252,7 @@ export default function BillingPage({
               client={client}
               trial={trial}
               onOverview={moved}
+              onChanged={load}
               onGo={go}
               onNewSpace={newSpace}
             />

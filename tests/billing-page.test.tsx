@@ -3,6 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { analytics } from '../apps/web/src/analytics/service';
+import { crewPeopleApi } from '../apps/web/src/api/crew-people';
 import BillingPage from '../apps/web/src/billing/BillingPage';
 import { billingRoute } from '../apps/web/src/billing/route';
 import {
@@ -56,11 +57,12 @@ describe('choosing a plan', () => {
     open(client, '/billing');
     const lead = await screen.findByRole('button', { name: /Команда/u, pressed: false });
     fireEvent.click(lead);
-    const more = screen.getByRole('button', { name: 'Більше помічників' });
+    const more = screen.getByRole('button', { name: 'Більше людей' });
     fireEvent.click(more);
     fireEvent.click(screen.getByRole('button', { name: /^Далі/u }));
     await waitFor(() => expect(address()).toContain('plan=lead'));
-    expect(address()).toContain('helpers=1');
+    // One more of a team is a whole place, and the address says it as it always did.
+    expect(address()).toContain('buyers=3');
     expect(await screen.findByRole('heading', { name: 'Оплата' })).toBeTruthy();
   });
 
@@ -68,7 +70,7 @@ describe('choosing a plan', () => {
     const track = vi.spyOn(analytics, 'track');
     open(fakeBilling(), '/billing?new=1&plan=lead');
     const next = await screen.findByRole('button', { name: /^Далі/u });
-    fireEvent.click(screen.getByRole('button', { name: 'Більше помічників' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Більше людей' }));
     fireEvent.click(next);
     await screen.findByRole('heading', { name: 'Оплата' });
     expect(track.mock.calls.filter(([name]) => name === 'billing_screen_viewed')).toEqual([
@@ -79,7 +81,7 @@ describe('choosing a plan', () => {
 
   it('says the storage in gigabytes, not as a place on the slider', async () => {
     open(fakeBilling(), '/billing');
-    fireEvent.click(await screen.findByRole('button', { name: 'Більше сховища' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Більше пам’яті' }));
     await waitFor(() =>
       expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe('10\u00a0ГБ')
     );
@@ -88,17 +90,62 @@ describe('choosing a plan', () => {
   it('comes back from the order to the plan as it was left', async () => {
     open(fakeBilling(), '/billing');
     fireEvent.click(await screen.findByRole('button', { name: /Команда/u, pressed: false }));
-    fireEvent.click(screen.getByRole('button', { name: 'Більше помічників' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Більше людей' }));
     fireEvent.click(screen.getByRole('button', { name: /^Далі/u }));
     await screen.findByRole('heading', { name: 'Оплата' });
     // The address before the order keeps the choice, for «Назад» of the browser too.
     fireEvent.click(screen.getByRole('button', { name: /^Назад/u }));
-    await waitFor(() => expect(address()).toContain('helpers=1'));
+    await waitFor(() => expect(address()).toContain('buyers=3'));
     expect(address()).not.toContain('screen=order');
     expect(await screen.findByRole('button', { name: /Команда/u, pressed: true })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Далі/u }));
     await screen.findByRole('heading', { name: 'Оплата' });
-    expect(address()).toContain('helpers=1');
+    expect(address()).toContain('buyers=3');
+  });
+
+  it('counts people, whatever each of them brings to the plan', async () => {
+    open(fakeBilling(), '/billing');
+    const chosen = (await screen.findByRole('button', { name: /Соло/u, pressed: true })).closest(
+      'section'
+    )!;
+    expect(within(chosen).getByText('1 людина')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Більше людей' }));
+    expect(within(chosen).getByText('2 людини')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Далі/u }));
+    await waitFor(() => expect(address()).toContain('helpers=1'));
+    expect(document.body.textContent).not.toMatch(/баєр|помічник|сховищ/iu);
+  });
+
+  it('adds to a plan that stays with no payment, and offers no other instead', async () => {
+    const stays = { planCode: 'lead', buyers: 4, source: 'manual', monthCents: null } as const;
+    const plan = billingSubscription({
+      ...stays,
+      endsOn: '2099-12-31',
+      daysLeft: 9999,
+      stays: true
+    });
+    const client = fakeBilling(
+      billingOverview({
+        spaces: [{ id: BILLING_SPACE, name: 'Goor', storage: true, subscription: plan }]
+      })
+    );
+    const buy = vi.spyOn(crewPeopleApi, 'buy').mockResolvedValue({ role: 'none' });
+    // Asked for the plans, the page still shows what there is.
+    open(client, `/billing?space=${BILLING_SPACE}&view=plans`);
+    expect(await screen.findByText('Команда, 4 людини')).toBeTruthy();
+    expect(screen.queryByText(/2099|9\s?999/u)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Продовжити|Змінити тариф)/u })).toBeNull();
+    const person = screen.getByRole('button', { name: /^Докупити: \+1 людина, \+30/u });
+    await act(async () => fireEvent.click(person));
+    await act(async () => fireEvent.click(person));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: /^Докупити: \+10/u }))
+    );
+    expect(buy.mock.calls).toEqual([
+      [BILLING_SPACE, { people: 5, gb: 150 }],
+      [BILLING_SPACE, { people: 6, gb: 180 }],
+      [BILLING_SPACE, { people: 6, gb: 190 }]
+    ]);
   });
 
   it('offers a space whose plan ended the plan it had, not the recommended one', async () => {
@@ -371,7 +418,7 @@ describe('the order', () => {
     for (const storage of [true, false]) {
       open(fakeBilling(billingOverview({ spaces: spaces(storage) })), '/billing');
       await screen.findByText('Goor');
-      expect(screen.queryAllByText('Сховище').length > 0).toBe(storage);
+      expect(screen.queryAllByText('Пам’ять').length > 0).toBe(storage);
       cleanup();
       open(
         fakeBilling(billingOverview({ spaces: spaces(storage) })),

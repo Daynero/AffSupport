@@ -10,9 +10,11 @@ import {
 } from '@video-compressor/shared';
 import type { BillingClient } from '../api/billing';
 import type { BillingTrialClient } from '../api/billing-trial';
+import { crewPeopleApi, type CrewAmount, type CrewPeopleClient } from '../api/crew-people';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Alert, Badge, Button, Card, Skeleton, type UiColor } from '../components/ui/index';
 import { useI18n, type TranslationKey } from '../i18n';
+import { teamErrorMessageFor } from '../team/errors';
 import { formatTariffDay } from '../team/tariffs/format';
 import {
   addedText,
@@ -35,6 +37,8 @@ const ENDING_DAYS = 5;
 /** The days a space stays open after its plan. */
 const GRACE_DAYS = 3;
 const STORAGE_PACKS = [10, 50, 200];
+/** Room is added to a plan that stays by this much. */
+const GB_STEP = 10;
 const DAY_MS = 86_400_000;
 
 /** The day a moment falls on where plans are counted: a payment at 01:50 is of that night. */
@@ -107,12 +111,14 @@ export function SpacesScreen({
                   <strong>{space.name}</strong>{' '}
                   {onTrial(overview, space.subscription) && <TrialBadge />}
                   <span className="billing-quiet billing-under">
-                    {space.subscription
-                      ? t('billingPlanUntil', {
-                          plan: planTitle(language, space.subscription.planCode),
-                          date: formatTariffDay(space.subscription.endsOn, language)
-                        })
-                      : t('billingNoPlan')}
+                    {!space.subscription
+                      ? t('billingNoPlan')
+                      : space.subscription.stays
+                        ? planTitle(language, space.subscription.planCode)
+                        : t('billingPlanUntil', {
+                            plan: planTitle(language, space.subscription.planCode),
+                            date: formatTariffDay(space.subscription.endsOn, language)
+                          })}
                   </span>
                 </>
               }
@@ -142,7 +148,9 @@ export function SpaceScreen({
   plan,
   client,
   trial,
+  crew = crewPeopleApi,
   onOverview,
+  onChanged,
   onGo,
   onNewSpace
 }: {
@@ -152,6 +160,9 @@ export function SpaceScreen({
   plan: BillingSubscription;
   client: BillingClient;
   trial: BillingTrialClient;
+  crew?: Pick<CrewPeopleClient, 'buy'>;
+  /** The plan has more in it than the page knows. */
+  onChanged: () => void;
   /** The page as the server has it after the days were moved. */
   onOverview: (overview: BillingOverview) => void;
   onGo: Go;
@@ -162,7 +173,7 @@ export function SpaceScreen({
   const id = space?.id ?? null;
   const known = billingPlan(overview.catalog, plan.planCode);
   const tried = onTrial(overview, plan);
-  const ending = plan.daysLeft <= ENDING_DAYS && !plan.next;
+  const ending = !plan.stays && plan.daysLeft <= ENDING_DAYS && !plan.next;
   const cells = (known?.cells ?? 0) * plan.buyers + overview.catalog.helper.cells * plan.helpers;
   const extend = known && !plan.next && (
     <Button
@@ -222,33 +233,37 @@ export function SpaceScreen({
             <h2 className="billing-subtitle">
               {termsText(language, plan)} {tried && <TrialBadge />}
             </h2>
-            <p className="billing-quiet">
-              {t('billingUntil', { date: formatTariffDay(plan.endsOn, language) })}
-              {plan.active && plan.daysLeft > 0
-                ? ` · ${t('billingLeft', { days: counted(language, 'day', plan.daysLeft) })}`
-                : ''}
-              {plan.next
-                ? ` · ${t('billingThen', {
-                    plan: termsText(language, plan.next),
-                    date: formatTariffDay(plan.next.startsOn, language)
-                  })}`
-                : ''}
-            </p>
+            {!plan.stays && (
+              <p className="billing-quiet">
+                {t('billingUntil', { date: formatTariffDay(plan.endsOn, language) })}
+                {plan.active && plan.daysLeft > 0
+                  ? ` · ${t('billingLeft', { days: counted(language, 'day', plan.daysLeft) })}`
+                  : ''}
+                {plan.next
+                  ? ` · ${t('billingThen', {
+                      plan: termsText(language, plan.next),
+                      date: formatTariffDay(plan.next.startsOn, language)
+                    })}`
+                  : ''}
+              </p>
+            )}
           </div>
-          <div className="billing-actions">
-            <Button
-              variant="outline"
-              color="neutral"
-              onClick={() => onGo({ screen: 'plans', space: id })}
-            >
-              {t('billingChangePlan')}
-            </Button>
-            {!ending && extend}
-          </div>
+          {!plan.stays && (
+            <div className="billing-actions">
+              <Button
+                variant="outline"
+                color="neutral"
+                onClick={() => onGo({ screen: 'plans', space: id })}
+              >
+                {t('billingChangePlan')}
+              </Button>
+              {!ending && extend}
+            </div>
+          )}
         </div>
         <dl className="billing-rows">
           {(space?.storage ?? true) && (
-            <Row name={t('billingStorage')}>
+            <Row name={t('billingMemory')}>
               {storageText(language, billingStorageTotal(overview.catalog, plan))}
             </Row>
           )}
@@ -265,14 +280,28 @@ export function SpaceScreen({
       </Card>
       {plan.active && known?.addons && (
         <div className="billing-add">
-          <AddToPlan
-            key={JSON.stringify(plan)}
-            client={client}
-            space={id}
-            plan={plan}
-            storage={space?.storage ?? true}
-            onGo={onGo}
-          />
+          {plan.stays && id ? (
+            <TakeMore
+              home={id}
+              has={{
+                people: plan.buyers + plan.helpers,
+                gb: billingStorageTotal(overview.catalog, plan)
+              }}
+              personGb={known.storageGb}
+              crew={crew}
+              onTaken={onChanged}
+            />
+          ) : (
+            <AddToPlan
+              key={JSON.stringify(plan)}
+              client={client}
+              space={id}
+              plan={plan}
+              storage={space?.storage ?? true}
+              team={known.buyersMax > known.buyersMin}
+              onGo={onGo}
+            />
+          )}
           {!tried && (
             <Card as="section">
               <h2 className="billing-subtitle">{t('billingAddCells')}</h2>
@@ -307,12 +336,11 @@ export function SpaceScreen({
 /** What can be added, each as the whole the plan will have: that is what the server is asked for. */
 export function additions(
   plan: Pick<BillingSubscription, 'buyers' | 'helpers' | 'storageGb'>,
-  storage = true
+  { storage, team }: { storage: boolean; team: boolean }
 ) {
   const none = { buyers: 0, helpers: 0, storageGb: 0 };
   return [
-    { ...none, buyers: 1 },
-    { ...none, helpers: 1 },
+    { ...none, [team ? 'buyers' : 'helpers']: 1 },
     ...(storage ? STORAGE_PACKS : []).map(storageGb => ({ ...none, storageGb }))
   ].map(name => ({
     name,
@@ -331,17 +359,20 @@ function AddToPlan({
   space,
   plan,
   storage,
+  team,
   onGo
 }: {
   client: BillingClient;
   space: string | null;
   plan: BillingSubscription;
   storage: boolean;
+  /** One more person is a whole place of a team. */
+  team: boolean;
   onGo: Go;
 }) {
   const { t, language } = useI18n();
   const [prices, setPrices] = useState<(number | null)[] | null>(null);
-  const [offers] = useState(() => additions(plan, storage));
+  const [offers] = useState(() => additions(plan, { storage, team }));
   useEffect(() => {
     let active = true;
     void Promise.all(
@@ -384,6 +415,75 @@ function AddToPlan({
         </dl>
       ) : (
         <Skeleton shape="row" count={3} label={t('loading')} />
+      )}
+    </Card>
+  );
+}
+
+/** More of a plan that has no last day: a place and room are taken at once, and nothing is paid. */
+function TakeMore({
+  home,
+  has,
+  personGb,
+  crew,
+  onTaken
+}: {
+  home: string;
+  has: CrewAmount;
+  /** What one more person brings with them. */
+  personGb: number;
+  crew: Pick<CrewPeopleClient, 'buy'>;
+  onTaken: () => void;
+}) {
+  const { t, language } = useI18n();
+  const [taking, setTaking] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // What the server answered is newer than the page, until the page is read again.
+  const [now, setNow] = useState(has);
+  useEffect(() => setNow({ people: has.people, gb: has.gb }), [has.people, has.gb]);
+  const more = [
+    { people: 1, gb: personGb, name: { buyers: 1, helpers: 0, storageGb: personGb } },
+    { people: 0, gb: GB_STEP, name: { buyers: 0, helpers: 0, storageGb: GB_STEP } }
+  ];
+  const take = async (name: string, add: CrewAmount) => {
+    setTaking(name);
+    setProblem(null);
+    try {
+      const plan = { people: now.people + add.people, gb: now.gb + add.gb };
+      await crew.buy(home, plan);
+      setNow(plan);
+    } catch (error) {
+      setProblem(teamErrorMessageFor(error, t));
+    }
+    setTaking(null);
+    onTaken();
+  };
+  return (
+    <Card as="section">
+      <h2 className="billing-subtitle">{t('billingAddMore')}</h2>
+      <dl className="billing-rows">
+        {more.map(({ name, ...add }) => {
+          const text = addedText(language, name);
+          return (
+            <Row key={text} strong name={text}>
+              <Button
+                variant="outline"
+                color="neutral"
+                aria-label={`${t('billingTake')}: ${text}`}
+                loading={taking === text}
+                disabled={taking !== null}
+                onClick={() => void take(text, add)}
+              >
+                {t('billingTake')}
+              </Button>
+            </Row>
+          );
+        })}
+      </dl>
+      {problem && (
+        <Alert color="error" live="alert">
+          {problem}
+        </Alert>
       )}
     </Card>
   );

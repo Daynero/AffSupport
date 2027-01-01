@@ -80,10 +80,10 @@ describe('billing numbers', () => {
     expect(money('uk', 6950)).toBe('$69,50');
     expect(money('en', 7000)).toBe('$70');
     expect(storageText('uk', 1500)).toBe('1,5\u00a0ТБ');
-    expect(['1', '3', '5'].map(n => counted('uk', 'helper', Number(n)))).toEqual([
-      '1 помічник',
-      '3 помічники',
-      '5 помічників'
+    expect(['1', '3', '5'].map(n => counted('uk', 'person', Number(n)))).toEqual([
+      '1 людина',
+      '3 людини',
+      '5 людей'
     ]);
   });
   it('leaves the provider a sum it takes', () => {
@@ -92,9 +92,15 @@ describe('billing numbers', () => {
     expect(bonusPart(1050, 1000, 1000)).toBe(0);
   });
   it('asks for what the plan will have, not for what is added', () => {
-    const offers = additions({ buyers: 3, helpers: 2, storageGb: 50 });
+    const has = { buyers: 3, helpers: 2, storageGb: 50 };
+    const offers = additions(has, { storage: true, team: true });
     expect(offers[0]!.order).toEqual({ kind: 'adjust', buyers: 4, helpers: 2, storageGb: 50 });
-    expect(offers[2]!.order).toEqual({ kind: 'adjust', buyers: 3, helpers: 2, storageGb: 60 });
+    expect(offers[1]!.order).toEqual({ kind: 'adjust', buyers: 3, helpers: 2, storageGb: 60 });
+    // One more person of a plan for one is not a place of a team.
+    const alone = additions({ ...has, buyers: 1 }, { storage: false, team: false });
+    expect(alone.map(offer => offer.order)).toEqual([
+      { kind: 'adjust', buyers: 1, helpers: 3, storageGb: 50 }
+    ]);
   });
   it('counts the open days after a plan', () => {
     const at = (day: string) => new Date(`${day}T10:00:00Z`);

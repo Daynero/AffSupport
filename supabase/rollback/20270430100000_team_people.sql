@@ -128,6 +128,36 @@ AS $function$
   ), 0);
 $function$;
 
+CREATE OR REPLACE FUNCTION private.billing_subscription_json(p_tariff space_tariffs)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select jsonb_build_object(
+    'planCode', p_tariff.plan_code,
+    'buyers', plan.base_seats + p_tariff.extra_seats - p_tariff.helper_seats,
+    'helpers', p_tariff.helper_seats,
+    'storageGb', p_tariff.extra_storage_gb,
+    'source', p_tariff.source,
+    'monthCents', private.billing_month_cents(
+      p_tariff.plan_code, p_tariff.extra_seats, p_tariff.helper_seats, p_tariff.extra_storage_gb),
+    'endsOn', coalesce(later.current_ends_on, p_tariff.ends_on)::text,
+    'daysLeft', greatest(0, coalesce(later.current_ends_on, p_tariff.ends_on) - private.kyiv_today()),
+    'active', p_tariff.ends_on >= private.kyiv_today(),
+    'next', case when later.tariff_id is not null then jsonb_build_object(
+      'planCode', later.plan_code,
+      'buyers', later_plan.base_seats + later.extra_seats - later.helper_seats,
+      'helpers', later.helper_seats,
+      'storageGb', later.storage_gb,
+      'startsOn', (later.current_ends_on + 1)::text,
+      'endsOn', p_tariff.ends_on::text) end)
+  from public.tariff_plans as plan
+  left join private.billing_scheduled as later on later.tariff_id = p_tariff.id
+  left join public.tariff_plans as later_plan on later_plan.code = later.plan_code
+  where plan.code = p_tariff.plan_code;
+$function$;
+
 CREATE OR REPLACE FUNCTION private.billing_terms(p_user uuid, p_team uuid, p_kind text, p_plan text, p_buyers integer, p_helpers integer, p_storage_gb integer, p_period text, p_cells integer, OUT reason text, OUT tariff_id uuid, OUT plan_code text, OUT extra_seats integer, OUT helper_seats integer, OUT storage_gb integer, OUT months integer, OUT cells integer, OUT basis text, OUT next_before text, OUT price_cents integer, OUT credit_cents integer, OUT credit_days integer, OUT amount_cents integer, OUT starts text, OUT starts_on date, OUT ends_on date, OUT lost_days integer)
  RETURNS record
  LANGUAGE plpgsql

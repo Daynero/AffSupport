@@ -458,6 +458,11 @@ $t$,
 $t$(private.crew_held(p_team) or private.crew_plan_of(p_team) is not null
     or private.crew_stays(p_team)) then
 $t$);
+  -- The page of paying has nothing to say of its last day either.
+  perform pg_temp.people_edit('private.billing_subscription_json(public.space_tariffs)',
+    $t$    'active', p_tariff.ends_on$t$,
+    $t$    'stays', exists (select 1 from private.crew_standing as s where s.tariff_id = p_tariff.id),
+    'active', p_tariff.ends_on$t$);
   -- The days of a plan stand by the team it is in, and not by the switch alone.
   perform pg_temp.people_edit('private.crew_rest(uuid,date)',
     $t$  if not (select b.crew_days_stand from private.billing_settings as b where b.id) then$t$,

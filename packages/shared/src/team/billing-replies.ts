@@ -76,6 +76,8 @@ export interface BillingSubscription extends BillingTerms {
   endsOn: string;
   daysLeft: number;
   active: boolean;
+  /** It has no last day, and more of it is taken with no payment. */
+  stays?: true;
   /** A cheaper plan bought ahead: it takes this one's place on `startsOn`. */
   next: (BillingTerms & { startsOn: string; endsOn: string }) | null;
 }
@@ -191,6 +193,7 @@ function parseSubscription(value: unknown): BillingSubscription | null {
     endsOn: value.endsOn,
     daysLeft: int(value.daysLeft) ? value.daysLeft : 0,
     active: value.active === true,
+    ...(value.stays === true ? { stays: true as const } : {}),
     next:
       later && laterTerms && day(later.startsOn) && day(later.endsOn)
         ? { ...laterTerms, startsOn: later.startsOn, endsOn: later.endsOn }
