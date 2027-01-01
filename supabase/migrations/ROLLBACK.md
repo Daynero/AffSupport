@@ -8682,6 +8682,15 @@ their owner may have.
 ## 20270430120000 — the way out of a closed space, for its owner
 
 Adds five functions and changes lines in `public.get_space_removal_preview`, `public.delete_space`,
-`public.get_my_space_access` and `private.crew_back`; no row changes. To take it out, put the space-storage function and the web of before it back first, then run
+`public.get_my_space_access` and `private.crew_back`; no row changes. To take it out, put the space-storage
+function and the web of before it back first, then run
 `supabase/rollback/20270430120000_closed_space_exit.sql`. Files and spaces deleted meanwhile stay deleted; a
 space can still be brought back for its week.
+
+## 20270501100000 — Vady: the heartbeat reads the end of the cron journal
+
+Changes one read in `private.vady_heartbeat`: the last three runs of `soty-vady-checks` are looked for from
+the newest run back, among the last 10 000, not in the whole of `cron.job_run_details`. No row, schedule or
+grant changes, and nothing in the schema `cron`. To take it out, run
+`supabase/rollback/20270501100000_vady_heartbeat_reads_the_journal_tail.sql`: on a busy disk the heartbeat can then run
+into its 15 s again and say nothing.
