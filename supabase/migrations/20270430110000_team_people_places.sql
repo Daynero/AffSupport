@@ -1,16 +1,37 @@
 -- The people of a «Team» plan, after the review of 20270430100000.
 --
--- * A space made for a place is the place's alone: it gives its owner no allowance, takes none away, and off
---   the team it is closed like any space without a plan. One that no team holds is taken again, and not one more made.
+-- * A space made for a place is the place's alone: it gives its owner no allowance, and off the team it is
+--   closed like any space without a plan, and is not counted among the spaces its owner may have.
+--   One left like that is taken again while its files fit into the place; three at most are left behind.
 -- * Who said yes and was short of room comes in when the head gives it only while the space is still theirs.
--- * As many people work in the space of the head as its plan was bought for; a plan that stays says it itself.
+-- * As many people work in the space of the head as its plan was bought for, until the head says fewer; a plan
+--   that stays says it itself.
 -- * What a space will be off the team is told in one place, to the person and to the head.
 -- * The journal of the head's space does not tell the address of somebody who has not come.
 --
--- Functions only, no row and no table. Reverse: supabase/rollback/20270430110000_team_people_places.sql.
+-- Functions, and one column that may be empty now. Reverse: supabase/rollback/20270430110000_team_people_places.sql.
 
 set local lock_timeout = '250ms';
+
+-- Never waits with the reads of the teams behind it: takes the table at once, or tries again.
+do $locks$
+begin
+  for attempt in 1..200 loop
+    begin
+      lock table private.crew_spaces in access exclusive mode nowait;
+      return;
+    exception when lock_not_available then
+      perform pg_sleep(0.05);
+    end;
+  end loop;
+  raise lock_not_available using message = 'canceling statement due to lock timeout';
+end
+$locks$;
 set local transaction_timeout = '5s';
+
+-- Empty while the head has said nothing. What stands there is the number 20270430100000 wrote by itself.
+alter table private.crew_spaces alter column own_members drop not null, alter column own_members drop default;
+update private.crew_spaces as c set own_members = null where c.own_members = 50;
 
 -- The space a person said yes with, while their yes still holds: live, theirs, and in no team.
 create function private.crew_waiting(p_place uuid) returns uuid
@@ -46,13 +67,50 @@ language sql stable security definer set search_path = '' as $$
    where t.id = p_team;
 $$;
 
+-- The spaces made for the places of a person that no team holds now, and that have had no plan of their own.
+create function private.crew_left(p_user uuid) returns table (team_id uuid, used_gb integer)
+language sql stable security definer set search_path = '' as $$
+  select t.id, b.used_gb
+    from public.teams as t cross join lateral private.crew_brings(t.id) as b
+   where t.owner_id = p_user and t.status = 'active' and not t.storage_pilot and private.space_home(t.id) is null
+     and exists (select 1 from private.space_create_requests as r
+                  where r.team_id = t.id and r.actor_id = p_user and starts_with(r.idempotency_key, 'crew-place-'))
+     and not exists (select 1 from public.space_tariffs as own where own.team_id = t.id);
+$$;
+
+-- How many spaces a person has of those Soty lets them have. Closed since a team let it go, one is not among them.
+create or replace function private.r2_spaces_owned(p_user uuid) returns integer
+language sql stable security definer set search_path = '' as $$
+  select count(*)::integer from public.teams as t
+   where t.owner_id = p_user and t.storage_backend = 'r2' and t.status = 'active'
+     and (private.team_workspace_allowed(t.id)
+       or t.id not in (select l.team_id from private.crew_left(p_user) as l));
+$$;
+
+-- Not counted, they could be brought back from the trash without end: here too there are three at most.
+do $restore$
+declare
+  d text := pg_get_functiondef('public.restore_space(uuid)'::regprocedure);
+  was text := $t$if is_r2 and private.r2_spaces_owned(actor) >= private.r2_space_limit(actor) then$t$;
+begin
+  if array_length(string_to_array(d, was), 1) <> 2 then
+    raise exception 'restore_space is not the body this migration knows';
+  end if;
+  execute replace(d, was, $t$if is_r2 and (private.r2_spaces_owned(actor) >= private.r2_space_limit(actor)
+      or ((select count(*) from private.crew_left(actor)) >= 3
+        and exists (select 1 from private.space_create_requests as r
+                     where r.team_id = p_team and starts_with(r.idempotency_key, 'crew-place-')))) then$t$);
+end
+$restore$;
+
 create or replace function private.team_seat_limit(p_team uuid) returns integer
 language sql stable security definer set search_path = '' as $$
   select case
     when share.members is not null then share.members
     when own.seats is null then null
     when private.crew_leads(p_team) then (
-      select case when private.crew_stays(p_team) then c.own_members else least(c.own_members, own.seats) end
+      select case when private.crew_stays(p_team) then coalesce(c.own_members, greatest(50, least(1000, own.seats)))
+                  else least(c.own_members, own.seats) end
         from private.crew_spaces as c where c.team_id = p_team)
     else own.seats end
     from (select private.team_own_seat_limit(p_team) as seats) as own
@@ -147,7 +205,8 @@ begin
   end if;
   if p_place = p_home then perform private.crew_begin(p_home, me); end if;
   select case when p_place = p_home then private.crew_own_gb(p_home) else place.gb end,
-         case when p_place = p_home then (select c.own_members from private.crew_spaces as c where c.team_id = p_home)
+         case when p_place = p_home
+              then (select coalesce(c.own_members, 1000) from private.crew_spaces as c where c.team_id = p_home)
               else place.members end into had, worked;
   select * into has from private.crew_brings(case when p_place = p_home then p_home else place.team_id end);
   select greatest(0, free.gb) into room from private.crew_free(p_home) as free;
@@ -169,7 +228,7 @@ begin
     end if;
   end if;
   if p_place = p_home then
-    update private.crew_spaces as c set own_gb = coalesce(p_gb, had), own_members = coalesce(p_members, worked)
+    update private.crew_spaces as c set own_gb = coalesce(p_gb, had), own_members = coalesce(p_members, c.own_members)
      where c.team_id = p_home;
   else
     update private.crew_shares as s
@@ -198,7 +257,8 @@ end;
 $$;
 
 -- A space for whoever comes without one, or wants another for this team. The same press twice is one space,
--- and so is the next invitation while no team holds it. Nobody's allowance is touched: the place gives the room.
+-- and so is the next invitation while no team holds it and the place has room for its files: the emptiest one.
+-- With three left behind no more are made. Nobody's allowance is touched: the place gives the room.
 create or replace function private.crew_new_space(p_user uuid, p_place uuid) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -212,10 +272,10 @@ begin
     raise exception 'AUTH_REQUIRED' using errcode = '28000';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('space-create:' || p_user::text, 0));
-  select t.id into made from private.space_create_requests as r
-    join public.teams as t on t.id = r.team_id and t.status = 'active' and t.owner_id = p_user
-   where r.actor_id = p_user and starts_with(r.idempotency_key, 'crew-place-') and private.space_home(t.id) is null
-   order by r.idempotency_key = key desc, t.created_at, t.id limit 1;
+  select l.team_id into made from private.crew_left(p_user) as l
+   where l.used_gb <= (select s.gb from private.crew_shares as s where s.id = p_place)
+      or (select count(*) from private.crew_left(p_user)) >= 3
+   order by l.used_gb, l.team_id limit 1;
   if made is not null then return made; end if;
   made := private.create_guest_space(p_user);
   if made is not null then return made; end if;
@@ -289,5 +349,6 @@ begin
 end;
 $$;
 
+revoke all on function private.crew_left(uuid) from public, anon, authenticated, service_role;
 revoke all on function private.crew_waiting(uuid) from public, anon, authenticated, service_role;
 revoke all on function private.crew_back(uuid) from public, anon, authenticated, service_role;

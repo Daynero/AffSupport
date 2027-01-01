@@ -1,8 +1,47 @@
 -- Takes 20270430110000 back: the functions as 20270430100000 left them, with what the review found in them.
--- No row changes, and a space made meanwhile stays as it is. Run it before 20270430100000_team_people.sql.
+-- A space made meanwhile stays as it is. Run it before 20270430100000_team_people.sql.
 begin;
 set local lock_timeout = '250ms';
+
+-- Never waits with the reads of the teams behind it: takes the table at once, or tries again.
+do $locks$
+begin
+  for attempt in 1..200 loop
+    begin
+      lock table private.crew_spaces in access exclusive mode nowait;
+      return;
+    exception when lock_not_available then
+      perform pg_sleep(0.05);
+    end;
+  end loop;
+  raise lock_not_available using message = 'canceling statement due to lock timeout';
+end
+$locks$;
 set local transaction_timeout = '5s';
+
+update private.crew_spaces as c set own_members = 50 where c.own_members is null;
+alter table private.crew_spaces alter column own_members set default 50, alter column own_members set not null;
+
+create or replace function private.r2_spaces_owned(p_user uuid) returns integer
+language sql stable security definer set search_path = '' as $$
+  select count(*)::integer from public.teams t
+  where t.owner_id = p_user and t.storage_backend = 'r2' and t.status = 'active';
+$$;
+
+do $restore$
+declare
+  d text := pg_get_functiondef('public.restore_space(uuid)'::regprocedure);
+  was text := $t$if is_r2 and (private.r2_spaces_owned(actor) >= private.r2_space_limit(actor)
+      or ((select count(*) from private.crew_left(actor)) >= 3
+        and exists (select 1 from private.space_create_requests as r
+                     where r.team_id = p_team and starts_with(r.idempotency_key, 'crew-place-')))) then$t$;
+begin
+  if array_length(string_to_array(d, was), 1) <> 2 then
+    raise exception 'restore_space is not the body 20270430110000 left';
+  end if;
+  execute replace(d, was, $t$if is_r2 and private.r2_spaces_owned(actor) >= private.r2_space_limit(actor) then$t$);
+end
+$restore$;
 
 create or replace function private.team_seat_limit(p_team uuid) returns integer
 language sql stable security definer set search_path = '' as $$
@@ -222,5 +261,6 @@ end;
 $$;
 
 drop function private.crew_waiting(uuid);
+drop function private.crew_left(uuid);
 drop function private.crew_back(uuid);
 commit;

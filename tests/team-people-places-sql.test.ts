@@ -205,6 +205,133 @@ describe('a space made for a place', () => {
   });
 });
 
+describe('a space that a team let go', () => {
+  let made = 0;
+  const create = (user: string) => {
+    made += 1;
+    return refusal(
+      db.root('select public.service_create_r2_space_v2($1, $2, $3)', [
+        user,
+        `Own ${made}`,
+        `own-space-${String(made).padStart(12, '0')}`
+      ])
+    );
+  };
+  const owned = (user: string) => value<number>('private.r2_spaces_owned($1)', [user]);
+  const open = (user: string) =>
+    count(
+      "public.teams where owner_id = $1 and status = 'active' and private.team_workspace_allowed(id)",
+      [user]
+    );
+  const restore = (user: string, team: string) =>
+    refusal(db.asUser(user, 'select * from public.restore_space($1)', [team]));
+  /** In, with so many gigabytes of files, and out again. */
+  async function stay(user: string, gb: number, files = gb) {
+    const h = await standing();
+    const came = await accept(user, await invite(h, user, gb));
+    if (came.state === 'in') {
+      await fill(came.team, files);
+      await leave(user, came.team);
+    }
+    return came;
+  }
+
+  it('does not stand in the way of the spaces its person may have', async () => {
+    for (const spaces of [1, 2]) {
+      const me = await person();
+      await pilot(me, 100, spaces);
+      for (let i = 0; i < 3; i += 1) await stay(me, 30);
+      expect([await owned(me), await open(me)]).toEqual([0, 0]);
+      for (let i = 0; i < spaces; i += 1) expect(await create(me)).toBe('no error');
+      expect(await create(me)).toContain('SPACE_LIMIT_REACHED');
+      // Round and round it opens nothing more.
+      for (let i = 0; i < 3; i += 1) await stay(me, 30);
+      expect(await create(me)).toContain('SPACE_LIMIT_REACHED');
+      expect([await owned(me), await open(me)]).toEqual([spaces, spaces]);
+    }
+  });
+
+  it('is one of them in a team, with a plan of its own, and with another person', async () => {
+    const me = await person();
+    const h = await standing();
+    const { team } = await accept(me, await invite(h, me));
+    expect(await owned(me)).toBe(1);
+    await leave(me, team);
+    expect(await owned(me)).toBe(0);
+    await plan(team, me, 30, 0, 'solo');
+    expect([await allowed(team), await owned(me)]).toEqual([true, 1]);
+    // And it is theirs: a new one is asked for, and this one is not taken into a team for it.
+    expect((await accept(me, await invite(h, me))).team).not.toBe(team);
+    expect(await inTeam(team)).toBeNull();
+
+    const giver = await person();
+    const taker = await person();
+    const given = (await stay(giver, 30)).team;
+    await db.root(
+      "insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'admin')",
+      [given, taker]
+    );
+    await db.root('update public.teams set owner_id = $2 where id = $1', [given, taker]);
+    expect([await owned(giver), await owned(taker)]).toEqual([0, 1]);
+  });
+
+  it('opens with one plan, and that plan opens nothing else', async () => {
+    const me = await person();
+    const { team } = await stay(me, 30);
+    await db.root(
+      `insert into public.space_tariffs (owner_email, owner_id, plan_code, ends_on, source, claimed_at)
+       select u.email, u.id, 'lead', private.kyiv_today() + 30, 'manual', now() from auth.users as u where u.id = $1`,
+      [me]
+    );
+    expect(await create(me)).toBe('no error');
+    expect(await restore(me, team)).toBe('no error');
+    expect([await allowed(team), await open(me)]).toEqual([false, 1]);
+    expect(await create(me)).toContain('SPACE_LIMIT_REACHED');
+  });
+
+  it('comes back from the trash closed, and three of them at most', async () => {
+    const me = await person();
+    const h = await standing();
+    const gone: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const { team } = await accept(me, await invite(h, me));
+      await asPerson(me, 'public.delete_space($1)', [team]);
+      gone.push(team);
+    }
+    expect(new Set(gone).size).toBe(5);
+    const said = [];
+    for (const team of gone) said.push(await restore(me, team));
+    expect(said.map(text => /SPACE_LIMIT_REACHED/.exec(text)?.[0] ?? text)).toEqual([
+      'no error',
+      'no error',
+      'no error',
+      'SPACE_LIMIT_REACHED',
+      'SPACE_LIMIT_REACHED'
+    ]);
+    expect([await owned(me), await open(me)]).toEqual([0, 0]);
+  });
+
+  it('is taken again while its files fit into the place, and else it is a new one', async () => {
+    const me = await person();
+    const first = await stay(me, 60, 50);
+    const second = await stay(me, 30, 20);
+    expect([second.state, second.team === first.team]).toEqual(['in', false]);
+    // «New» is the emptiest there is; what does not fit is not offered.
+    expect((await stay(me, 60, 20)).team).toBe(second.team);
+    expect((await stay(me, 30, 30)).team).toBe(second.team);
+    expect(await count('public.teams where owner_id = $1', [me])).toBe(2);
+  });
+
+  it('is left behind three times at most, however small the next places are', async () => {
+    const me = await person();
+    const came = [];
+    for (const gb of [60, 50, 40, 30, 20]) came.push(await stay(me, gb));
+    expect(came.map(one => one.state)).toEqual(['in', 'in', 'in', 'waits', 'waits']);
+    expect(came[3]!.team).toBe(came[2]!.team);
+    expect(await count('public.teams where owner_id = $1', [me])).toBe(3);
+  });
+});
+
 describe('whoever came with the first space of their own', () => {
   it('still reads, downloads and deletes their files off the team', async () => {
     await db.root('update private.guest_space_settings set enabled = true');
@@ -296,6 +423,27 @@ describe('the space of the head', () => {
     expect((await limit(h, 5)).places[0]).toMatchObject({ members: 5 });
   });
 
+  it('has no fewer of them for the first invitation, and grows with its plan', async () => {
+    const user = await person();
+    const home = await space(user);
+    await plan(home, user, 300, 98);
+    const h = { user, home };
+    expect(await seats(home)).toBe(100);
+    await invite(h, await person());
+    expect(await seats(home)).toBe(100);
+    await db.root('update public.space_tariffs set extra_seats = 118 where team_id = $1', [home]);
+    expect(await seats(home)).toBe(120);
+    // What the head says stays said, and room given to it does not say anything of people.
+    expect((await limit(h, 50)).places[0]).toMatchObject({ members: 50, mostMembers: 120 });
+    await give(h, home, 40);
+    expect(await seats(home)).toBe(50);
+    const big = await standing(80);
+    expect(await seats(big.home)).toBe(80);
+    await give(big, big.home, 40);
+    expect(await seats(big.home)).toBe(80);
+    expect(await seats((await standing(5)).home)).toBe(50);
+  });
+
   it('says it itself when the plan stays', async () => {
     const h = await standing(5);
     expect((await limit(h, 1000)).places[0]).toMatchObject({ members: 1000, mostMembers: 1000 });
@@ -367,6 +515,11 @@ it('is taken out by its reverse and goes back in', async () => {
     await applyMigrationsAfter(fresh, BEFORE, NEXT);
     const now = await snapshotDatabase(fresh);
     expect(changes(was, now)).not.toEqual([]);
+    // What it stands on does not go from under it.
+    const under = readFileSync('supabase/rollback/20270430100000_team_people.sql', 'utf8');
+    expect(await refusal(fresh.db.exec(under))).toContain('TEAM_PEOPLE_PLACES_STAND');
+    await fresh.db.exec('rollback');
+    expect(changes(now, await snapshotDatabase(fresh))).toEqual([]);
     await fresh.db.exec(file('rollback'));
     expect(changes(was, await snapshotDatabase(fresh))).toEqual([]);
     await applyMigrationsAfter(fresh, BEFORE, NEXT);

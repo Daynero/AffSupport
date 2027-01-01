@@ -1,9 +1,18 @@
 -- Takes 20270430100000 back. A plan that stays is let go first, by hand and on purpose:
 --   select private.crew_standing_end(home_id) from private.crew_standing;
 -- and everybody leaves the team, or is taken back: a place does not fit into the table there was before.
--- Run it before supabase/rollback/20270423110000_team_shares.sql.
+-- Run it before supabase/rollback/20270423110000_team_shares.sql, and after 20270430110000_team_people_places.sql:
+-- it refuses while that one stands.
 begin;
 set local lock_timeout = '250ms';
+
+do $order$
+begin
+  if to_regprocedure('private.crew_waiting(uuid)') is not null then
+    raise exception 'TEAM_PEOPLE_PLACES_STAND';
+  end if;
+end
+$order$;
 
 -- Never waits with the reads of the spaces behind it: takes everything at once, or tries again.
 do $locks$

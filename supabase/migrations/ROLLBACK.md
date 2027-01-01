@@ -8672,8 +8672,9 @@ is a plan that stays or a place in any team.
 
 ## 20270430110000 — the places of a «Team» plan, after their review
 
-Replaces five functions of 20270430100000 and adds `private.crew_waiting` and `private.crew_back`; no table and
-no row changes. Run `supabase/rollback/20270430110000_team_people_places.sql` before the reverse of
-20270430100000. It brings back what the review found: an invitation answered with «a new space» writes
+Replaces six functions of 20270430100000 and adds `private.crew_waiting`, `private.crew_back` and
+`private.crew_left`. `private.r2_spaces_owned` and `public.restore_space` no longer count a space a team let go.
+`private.crew_spaces.own_members` may be empty: the head has said nothing, and the plan says it. Run `supabase/rollback/20270430110000_team_people_places.sql` before the reverse of 20270430100000. It brings back what the review found: an invitation answered with «a new space» writes
 `public.storage_r2_pilots`, so take it out only together with 20270430100000. Spaces made for places meanwhile
-stay as they are: off a team they are closed like any space without a plan.
+stay as they are: off a team they are closed like any space without a plan, and count again among the spaces
+their owner may have.
