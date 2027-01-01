@@ -208,6 +208,18 @@ describe('the owner of a space no plan opens', () => {
     expect((await files(c.user, c.team)).total).toBe(2);
   });
 
+  it('deletes every space of an owner whose plans all ran out, and keeps both plans', async () => {
+    const one = await closed();
+    const two = { user: one.user, ...(await filled(one.user)) };
+    for (const c of [one, two]) await own(c.team, c.user, 'lead', -4);
+    const plans = [await planOf(one.team), await planOf(two.team)];
+    expect(new Set(plans).size).toBe(2);
+    for (const c of [one, two]) expect(await remove(c.user, c.team)).toEqual([{ ok: true }]);
+    expect(
+      await count('public.space_tariffs where id = any($1) and team_id is null', [plans])
+    ).toBe(2);
+  });
+
   it('is told where the folder is when the files are on Google Drive', async () => {
     const user = await person();
     const [{ id: team }] = (await db.root<{ id: string }>(
