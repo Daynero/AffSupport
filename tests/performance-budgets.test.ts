@@ -794,6 +794,15 @@ const FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE = 351;
 // 111 905 to 111 966 B, the heaviest 61 B over. Allowed by the orchestrator (t10k): 11 + 61, no room added.
 const PACKAGE_190_SHARED_ALLOWANCE = 759;
 const PACKAGE_190_LAUNCH_ALLOWANCE = 72;
+// The people of a «Team» plan over the line (d81815c7a), 2027-01-01: the lead's list of people with its
+// forms, the page of an invitation at /join, and the words of both. MEASURED in CI (run 53067415617), gzip,
+// on Linux: 16 builds that differ in the SHA alone gave 2 340 012 to 2 340 611 B against 2 334 029 to
+// 2 334 610 B of the line built the same way (run 52983745964), mean +6 028 B. Both screens load when they
+// are opened: of it 616 B are in the JavaScript of the first screen, its CSS did not change. The heaviest
+// build is 6 028 B over the ratchet of 2 334 583, 10 B of them in the Launch graph (111 976 over 111 966).
+// Allowed by the orchestrator (t10k) on 2027-01-01: what was measured, with no room added.
+const FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE = 6_018;
+const FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE = 10;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -1067,6 +1076,7 @@ describeRequiring(
         FEATURE_STUDIO_189C_SHARED_ALLOWANCE +
         FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE +
         PACKAGE_190_SHARED_ALLOWANCE +
+        FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1082,6 +1092,7 @@ describeRequiring(
         FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE +
         FEATURE_STUDIO_189C_LAUNCH_ALLOWANCE +
         PACKAGE_190_LAUNCH_ALLOWANCE +
+        FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
@@ -1156,7 +1167,8 @@ describeRequiring(
             FEATURE_STUDIO_189_LAUNCH_ALLOWANCE +
             FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE +
             FEATURE_STUDIO_189C_LAUNCH_ALLOWANCE +
-            PACKAGE_190_LAUNCH_ALLOWANCE
+            PACKAGE_190_LAUNCH_ALLOWANCE +
+            FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE
         );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -1195,7 +1207,8 @@ describeRequiring(
             FEATURE_STUDIO_189_LAUNCH_ALLOWANCE +
             FEATURE_STUDIO_189B_LAUNCH_ALLOWANCE +
             FEATURE_STUDIO_189C_LAUNCH_ALLOWANCE +
-            PACKAGE_190_LAUNCH_ALLOWANCE
+            PACKAGE_190_LAUNCH_ALLOWANCE +
+            FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE
         );
       expect
         .soft(
@@ -1278,6 +1291,7 @@ describeRequiring(
             FEATURE_STUDIO_189C_SHARED_ALLOWANCE +
             FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE +
             PACKAGE_190_SHARED_ALLOWANCE +
+            FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1384,6 +1398,7 @@ describeRequiring(
             FEATURE_STUDIO_189C_SHARED_ALLOWANCE +
             FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE +
             PACKAGE_190_SHARED_ALLOWANCE +
+            FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1456,6 +1471,7 @@ describeRequiring(
         FEATURE_STUDIO_189C_SHARED_ALLOWANCE +
         FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE +
         PACKAGE_190_SHARED_ALLOWANCE +
+        FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
         RELEASE_187_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
