@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { TeamTariff } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
@@ -59,6 +59,25 @@ for (const older of ['success', 'failure'] as const) {
     expect(screen.queryByText('Seats: 2 of 3')).toBeNull();
   });
 }
+it('sends whoever lives on a team to its head for one more seat, not to support', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  const client: InvitationPanelClient = {
+    listInvitations: vi.fn().mockResolvedValue([]),
+    createInvitation: vi.fn(),
+    getTeamTariff: vi.fn().mockResolvedValue({
+      ...tariff(3),
+      onTeam: { home: 'Head space', head: 'Olena', stands: false, ownDaysLeft: null }
+    })
+  };
+  render(tree(client));
+  fireEvent.click(await screen.findByRole('button', { name: 'Copy a request to the head' }));
+  expect(
+    await screen.findByText('Request copied. Send it to the head of the team: Olena.')
+  ).toBeTruthy();
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining('one more seat'));
+  expect(screen.queryByRole('button', { name: 'Ask for one more seat' })).toBeNull();
+});
 it('does not display the previous space seats while the next space read is pending', async () => {
   const next = new Promise<TeamTariff>(() => {});
   const client: InvitationPanelClient = {

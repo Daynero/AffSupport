@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { BellRing, FolderOpen, PauseCircle } from 'lucide-react';
 import type {
   AdminContact,
@@ -6,7 +6,7 @@ import type {
   SpaceOwnerNudgeResult
 } from '@video-compressor/shared';
 import { useToasts } from '../../components/toast';
-import { Button, Card, Link } from '../../components/ui/index';
+import { Button, Card } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
@@ -28,6 +28,8 @@ import { formatTariffDay, formatTariffMoment, planName } from './format';
  *
  * A space with no plan at all is a different story: nothing ended here, its plan opens another
  * space. Its owner is told that, and opens this one if a plan of theirs waits.
+ *
+ * Either way its owner may take the files out (`team.exit`): the card says so and carries them.
  */
 
 export interface SpaceBlockedClient {
@@ -38,17 +40,20 @@ export function SpaceBlocked({
   team,
   contact,
   email,
-  driveFolderUrl = null,
   onOpen,
+  exit,
+  onFiles,
   client
 }: {
   team: SpaceAccessTeam;
   contact: AdminContact | null | undefined;
   email: string;
-  /** The space's Drive folder, when the page knows it; the button is left out otherwise. */
-  driveFolderUrl?: string | null;
   /** Opens the space with a plan of its owner's that waits; false when it stayed closed. */
   onOpen?: () => Promise<boolean>;
+  /** What its owner may still do with the files, drawn in the card. */
+  exit?: ReactNode;
+  /** Goes to the address where they are, when several closed spaces stand on one page. */
+  onFiles?: () => void;
   client: SpaceBlockedClient;
 }) {
   const { t, language } = useI18n();
@@ -119,6 +124,7 @@ export function SpaceBlocked({
                 ? t('tariffBlockedMemberBody', { owner: team.ownerName })
                 : t('tariffBlockedMemberBodyNoOwner')}
         </p>
+        {owner && team.exit && <p className="prose">{t('closedSpaceCan')}</p>}
         <div className="flex flex-wrap items-center gap-2">
           {canOpen && (
             <Button color="primary" loading={opening} onClick={() => void openSpace()}>
@@ -139,16 +145,15 @@ export function SpaceBlocked({
                 }
                 subject={t('tariffMessageSubject')}
               />
-              {driveFolderUrl && (
-                <Link
-                  variant="standalone"
-                  href={driveFolderUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+              {onFiles && (
+                <Button
+                  variant="ghost"
+                  color="neutral"
                   leading={<FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+                  onClick={onFiles}
                 >
-                  {t('tariffBlockedOpenDrive')}
-                </Link>
+                  {t('teamMaterials')}
+                </Button>
               )}
             </>
           ) : (
@@ -168,6 +173,7 @@ export function SpaceBlocked({
             {nudgeNote}
           </p>
         )}
+        {exit}
       </Card>
     </section>
   );

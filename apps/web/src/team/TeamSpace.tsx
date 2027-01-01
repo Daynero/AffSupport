@@ -19,7 +19,9 @@ import { SpaceLobby } from './lobby/SpaceLobby';
 import { RemovedSpaceList, type RemovedSpaceClient } from './lobby/RemovedSpaceList';
 import { InvitationList } from './lobby/InvitationList';
 import { LazyCrewAskList } from './inserts/lazyCrewNotices';
-import { SpaceRemovalDialog, type SpaceRemovalClient } from './lobby/SpaceRemovalDialog';
+import type { ClosedSpaceClient } from './tariffs/ClosedSpaceExit';
+import { LazyClosedSpaceExit } from './tariffs/lazyClosedSpaceExit';
+import { SpaceRemovalDialog } from './lobby/SpaceRemovalDialog';
 import {
   LANDING_TOOL,
   buildTeamRoute,
@@ -75,7 +77,7 @@ export type TeamSpaceClient = {
   readLinkedInvitation?: InvitationAnswerClient['readLinkedInvitation'];
 } & CreateSpaceWizardClient &
   WorkspaceShellClient &
-  SpaceRemovalClient &
+  ClosedSpaceClient &
   RemovedSpaceClient;
 
 /** What the address, the loaded spaces, and the local cache add up to. */
@@ -512,10 +514,33 @@ export function TeamSpace({
    * so it stands wherever a waiting plan would otherwise ask for a new space.
    */
   const planWaits = Boolean(access?.pendingTariff);
+  /* The files of a closed space open at its address, or where it is the only one. */
+  const filesHere = (team: SpaceAccessTeam) =>
+    team.teamId === routedSpaceId || (routedSpaceId === null && blockedTeams.length === 1);
   const blockedSpace = (team: SpaceAccessTeam) => (
     <SpaceBlocked
       key={team.teamId}
       team={team}
+      exit={
+        team.exit && filesHere(team) ? (
+          <Suspense fallback={null}>
+            <LazyClosedSpaceExit
+              space={{ id: team.teamId, name: team.name }}
+              client={client}
+              onRemoved={() => {
+                // Its address has nothing to show now; the week to bring it back runs on the list.
+                navigateTo(teamResolverRoute({ showAll: true }), true);
+                void Promise.all([refreshTeams(), spaceAccess.recheck()]);
+              }}
+            />
+          </Suspense>
+        ) : undefined
+      }
+      onFiles={
+        team.exit && !filesHere(team)
+          ? () => navigateTo(buildTeamRoute({ spaceId: team.teamId }))
+          : undefined
+      }
       contact={access?.showcase?.contact}
       email={contactEmail}
       onOpen={
@@ -539,7 +564,10 @@ export function TeamSpace({
       team.tariff.state === 'none' &&
       !teams.some(known => known.id === team.teamId)
   );
-  const planlessHere = planless.filter(team => team.teamId === routedSpaceId).map(blockedSpace);
+  // With no space open there is no list to find it in, and its owner may still want the files out.
+  const planlessHere = planless
+    .filter(team => (routedSpaceId === null ? team.exit : team.teamId === routedSpaceId))
+    .map(blockedSpace);
   const planlessWaiting = planWaits ? planless.map(blockedSpace) : [];
   // Whoever deleted their only space lands on one of the screens below instead of the lobby, and the
   // week to bring it back runs there too.

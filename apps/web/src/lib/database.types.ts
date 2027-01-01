@@ -9078,6 +9078,16 @@ export type GeneratedDatabase = {
           topup: number;
         }[];
       };
+      closed_space_delete_files: { Args: { p_ids: string[]; p_team: string }; Returns: Json };
+      closed_space_files: {
+        Args: {
+          p_after_id?: string;
+          p_after_sort_key?: string;
+          p_folder?: string;
+          p_team: string;
+        };
+        Returns: Json;
+      };
       consume_team_transfer_grant: {
         Args: { p_purpose: string; p_token_hash: string };
         Returns: {

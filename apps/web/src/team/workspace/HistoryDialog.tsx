@@ -89,6 +89,7 @@ export const ACTION_LABEL: Readonly<Record<string, TranslationKey>> = {
   'team.deleted': 'teamAuditTeamDeleted',
   'team.restored': 'teamAuditTeamRestored',
   'team.draft_deleted': 'teamAuditTeamDraftDeleted',
+  'closed_space.files_deleted': 'teamAuditClosedSpaceFilesDeleted',
   'crew.joined': 'historyCrewJoined',
   'crew.left': 'historyCrewLeft'
 };
@@ -132,7 +133,7 @@ const AGENT_WORK: Record<string, [Exclude<Area, 'all'>, TranslationKey]> = {
 function areaOf(action: string): Exclude<Area, 'all'> | 'storage' {
   if (AGENT_WORK[action]) return AGENT_WORK[action][0];
   if (action.startsWith('task.')) return 'tasks';
-  if (action.startsWith('catalog.')) return 'files';
+  if (action.startsWith('catalog.') || action.startsWith('closed_space.')) return 'files';
   if (action.startsWith('agent.')) return 'accounts';
   if (action.startsWith('material.') || action.startsWith('operation.')) return 'files';
   if (

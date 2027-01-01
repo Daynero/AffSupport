@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Info, UserPlus } from 'lucide-react';
+import { Copy, Info, UserPlus } from 'lucide-react';
 import {
   PRODUCTION_SITE_ORIGIN,
   type TeamBaseRole,
@@ -13,6 +13,7 @@ import { teamErrorMessageFor } from '../errors';
 import { prefersReducedMotion } from '../../lib/navigation';
 import { useOptionalTeam } from '../TeamContext';
 import { ContactAdminButton } from '../tariffs/ContactAdminButton';
+import { copyText } from '../tariffs/contactLinks';
 import { planName, pluralForm } from '../tariffs/format';
 import { useOptionalSpaceAccess } from '../tariffs/useSpaceAccess';
 import {
@@ -250,6 +251,21 @@ export function InvitationPanel({
     team?.teams.find(item => item.id === teamId)?.name ?? team?.activeTeam?.name ?? '';
   const myEmail = spaceAccess?.access?.showcase?.email || auth?.user?.email || '';
   const contact = spaceAccess?.access?.showcase?.contact;
+  /* Who gives one more place to somebody who does not pay for it: the head of the team the space lives
+     on, or the owner of the space they help with. */
+  const head =
+    tariff?.onTeam?.head ||
+    (tariff && !tariff.isOwner
+      ? spaceAccess?.access?.teams.find(team => team.teamId === teamId)?.ownerName
+      : null);
+  const askHead = async (name: string) => {
+    const copied = await copyText(t('tariffMessageSeat', { space: spaceName, email: myEmail }));
+    push(
+      copied
+        ? { tone: 'success', text: t('tariffSeatsAskHeadCopied', { head: name }) }
+        : { tone: 'error', text: t('tariffContactCopyFailed') }
+    );
+  };
   /* An invitation to a higher role is not theirs to withdraw, as such a member is not to remove. */
   const revocable = (item: TeamInvitationSummary) =>
     item.state === 'pending' &&
@@ -459,22 +475,37 @@ export function InvitationPanel({
                   {t('teamInvitationRevoke')}
                 </Button>
               )}
-              <ContactAdminButton
-                contact={contact}
-                size="sm"
-                color="neutral"
-                variant="outline"
-                icon={false}
-                label={soloPlan ? undefined : t('tariffSeatsAsk')}
-                buy={tariff.isOwner ? { screen: soloPlan ? 'plans' : 'home', space: teamId } : null}
-                buyLabel={soloPlan ? 'billingChangePlan' : 'billingAddMore'}
-                subject={t('tariffMessageSubject')}
-                message={
-                  soloPlan
-                    ? t('tariffMessageTogether', { space: spaceName, email: myEmail })
-                    : t('tariffMessageSeat', { space: spaceName, email: myEmail })
-                }
-              />
+              {head && !soloPlan ? (
+                /* The places are the team's: its head gives one more, and Soty knows only their name. */
+                <Button
+                  size="sm"
+                  variant="outline"
+                  color="neutral"
+                  leading={<Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+                  onClick={() => void askHead(head)}
+                >
+                  {t('tariffSeatsAskHead')}
+                </Button>
+              ) : (
+                <ContactAdminButton
+                  contact={contact}
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon={false}
+                  label={soloPlan ? undefined : t('tariffSeatsAsk')}
+                  buy={
+                    tariff.isOwner ? { screen: soloPlan ? 'plans' : 'home', space: teamId } : null
+                  }
+                  buyLabel={soloPlan ? 'billingChangePlan' : 'billingAddMore'}
+                  subject={t('tariffMessageSubject')}
+                  message={
+                    soloPlan
+                      ? t('tariffMessageTogether', { space: spaceName, email: myEmail })
+                      : t('tariffMessageSeat', { space: spaceName, email: myEmail })
+                  }
+                />
+              )}
             </div>
           }
         >

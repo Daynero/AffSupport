@@ -128,6 +128,11 @@ export interface SpaceAccessTeam {
   accessState: 'allowed' | 'blocked';
   ownerName: string | null;
   tariff: TeamTariff;
+  /**
+   * A closed space its owner may still empty: see the files, download them, delete them and delete the
+   * space. Nothing else opens with it. Absent from a server that predates it, which reads as "no".
+   */
+  exit?: boolean;
 }
 
 export interface SpaceAccessInvitation {
@@ -490,7 +495,8 @@ function parseAccessTeam(value: unknown): SpaceAccessTeam | null {
     // and the server — which decides — opens it again on the next poll.
     accessState: row.accessState === 'allowed' ? 'allowed' : 'blocked',
     ownerName: text(row.ownerName),
-    tariff: parseTeamTariff(row.tariff) ?? EMPTY_TEAM_TARIFF
+    tariff: parseTeamTariff(row.tariff) ?? EMPTY_TEAM_TARIFF,
+    ...(row.exit === true && row.accessState !== 'allowed' ? { exit: true } : {})
   };
 }
 

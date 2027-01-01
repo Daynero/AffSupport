@@ -1533,6 +1533,19 @@ export interface SpaceRemovalPreview {
   purgeAfter: string | null;
 }
 
+/** A page of a closed space's files, read by its owner; a Drive space answers with its folder alone. */
+export interface ClosedSpaceFiles extends FolderPage {
+  backend: 'drive' | 'r2';
+  driveFolderId: string | null;
+}
+
+/** `held`: kept by a task or a catalog, gone only with the space. `remaining`: ask for the same again. */
+export interface ClosedSpaceDeletion {
+  deleted: number;
+  held: number;
+  remaining: number;
+}
+
 /** A deleted space its owner can still bring back. */
 export interface RemovedSpace {
   id: string;
@@ -6889,7 +6902,52 @@ export const teamApi = {
   },
 
   /**
-   * Delete a space its owner is alone in. The server archives it — out of every
+   * The files of a space no plan opens, for its owner alone. Read past every cache: nothing else of a
+   * closed space is read, and the rows are remembered only for the download that follows.
+   */
+  async closedSpaceFiles(
+    teamId: string,
+    input: { folderId: string | null; after?: FolderPageCursor | null; signal?: AbortSignal }
+  ): Promise<ClosedSpaceFiles> {
+    const data = await invokeTeamRpc(
+      'closed_space_files',
+      {
+        p_team: teamId,
+        ...(input.folderId ? { p_folder: input.folderId } : {}),
+        ...(input.after
+          ? { p_after_sort_key: input.after.sortKey, p_after_id: input.after.id }
+          : {})
+      },
+      { signal: input.signal }
+    );
+    const backend = asRecord(data)?.backend;
+    const folder = asRecord(data)?.driveFolderId;
+    if (!isFolderPage(data) || (backend !== 'r2' && backend !== 'drive'))
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    rememberSpaceBackend(teamId, backend);
+    if (backend === 'r2') rememberSpaceMaterials(teamId, data.rows);
+    return {
+      rows: data.rows,
+      total: data.total,
+      next: data.next,
+      backend,
+      driveFolderId: typeof folder === 'string' ? folder : null
+    };
+  },
+
+  /** For good: a closed space has no trash to open. One portion; the caller repeats while some remain. */
+  async closedSpaceDeleteFiles(teamId: string, ids: string[]): Promise<ClosedSpaceDeletion> {
+    const row = asRecord(
+      await invokeTeamRpc('closed_space_delete_files', { p_team: teamId, p_ids: ids })
+    );
+    const { deleted, held, remaining } = row ?? {};
+    if (typeof deleted !== 'number' || typeof held !== 'number' || typeof remaining !== 'number')
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return { deleted, held, remaining };
+  },
+
+  /**
+   * Delete a space its owner is alone in, or a closed one. The server archives it — out of every
    * list, no background work — and erases it seven days later; Drive is not
    * touched. Another member in it answers `OWNER_TRANSFER_REQUIRED`.
    */

@@ -31,6 +31,7 @@ export interface SpaceRemovalClient {
 
 /** What the confirmation lists as going with the space, in the order a person thinks of it. */
 const GOES: ReadonlyArray<[keyof SpaceRemovalPreview, TranslationKey]> = [
+  ['otherMembers', 'spaceRemovalGoesPeople'],
   ['files', 'spaceRemovalGoesFiles'],
   ['catalogs', 'spaceRemovalGoesCatalogs'],
   ['tasks', 'spaceRemovalGoesTasks'],
@@ -49,16 +50,21 @@ const GOES: ReadonlyArray<[keyof SpaceRemovalPreview, TranslationKey]> = [
  *   - an owner with people in the space is told why it cannot simply go — their work is in it —
  *     and is handed the ownership transfer right here, not sent to find it;
  *   - an owner alone deletes it, after reading what goes and what stays, by holding the button
- *     for five seconds: deleting a whole space should be a decision, not a reflex.
+ *     for five seconds: deleting a whole space should be a decision, not a reflex;
+ *   - the owner of a closed space deletes it with people in it too: they have nothing in it to keep,
+ *     and nobody can take a closed space over.
  */
 export function SpaceRemovalDialog({
   space,
+  closed = false,
   client,
   onClose,
   onRemoved,
   onTransferred
 }: {
-  space: TeamContextSnapshot;
+  space: Pick<TeamContextSnapshot, 'id' | 'name' | 'role' | 'storageBackend'>;
+  /** No plan opens it. Its storage may be unknown here: then only what the server names is said of it. */
+  closed?: boolean;
   client: SpaceRemovalClient;
   onClose: () => void;
   /** The person is no longer in the space: it left their list. */
@@ -124,6 +130,7 @@ export function SpaceRemovalDialog({
         {loadFailed ? (
           <ErrorState
             message={t('spaceRemovalPreviewFailed')}
+            retryLabel={t('tryAgain')}
             onRetry={() => setAttempt(value => value + 1)}
           />
         ) : (
@@ -133,7 +140,7 @@ export function SpaceRemovalDialog({
     );
   }
 
-  if (preview.otherMembers > 0) {
+  if (preview.otherMembers > 0 && !closed) {
     const openTransfer = async () => {
       setBusy(true);
       try {
@@ -199,6 +206,8 @@ export function SpaceRemovalDialog({
     }
   };
   const goes = GOES.filter(([key]) => Number(preview[key]) > 0);
+  const onDrive =
+    closed && !space.storageBackend ? preview.driveFolder !== null : space.storageBackend !== 'r2';
 
   return (
     <ConfirmDialog
@@ -225,7 +234,7 @@ export function SpaceRemovalDialog({
           {preview.sharedLinks > 0 && (
             <p className="space-removal-stays">{t('spaceRemovalLinksClose')}</p>
           )}
-          {space.storageBackend !== 'r2' && (
+          {onDrive && (
             <p className="space-removal-stays">
               {preview.driveFolder
                 ? t('spaceRemovalStaysDrive', { folder: preview.driveFolder })

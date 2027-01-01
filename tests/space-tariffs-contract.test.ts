@@ -182,6 +182,20 @@ describe('get_my_space_access', () => {
     expect(parsed?.showcase?.request?.planInterest).toBe('lead');
   });
 
+  it('reads the way out of a closed space only where it is given', () => {
+    const exits = [
+      { accessState: 'blocked', exit: true },
+      { accessState: 'blocked' },
+      { accessState: 'blocked', exit: 'yes' },
+      { accessState: 'allowed', exit: true }
+    ].map(
+      (team, index) =>
+        parseSpaceAccess({ ...access, teams: [{ teamId: `team-${index}`, ...team }] })?.teams[0]
+          ?.exit
+    );
+    expect(exits).toEqual([true, undefined, undefined, undefined]);
+  });
+
   it('derives a mode it does not know from what the reply lists', () => {
     expect(parseSpaceAccess({ ...access, mode: 'future' })?.mode).toBe('workspace');
     expect(

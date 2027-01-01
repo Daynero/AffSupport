@@ -53,15 +53,16 @@ export function LoadingState({ shape = 'row', count = 3, label, className }: Loa
   return <Skeleton shape={shape} count={count} label={label} className={className} />;
 }
 
-export interface ErrorStateProps {
+export type ErrorStateProps = {
   title?: ReactNode;
   /** What went wrong, in the reader's language — not a code. */
   message: ReactNode;
-  /** Present when trying again can plausibly work. */
-  onRetry?: () => void;
-  retryLabel?: string;
   className?: string;
-}
+} & (
+  | { onRetry?: undefined; retryLabel?: string }
+  /** Present when trying again can plausibly work. Its button says so: without a word it is empty. */
+  | { onRetry?: () => void; retryLabel: string }
+);
 
 export function ErrorState({ title, message, onRetry, retryLabel, className }: ErrorStateProps) {
   return (

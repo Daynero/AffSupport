@@ -1,0 +1,399 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Download, FolderOpen, Trash2 } from 'lucide-react';
+import type { FolderPageCursor, TeamMaterialRow } from '@video-compressor/shared';
+import type { ClosedSpaceDeletion, ClosedSpaceFiles } from '../../api/team';
+import {
+  Breadcrumb,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  Link,
+  LoadingState,
+  SelectionBar,
+  Table,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow
+} from '../../components/ui/index';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { useToasts } from '../../components/toast';
+import { formatSize } from '../../format';
+import { useI18n } from '../../i18n';
+import { teamErrorMessageFor } from '../errors';
+import { KindIcon } from '../explorer/KindIcon';
+import { SpaceRemovalDialog, type SpaceRemovalClient } from '../lobby/SpaceRemovalDialog';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
+import {
+  CLOSED_SPACE_DOWNLOAD_MAX,
+  TooManyClosedSpaceFiles,
+  closedSpaceSelection,
+  downloadClosedSpaceFile,
+  type ReadClosedSpace
+} from './closedSpaceDownload';
+
+export interface ClosedSpaceClient extends SpaceRemovalClient {
+  closedSpaceFiles: ReadClosedSpace;
+  closedSpaceDeleteFiles: (teamId: string, ids: string[]) => Promise<ClosedSpaceDeletion>;
+}
+
+/** What one call deletes at most; the server refuses more. */
+const PORTION = 100;
+
+/**
+ * What the owner of a space no plan opens may still do with it: see the files, take them, delete them,
+ * delete the space. It reads only through the calls made for this, so nothing of the workspace wakes.
+ */
+export function ClosedSpaceExit({
+  space,
+  client,
+  onRemoved
+}: {
+  space: { id: string; name: string };
+  client: ClosedSpaceClient;
+  onRemoved: () => void;
+}) {
+  const { t, language } = useI18n();
+  const { push, update } = useToasts();
+  const [path, setPath] = useState<Array<{ id: string; name: string }>>([]);
+  const [page, setPage] = useState<ClosedSpaceFiles | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [working, setWorking] = useState<'download' | 'delete' | null>(null);
+  const [confirming, setConfirming] = useState<TeamMaterialRow[] | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const folderId = path.at(-1)?.id ?? null;
+  const shownFolder = useRef(folderId);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    if (shownFolder.current !== folderId) {
+      shownFolder.current = folderId;
+      setPage(null);
+    }
+    setFailed(false);
+    setChosen(new Set());
+    client
+      .closedSpaceFiles(space.id, { folderId, signal: controller.signal })
+      .then(value => {
+        if (!controller.signal.aborted) setPage(value);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [attempt, client, folderId, space.id]);
+
+  const more = async (after: FolderPageCursor) => {
+    setLoadingMore(true);
+    try {
+      const next = await client.closedSpaceFiles(space.id, { folderId, after });
+      if (shownFolder.current !== folderId) return;
+      setPage(current => {
+        if (!current) return next;
+        const known = new Set(current.rows.map(row => row.id));
+        return { ...next, rows: [...current.rows, ...next.rows.filter(row => !known.has(row.id))] };
+      });
+    } catch (cause) {
+      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const rows = page?.rows ?? [];
+  const taken = rows.filter(row => chosen.has(row.id));
+  const toggle = (id: string) =>
+    setChosen(current => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const download = async (items: TeamMaterialRow[]) => {
+    setWorking('download');
+    trackMaterialAction({
+      action: 'download',
+      surface: 'selection_bar',
+      count: items.length,
+      storage: 'r2'
+    });
+    const toast = push({
+      tone: 'info',
+      sticky: true,
+      text: t('teamSelectionDownloadPreparing', { count: 0 })
+    });
+    let saved = 0;
+    let whole = 0;
+    let lastError: unknown = null;
+    try {
+      const files = await closedSpaceSelection(space.id, items, client.closedSpaceFiles);
+      for (const [index, file] of files.entries()) {
+        update(toast, {
+          text: t('teamSelectionDownloadProgress', { done: index, total: files.length }),
+          progress: Math.round((index / files.length) * 100)
+        });
+        try {
+          if (!(await downloadClosedSpaceFile(space.id, file))) whole += 1;
+          saved += 1;
+        } catch (cause) {
+          lastError = cause;
+        }
+      }
+      if (files.length > 0 && saved === files.length) setChosen(new Set());
+      update(toast, {
+        tone: lastError ? 'warning' : files.length ? 'success' : 'info',
+        sticky: false,
+        progress: undefined,
+        text: files.length
+          ? [
+              saved > 0 && t('teamSelectionDownloadSaved', { count: saved }),
+              whole > 0 && t('closedSpaceSavedWhole', { count: whole }),
+              lastError && teamErrorMessageFor(lastError, t)
+            ]
+              .filter(Boolean)
+              .join(' ')
+          : t('teamSelectionDownloadFolderEmpty')
+      });
+    } catch (cause) {
+      update(toast, {
+        tone: 'error',
+        sticky: false,
+        progress: undefined,
+        text:
+          cause instanceof TooManyClosedSpaceFiles
+            ? t('teamSelectionDownloadTooMany', { count: CLOSED_SPACE_DOWNLOAD_MAX })
+            : teamErrorMessageFor(cause, t)
+      });
+    } finally {
+      setWorking(null);
+    }
+  };
+
+  const erase = async (items: TeamMaterialRow[]) => {
+    setWorking('delete');
+    trackMaterialAction({
+      action: 'trash',
+      surface: 'selection_bar',
+      count: items.length,
+      storage: 'r2'
+    });
+    let deleted = 0;
+    let held = 0;
+    try {
+      const ids = items.map(item => item.id);
+      for (let start = 0; start < ids.length; start += PORTION) {
+        const portion = ids.slice(start, start + PORTION);
+        for (let left = Infinity; left > 0;) {
+          const done = await client.closedSpaceDeleteFiles(space.id, portion);
+          deleted += done.deleted;
+          // A call that moved nothing would be asked for ever.
+          if (done.remaining >= left && done.deleted === 0) throw new Error('INVALID_RESPONSE');
+          left = done.remaining;
+          if (left === 0) held += done.held;
+        }
+      }
+      push({
+        tone: held > 0 ? 'warning' : 'success',
+        text:
+          held > 0
+            ? t('closedSpaceDeletedPartial', { done: deleted, kept: held })
+            : t('deleteForeverDone', { count: deleted })
+      });
+    } catch (cause) {
+      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      setWorking(null);
+      setConfirming(null);
+      // Read anew after a failure too: a part may be gone.
+      setAttempt(value => value + 1);
+    }
+  };
+
+  const open = useCallback((row: TeamMaterialRow) => {
+    setPath(current => [...current, { id: row.id, name: row.name }]);
+  }, []);
+  const allChosen = rows.length > 0 && taken.length === rows.length;
+  const drive = page?.backend === 'drive';
+
+  return (
+    <div className="tariff-exit">
+      {failed ? (
+        <ErrorState
+          message={t('closedSpaceFilesFailed')}
+          retryLabel={t('tryAgain')}
+          onRetry={() => setAttempt(value => value + 1)}
+        />
+      ) : drive ? (
+        page.driveFolderId && (
+          <Link
+            variant="standalone"
+            href={`https://drive.google.com/drive/folders/${encodeURIComponent(page.driveFolderId)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            leading={<FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+          >
+            {t('tariffBlockedOpenDrive')}
+          </Link>
+        )
+      ) : (
+        <>
+          <div className="tariff-exit-head">
+            {taken.length > 0 ? (
+              <SelectionBar
+                count={taken.length}
+                toolbarLabel={t('teamExplorerSelectionRegion')}
+                label={t('teamExplorerSelectedCount', { count: taken.length })}
+                clearLabel={t('teamTrashClearSelection')}
+                onClear={() => setChosen(new Set())}
+                actions={
+                  <>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      color="neutral"
+                      loading={working === 'download'}
+                      disabled={working !== null}
+                      leading={<Download size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+                      onClick={() => void download(taken)}
+                    >
+                      {t('materialActionDownload')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      color="error"
+                      disabled={working !== null}
+                      leading={<Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+                      onClick={() => setConfirming(taken)}
+                    >
+                      {t('deleteItemsConfirm')}
+                    </Button>
+                  </>
+                }
+              />
+            ) : (
+              <Breadcrumb
+                label={t('teamExplorerBreadcrumbLabel')}
+                items={[
+                  { id: 'root', label: t('teamExplorerRootLabel'), onSelect: () => setPath([]) },
+                  ...path.map((folder, index) => ({
+                    id: folder.id,
+                    label: folder.name,
+                    onSelect: () => setPath(path.slice(0, index + 1))
+                  }))
+                ]}
+              />
+            )}
+          </div>
+          {!page ? (
+            <LoadingState label={t('closedSpaceFilesLoading')} />
+          ) : rows.length === 0 ? (
+            <EmptyState title={t('closedSpaceFilesEmpty')} />
+          ) : (
+            <Table label={t('teamMaterials')} columns="auto minmax(0, 1fr) auto">
+              <TableHeader>
+                <TableHeaderCell>
+                  <Checkbox
+                    size="sm"
+                    aria-label={t('shortcutSelectAll')}
+                    checked={allChosen}
+                    indeterminate={taken.length > 0 && !allChosen}
+                    disabled={working !== null}
+                    onChange={() =>
+                      setChosen(allChosen ? new Set() : new Set(rows.map(row => row.id)))
+                    }
+                  />
+                </TableHeaderCell>
+                <TableHeaderCell>{t('teamExplorerSortName')}</TableHeaderCell>
+                <TableHeaderCell className="tariff-exit-size">{t('fileSize')}</TableHeaderCell>
+              </TableHeader>
+              {rows.map(row => (
+                <TableRow key={row.id} selected={chosen.has(row.id)}>
+                  <TableCell>
+                    <Checkbox
+                      size="sm"
+                      aria-label={t('teamExplorerSelectNamed', { name: row.name })}
+                      checked={chosen.has(row.id)}
+                      disabled={working !== null}
+                      onChange={() => toggle(row.id)}
+                    />
+                  </TableCell>
+                  <TableCell className="tariff-exit-name">
+                    <KindIcon kind={row.kind} />
+                    {row.kind === 'folder' ? (
+                      <Button
+                        variant="link"
+                        color="neutral"
+                        disabled={working !== null}
+                        onClick={() => open(row)}
+                      >
+                        {row.name}
+                      </Button>
+                    ) : (
+                      <span title={row.name}>{row.name}</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="tariff-exit-size">
+                    {row.kind === 'folder' ? '' : formatSize(row.sizeBytes, language)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </Table>
+          )}
+          {page?.next && (
+            <Button
+              variant="ghost"
+              color="neutral"
+              loading={loadingMore}
+              disabled={working !== null}
+              onClick={() => void more(page.next!)}
+            >
+              {t('teamExplorerLoadMore')}
+            </Button>
+          )}
+        </>
+      )}
+      <div className="tariff-exit-foot">
+        <Button
+          variant="ghost"
+          color="error"
+          disabled={working !== null}
+          leading={<Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+          onClick={() => setRemoving(true)}
+        >
+          {t('spaceRemovalDeleteMenu')}
+        </Button>
+      </div>
+      {confirming && (
+        <ConfirmDialog
+          title={
+            confirming.length === 1
+              ? t('spaceStorageDeleteForeverTitle', { name: confirming[0]!.name })
+              : t('teamTrashDeleteForeverManyTitle', { count: confirming.length })
+          }
+          body={t('deleteItemsBodyForever')}
+          confirmLabel={t('spaceStorageDeleteForever')}
+          cancelLabel={t('teamCancel')}
+          busy={working === 'delete'}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => void erase(confirming)}
+        />
+      )}
+      {removing && (
+        <SpaceRemovalDialog
+          space={{ ...space, role: 'owner', storageBackend: page?.backend }}
+          closed
+          client={client}
+          onClose={() => setRemoving(false)}
+          onRemoved={onRemoved}
+          onTransferred={onRemoved}
+        />
+      )}
+    </div>
+  );
+}

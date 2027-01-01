@@ -1354,9 +1354,15 @@ export function UnifiedFinanceToolbar() {
         <LoadingState label={t('financeTitle')} />
       )}
       {f.reportRange && f.reports.error && (
-        <ErrorState message={t('financeError')} onRetry={f.reports.refresh} />
+        <ErrorState
+          message={t('financeError')}
+          retryLabel={t('tryAgain')}
+          onRetry={f.reports.refresh}
+        />
       )}
-      {f.error && <ErrorState message={t('financeError')} onRetry={f.refresh} />}
+      {f.error && (
+        <ErrorState message={t('financeError')} retryLabel={t('tryAgain')} onRetry={f.refresh} />
+      )}
     </div>
   );
 }
@@ -1424,6 +1430,7 @@ function UnifiedFinanceDialogs() {
           {(f.reportRange ? f.reports.error : f.error) ? (
             <ErrorState
               message={t('financeError')}
+              retryLabel={t('tryAgain')}
               onRetry={f.reportRange ? f.reports.refresh : f.refresh}
             />
           ) : !detailsReady ? (
@@ -1487,7 +1494,11 @@ function UnifiedFinanceDialogs() {
           }
         >
           {f.correctionFinance.error && (
-            <ErrorState message={t('financeError')} onRetry={f.correctionFinance.refresh} />
+            <ErrorState
+              message={t('financeError')}
+              retryLabel={t('tryAgain')}
+              onRetry={f.correctionFinance.refresh}
+            />
           )}
           {(['balance', 'topup', 'spend'] as const).map(metric => (
             <UnifiedFinanceCell

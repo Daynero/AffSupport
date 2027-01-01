@@ -49,6 +49,8 @@ export function makeClient(overrides: Partial<TeamSpaceClient> = {}): TeamSpaceC
       purgeAfter: '2026-12-31T12:00:00Z'
     }),
     deleteSpace: vi.fn().mockResolvedValue(true),
+    closedSpaceFiles: vi.fn(),
+    closedSpaceDeleteFiles: vi.fn(),
     listRemovedSpaces: vi.fn().mockResolvedValue([]),
     restoreSpace: vi.fn().mockResolvedValue({ open: true }),
     leaveTeam: vi

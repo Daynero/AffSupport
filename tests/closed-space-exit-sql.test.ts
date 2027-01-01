@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isFolderPage } from '@video-compressor/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { changes, snapshotDatabase, WORKING_STUBS } from './support/database-snapshot';
 import { applyMigrationsAfter, createTeamTestDb, type TeamTestDb } from './support/team-db';
@@ -149,6 +150,8 @@ describe('the owner of a space no plan opens', () => {
     expect(await exit(c.user, c.team)).toMatchObject({ accessState: 'blocked', exit: true });
     const top = await files(c.user, c.team);
     expect(top).toMatchObject({ backend: 'r2', total: 2, driveFolderId: null });
+    // The page reads it with the guard every folder is read with.
+    expect(isFolderPage(top)).toBe(true);
     expect(top.rows.map(row => [row.name, row.kind])).toEqual([
       ['Folder', 'folder'],
       ['outer.mp4', 'video']
