@@ -195,6 +195,10 @@
       'more more';
     grid-template-columns: minmax(0, 1fr) 32px;
   }
+  .crew-person-gb {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
   .crew-person-more:empty {
     display: none;
   }

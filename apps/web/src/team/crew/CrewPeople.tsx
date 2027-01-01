@@ -120,13 +120,13 @@ export function CrewPeople({
   const nameOf = (place: CrewPlace) =>
     place.state === 'waits' ? place.email : called(place.person);
   /** What the space of the person will be: told before they are taken off, and decided by the server. */
-  const afterRemoval = !leaving?.back
-    ? t('crewRemovePerson')
-    : leaving.back.kind === 'closes'
-      ? t('crewRemoveCloses')
-      : leaving.back.kind === 'plan'
+  const back = leaving?.back;
+  const afterRemoval =
+    back?.kind === 'closes'
+      ? `${t('crewCloses')} ${t('crewRemoveCloses')}`
+      : back?.kind === 'plan'
         ? t('crewRemoveOwn')
-        : t('crewRemovePlain', { gb: bytes(leaving.back.bytes) });
+        : back && t('crewLeavePlain', { gb: bytes(back.bytes) });
   const wanted = find.trim().toLowerCase();
   const shown = wanted
     ? places.filter(place =>
@@ -359,7 +359,7 @@ export function CrewPeople({
         open={leaving !== null}
         nested
         title={t('crewRemoveTitle', { name: leaving ? nameOf(leaving) : '' })}
-        body={[afterRemoval, t('crewRemoveBody'), t('crewRestitchEnds')].join(' ')}
+        body={[afterRemoval, t('crewRemoveBody'), t('crewRestitchEnds')].filter(Boolean).join(' ')}
         confirmLabel={t('crewRemove')}
         cancelLabel={t('cancel')}
         onCancel={() => setLeaving(null)}

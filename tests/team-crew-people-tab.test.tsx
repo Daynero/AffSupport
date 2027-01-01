@@ -71,7 +71,7 @@ it('has a person gone from every list once they are taken off the team', async (
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Прибрати з команди' }));
   const asked = within(await screen.findByRole('dialog', { name: 'Прибрати Пугач з команди?' }));
   expect(
-    asked.getByText(/Пам’ять простору людини стане 25\sГБ\. Файли залишаться\./u).textContent
+    asked.getByText(/Пам’ять простору стане 25\sГБ\. Файли залишаться\./u).textContent
   ).toContain('Командні картинки й відео для зашивки зникнуть одразу');
   fireEvent.click(asked.getByRole('button', { name: 'Прибрати з команди' }));
   await waitFor(() => expect(api.remove).toHaveBeenCalledWith('tab-remove', 'c'));
@@ -106,7 +106,7 @@ it('shows whoever is in it the head and their own room, and says what leaving co
   expect(await screen.findByText(/^Вам дано: 30\sГБ$/u)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Вийти з команди' }));
   const words = (await screen.findByRole('dialog')).textContent;
-  expect(words).toMatch(/Пам’ять стане 5\sГБ\. Файли залишаться\./u);
+  expect(words).toMatch(/Пам’ять простору стане 5\sГБ\. Файли залишаться\./u);
   expect(words).toContain('Командні картинки й відео для зашивки зникнуть одразу');
 });
 
@@ -130,12 +130,12 @@ it('tells the person that their space will close, and to download what they need
   fireEvent.click(await screen.findByRole('button', { name: 'Вийти з команди' }));
   const words = (await screen.findByRole('dialog')).textContent;
   expect(words).toMatch(/Простір закриється.*Файли збережуться\. Скачайте потрібне до виходу\./u);
-  expect(words).not.toMatch(/Пам’ять стане/u);
+  expect(words).not.toMatch(/Пам’ять простору/u);
 });
 
 it.each([
-  ['closes', /Простір людини закриється.*Файли збережуться.*скачати потрібне/u],
-  ['plan', /Простір людини повернеться на її власний тариф\. Файли залишаться\./u]
+  ['closes', /Простір закриється.*Файли збережуться.*скачати потрібне/u],
+  ['plan', /Простір повернеться на власний тариф\./u]
 ] as const)('tells the head before they take a person off: %s', async (kind, words) => {
   server = crewServer([
     crewPlace(`tab-head-${kind}`, { state: 'head', space: 'Дім', person: 'Голова' }),

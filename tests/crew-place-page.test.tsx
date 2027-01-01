@@ -113,6 +113,14 @@ describe('the link of an invitation into a team', () => {
     await waitFor(() => expect(location.pathname).toContain(MINE));
   });
 
+  it('joins with the empty space a new person was given, and offers no choice of it', async () => {
+    asks = [{ ...ask, spaces: [{ id: MINE, name: 'Guest space', usedGb: 0, empty: true }] }];
+    show(true);
+    await userEvent.click(await screen.findByRole('button', { name: 'Join' }));
+    await waitFor(() => expect(accepted).toHaveBeenCalledWith({ p_ask: PLACE, p_team: MINE }));
+    expect(screen.queryByText('Guest space')).toBeNull();
+  });
+
   it('leaves a record of what the link showed and of the answer, with nobody in it', async () => {
     const track = vi.spyOn(analytics, 'track').mockImplementation(() => undefined as never);
     show(false);

@@ -38,6 +38,7 @@ export function CrewAskAnswer({
 
   // The empty space every new person is given is nothing to choose: it is «a new one».
   const spaces = ask.spaces.filter(space => !space.empty);
+  const blank = ask.spaces.find(space => space.empty);
   const picks = spaces.length + ask.busy.length > 1 || (ask.busy.length > 0 && !spaces.length);
   const space =
     chosen === NEW
@@ -53,7 +54,7 @@ export function CrewAskAnswer({
   const answer = async (join: boolean) => {
     setBusy(join ? 'join' : 'decline');
     try {
-      const entry = join ? await crewApi.accept(ask.id, space?.id ?? null) : null;
+      const entry = join ? await crewApi.accept(ask.id, (space ?? blank)?.id ?? null) : null;
       if (!join) await crewApi.decline(ask.id);
       analytics.track('setting_changed', {
         setting_name: 'crew_invitation',
