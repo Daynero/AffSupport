@@ -82,6 +82,9 @@ async function closed() {
 }
 const files = (user: string | null, team: string, folder: string | null = null) =>
   asPerson<Files>(user, 'public.closed_space_files($1, $2)', [team, folder]);
+/** What the page is told of a space before it leaves its team. */
+const told = (team: string) =>
+  value<{ kind: string; exit: boolean }>('private.crew_back($1)', [team]);
 const erase = (user: string | null, team: string, ids: string[]) =>
   asPerson<Gone>(user, 'public.closed_space_delete_files($1, $2)', [team, ids]);
 const reader = (user: string, team: string) =>
@@ -127,9 +130,9 @@ const planOf = (team: string) =>
     [team]
   );
 /** As the admin page ends a plan: the same transaction flag its service sets. */
-const end = async (team: string, now: boolean) => {
+const end = async (team: string, now: boolean) => endPlan(await planOf(team), now);
+const endPlan = async (plan: string, now: boolean) => {
   const admin = await staff();
-  const plan = await planOf(team);
   await db.root("select set_config('soty.tariff_mutation', 'on', false)");
   try {
     await asPerson(admin, 'public.admin_end_space_tariff($1, $2)', [plan, now]);
@@ -182,6 +185,50 @@ describe('the owner of a space no plan opens', () => {
       )
     ).toBe(1);
   });
+
+  it('deletes a big folder in portions: files first, the folder last, nothing left in between', async () => {
+    const c = await closed();
+    const slow = next();
+    await db.root(
+      `insert into public.team_materials (id, team_id, parent_folder_id, name, kind, category, mime_type, space_object_id)
+       select case n when 1 then $3::uuid else gen_random_uuid() end, $1, $2::text, 'big-' || n || '.mp4', 'file', 'video', 'video/mp4', o.space_object_id
+         from generate_series(1, 119) as n, public.team_materials as o where o.id = $4`,
+      [c.team, c.folder, slow, c.inner]
+    );
+    // One file takes all the time a call gives itself, so the call ends with the portion it is in.
+    await db.root(`create function private.test_slow() returns trigger language plpgsql as
+      $$ begin perform pg_sleep(3.1); return new; end $$`);
+    await db.root(`create trigger test_slow before update of lifecycle on public.team_materials
+      for each row when (new.name = 'big-1.mp4') execute function private.test_slow()`);
+    // The files go in the order of their ids: the slow one has to be in the first hundred of 120.
+    const order = await value<number>(
+      '(select count(*)::int from public.team_materials where parent_folder_id = $1 and id < $2)',
+      [c.folder, slow]
+    );
+    expect(order).toBeLessThan(100);
+    try {
+      expect(await erase(c.user, c.team, [c.folder])).toEqual({
+        deleted: 100,
+        held: 0,
+        remaining: 21
+      });
+      // What is left is where it was: a call that got lost, or a page that was closed, hides nothing.
+      expect((await files(c.user, c.team)).rows.map(row => row.id)).toContain(c.folder);
+      expect((await files(c.user, c.team, c.folder)).total).toBe(20);
+      expect(
+        await count("public.team_materials where team_id = $1 and lifecycle = 'trashed'", [c.team])
+      ).toBe(0);
+      expect(await erase(c.user, c.team, [c.folder])).toEqual({
+        deleted: 21,
+        held: 0,
+        remaining: 0
+      });
+    } finally {
+      await db.root('drop trigger test_slow on public.team_materials');
+      await db.root('drop function private.test_slow()');
+    }
+    expect((await files(c.user, c.team)).rows.map(row => row.id)).toEqual([c.outer]);
+  }, 60_000);
 
   it('does not delete the root, nothing, too much, or a file of another space', async () => {
     const c = await closed();
@@ -425,6 +472,49 @@ describe('who has no way out', () => {
     );
     expect(await ways(c.user, c.team, c.outer)).toEqual(ALL);
   });
+});
+
+describe('a plan an administrator ended while its space was deleted', () => {
+  const back = (user: string, team: string) =>
+    db.asUser(user, 'select * from public.restore_space($1)', [team]);
+
+  it('leaves no way out of the space brought back', async () => {
+    const c = await closed();
+    await own(c.team, c.user, 'lead', 30);
+    const plan = await planOf(c.team);
+    await remove(c.user, c.team);
+    expect(
+      await value('(select team_id from public.space_tariffs where id = $1)', [plan])
+    ).toBeNull();
+    await endPlan(plan, true);
+    expect(await back(c.user, c.team)).toEqual([{ ok: true, workspace_open: false }]);
+    expect(await ways(c.user, c.team, c.outer)).toEqual(NONE);
+    expect(await told(c.team)).toMatchObject({ kind: 'closes', exit: false });
+    // Another plan after it, that ran out by itself: that decision is over.
+    await own(c.team, c.user, 'lead', -4);
+    await db.root('update public.space_tariffs set bound_at = now() where team_id = $1', [c.team]);
+    expect(await ways(c.user, c.team, c.outer)).toEqual(ALL);
+  });
+
+  it('leaves it when the days of the plan ran out while it waited', async () => {
+    const c = await closed();
+    await own(c.team, c.user, 'lead', -4);
+    await remove(c.user, c.team);
+    await back(c.user, c.team);
+    expect(await ways(c.user, c.team, c.outer)).toEqual(ALL);
+  });
+});
+
+it('says before a space leaves its team whether its files can be taken out', async () => {
+  const c = await closed();
+  expect(await told(c.team)).toMatchObject({ kind: 'closes', exit: true });
+  await own(c.team, c.user, 'lead', 30);
+  expect(await told(c.team)).toMatchObject({ kind: 'plan' });
+  await end(c.team, true);
+  expect(await told(c.team)).toMatchObject({ kind: 'closes', exit: false });
+  const pilot = await closed();
+  await db.root('update public.teams set storage_pilot = true where id = $1', [pilot.team]);
+  expect(await told(pilot.team)).toMatchObject({ kind: 'closes', exit: false });
 });
 
 describe('a plan that ended otherwise', () => {

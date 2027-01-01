@@ -19,6 +19,12 @@
   display: grid;
   gap: var(--space-1);
 }
+/* On a phone the line under the button folds, or it pushes the way back to a row of its own. */
+@media (max-width: 640px) {
+  .hold-confirm-control {
+    width: min-content;
+  }
+}
 .hold-confirm-button {
   position: relative;
   overflow: hidden;

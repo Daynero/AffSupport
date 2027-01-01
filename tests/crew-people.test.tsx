@@ -80,6 +80,12 @@ describe('an answer about the people of a team', () => {
     expect(back({ kind: 'closes', bytes: 25e9, days: null })).toMatchObject({
       back: { kind: 'closes' }
     });
+    expect(
+      [true, false, 'yes', undefined].map(exit => {
+        const mine = back({ kind: 'closes', bytes: 0, days: null, exit });
+        return mine?.role === 'joined' && mine.back.exit;
+      })
+    ).toEqual([true, undefined, undefined, undefined]);
     expect(back({ bytes: 0, days: 12 })).toMatchObject({ back: { kind: 'plan', days: 12 } });
     expect(parseCrewPeople({ role: 'none' })).toEqual({ role: 'none' });
     expect(parseCrewPeople(null)).toBeNull();

@@ -182,9 +182,10 @@ describe('get_my_space_access', () => {
     expect(parsed?.showcase?.request?.planInterest).toBe('lead');
   });
 
-  it('reads the way out of a closed space only where it is given', () => {
+  it('reads the way out of a closed space as the server said it, and nothing where it did not', () => {
     const exits = [
       { accessState: 'blocked', exit: true },
+      { accessState: 'blocked', exit: false },
       { accessState: 'blocked' },
       { accessState: 'blocked', exit: 'yes' },
       { accessState: 'allowed', exit: true }
@@ -193,7 +194,7 @@ describe('get_my_space_access', () => {
         parseSpaceAccess({ ...access, teams: [{ teamId: `team-${index}`, ...team }] })?.teams[0]
           ?.exit
     );
-    expect(exits).toEqual([true, undefined, undefined, undefined]);
+    expect(exits).toEqual([true, false, undefined, undefined, undefined]);
   });
 
   it('derives a mode it does not know from what the reply lists', () => {

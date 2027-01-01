@@ -13,7 +13,8 @@
 --   public.get_my_space_access         `exit`, so the page knows to offer the above
 --
 -- A space Soty closed on purpose has no way out: the owner's account is blocked, the storage pilot was
--- taken from them, or an administrator ended its plan at once.
+-- taken from them, or an administrator ended its plan at once. private.crew_back says beforehand, as `exit`,
+-- whether a space that closes off a team will have the way out: the page promises the files only then.
 --
 -- Functions only. Reverse: supabase/rollback/20270430120000_closed_space_exit.sql.
 
@@ -21,6 +22,8 @@ set local lock_timeout = '250ms';
 
 -- What stopped opening the space last was a person's decision, not the end of the days. The event is
 -- matched by the moment it wrote: a plan brought back and ended otherwise since is not that decision.
+-- The plan a deletion gave back to the owner counts too, if it was ended while it waited and the space took
+-- no other since: else a space deleted, its plan ended and the space brought back would have a way out.
 create function private.space_closed_on_purpose(p_team uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select coalesce((select t.storage_pilot from public.teams as t where t.id = p_team), true)
@@ -31,6 +34,11 @@ language sql stable security definer set search_path = '' as $$
            and (e.after ->> 'revokedAt')::timestamptz = last.revoked_at)
         from public.space_tariffs as last
        where last.team_id = p_team
+          or (last.team_id is null and last.id = (
+            select r.tariff_ref from private.space_removals as r
+             where r.team_ref = p_team and not exists (
+               select 1 from public.space_tariffs as later
+                where later.team_id = p_team and later.bound_at > r.removed_at)))
        order by least(coalesce(last.revoked_at, 'infinity'), private.kyiv_day_end(last.ends_on + 3)) desc,
                 last.created_at desc
        limit 1), false);
@@ -71,15 +79,21 @@ language sql stable security definer set search_path = '' as $$
    where t.id = p_team and t.storage_backend = 'r2' and private.closed_space_owner(t.id, p_user);
 $$;
 
--- For good at once: nobody can open the trash of a closed space. A portion a call, as the trash is emptied:
--- `remaining` asks for the same files again, `held` are kept by a task or a catalog and go with the space.
+-- For good at once: nobody can open the trash of a closed space. What was chosen and all that lies in it goes
+-- a hundred at a time, files first, then folders from the deepest, until three seconds of the call are gone;
+-- `remaining` asks for the same ids again. A folder goes last and empty: put in the trash whole, one of 12 000
+-- files took longer than a request may, and nothing of it was ever deleted. What was tried is over: it is
+-- gone, or a task or a catalog holds it (`held`) and it waits in the trash, to go with the space.
 create function public.closed_space_delete_files(p_team uuid, p_ids uuid[]) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   me uuid := auth.uid();
   root uuid;
   chosen uuid[];
-  one uuid;
+  portion uuid[];
+  tried integer := 0;
+  gone integer := 0;
+  kept integer := 0;
   outcome record;
 begin
   if coalesce(cardinality(p_ids), 0) not between 1 and 100 then
@@ -97,26 +111,40 @@ begin
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
   -- What is gone already was deleted by an answer that got lost.
-  select coalesce(array_agg(m.id order by m.id), '{}') into chosen from public.team_materials as m
-   where m.team_id = p_team and m.connection_id is null and m.id = any(p_ids);
-  foreach one in array chosen loop
+  with recursive inside as (
+    select m.id, m.kind, m.lifecycle, 0 as depth from public.team_materials as m
+     where m.team_id = p_team and m.connection_id is null and m.id = any(p_ids)
+    union
+    select m.id, m.kind, m.lifecycle, inside.depth + 1 from inside
+      join public.team_materials as m on m.team_id = p_team and m.connection_id is null
+       and m.parent_folder_id = inside.id::text
+     where inside.kind = 'folder' and inside.depth < 1000
+  ), each as (
+    select inside.id, inside.kind = 'folder' as folder, max(inside.depth) as depth from inside
+     where inside.lifecycle = 'active' group by 1, 2
+  )
+  select coalesce(array_agg(each.id order by each.folder, each.depth desc, each.id), '{}') into chosen from each;
+  while tried < cardinality(chosen)
+    and (tried = 0 or clock_timestamp() < statement_timestamp() + interval '3 seconds') loop
+    portion := chosen[tried + 1 : tried + 100];
     update public.team_materials as m set lifecycle = 'trashed', trashed_at = now(), placement_state = 'ready'
-     where m.id = one and m.lifecycle = 'active';
+     where m.team_id = p_team and m.id = any(portion) and m.lifecycle = 'active';
+    perform private.space_trash_companions(p_team, portion);
+    select * into outcome from private.space_trash_delete_until(p_team, portion, 'trash_emptied', null);
+    gone := gone + outcome.deleted;
+    kept := kept + cardinality(outcome.held);
+    tried := tried + cardinality(portion);
   end loop;
-  perform private.space_trash_companions(p_team, chosen);
-  select * into outcome from private.space_trash_delete_until(p_team, chosen, 'trash_emptied',
-    clock_timestamp() + interval '4 seconds');
-  if cardinality(chosen) > 0 then
+  if tried > 0 then
     perform private.space_content_changed(p_team, null, true);
     perform private.record_team_audit(p_team, me, 'closed_space.files_deleted',
-      jsonb_build_object('note', outcome.deleted::text), 'succeeded', null);
+      jsonb_build_object('note', gone::text), 'succeeded', null);
   end if;
-  return jsonb_build_object('deleted', outcome.deleted, 'held', cardinality(outcome.held),
-    'remaining', outcome.remaining);
+  return jsonb_build_object('deleted', gone, 'held', kept, 'remaining', cardinality(chosen) - tried);
 end;
 $$;
 
--- Three functions others have rewritten before: only the lines named here change.
+-- Four functions others have written before: only the lines named here change.
 do $rewrite$
 declare
   d text;
@@ -143,7 +171,11 @@ begin
        $a$'accessState', case when described.allowed then 'allowed' else 'blocked' end,$a$,
        $b$'accessState', case when described.allowed then 'allowed' else 'blocked' end,
            'exit', not described.allowed and described.owner_id = actor
-             and private.closed_space_owner(described.id, actor),$b$)
+             and private.closed_space_owner(described.id, actor),$b$),
+      ('private.crew_back(uuid)',
+       $a$      else 'closes' end)$a$,
+       $b$      else 'closes' end,
+      'exit', private.team_profile_active(t.owner_id) and not private.space_closed_on_purpose(t.id))$b$)
     ) as e(target, was, becomes)
   loop
     d := pg_get_functiondef(edit.target::regprocedure);

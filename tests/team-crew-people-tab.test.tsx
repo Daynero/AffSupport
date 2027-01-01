@@ -124,7 +124,7 @@ it('promises the days of the own plan to who has them, and no room under a head 
 it('tells the person that their space will close, and that the files can still be taken out', async () => {
   api.crew.mockImplementation(async () => inTeam);
   api.read.mockImplementation(async () =>
-    mine({ back: { kind: 'closes', bytes: 25_000_000_000, days: null } })
+    mine({ back: { kind: 'closes', bytes: 25_000_000_000, days: null, exit: true } })
   );
   open('tab-closes');
   fireEvent.click(await screen.findByRole('button', { name: 'Вийти з команди' }));
@@ -135,23 +135,37 @@ it('tells the person that their space will close, and that the files can still b
   expect(words).not.toMatch(/Пам’ять простору/u);
 });
 
+it('promises the files of a space that will close only when the server says they can be taken', async () => {
+  api.crew.mockImplementation(async () => inTeam);
+  api.read.mockImplementation(async () =>
+    mine({ back: { kind: 'closes', bytes: 25_000_000_000, days: null } })
+  );
+  open('tab-closes-for-good');
+  fireEvent.click(await screen.findByRole('button', { name: 'Вийти з команди' }));
+  const words = (await screen.findByRole('dialog')).textContent;
+  expect(words).toMatch(/Простір закриється.*Файли збережуться\./u);
+  expect(words).not.toMatch(/скачати/u);
+});
+
 it.each([
   [
     'closes',
+    true,
     /Простір закриється.*Файли збережуться.*Власник зможе лише скачати або видалити їх\./u
   ],
-  ['plan', /Простір повернеться на власний тариф\./u]
-] as const)('tells the head before they take a person off: %s', async (kind, words) => {
+  ['closes', false, /Простір закриється.*Файли збережуться\.(?!.*скачати)/u],
+  ['plan', false, /Простір повернеться на власний тариф\./u]
+] as const)('tells the head before they take a person off: %s, %s', async (kind, exit, words) => {
   server = crewServer([
-    crewPlace(`tab-head-${kind}`, { state: 'head', space: 'Дім', person: 'Голова' }),
+    crewPlace(`tab-head-${kind}-${exit}`, { state: 'head', space: 'Дім', person: 'Голова' }),
     crewPlace('c', {
       space: 'Вечеря',
       person: 'Пугач',
-      back: { kind, bytes: 25_000_000_000, days: null }
+      back: { kind, bytes: 25_000_000_000, days: null, exit }
     })
   ]);
   api.read.mockImplementation(async () => server.lead());
-  open(`tab-head-${kind}`);
+  open(`tab-head-${kind}-${exit}`);
   fireEvent.click((await row('Пугач')).getByRole('button', { name: 'Дії: Пугач' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Прибрати з команди' }));
   expect((await screen.findByRole('dialog')).textContent).toMatch(words);

@@ -123,7 +123,7 @@ export function CrewPeople({
   const back = leaving?.back;
   const afterRemoval =
     back?.kind === 'closes'
-      ? `${t('crewCloses')} ${t('crewRemoveCloses')}`
+      ? t('crewCloses') + (back.exit ? ` ${t('crewRemoveCloses')}` : '')
       : back?.kind === 'plan'
         ? t('crewRemoveOwn')
         : back && t('crewLeavePlain', { gb: bytes(back.bytes) });

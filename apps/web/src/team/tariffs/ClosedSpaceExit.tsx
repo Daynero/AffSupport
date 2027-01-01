@@ -19,7 +19,7 @@ import {
   TableRow
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { useToasts } from '../../components/toast';
+import { useToasts, type ToastInput } from '../../components/toast';
 import { formatSize } from '../../format';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
@@ -184,6 +184,11 @@ export function ClosedSpaceExit({
     });
     let deleted = 0;
     let held = 0;
+    let toast: number | null = null;
+    const say = (input: ToastInput) => {
+      if (toast === null) toast = push(input);
+      else update(toast, { sticky: false, progress: undefined, ...input });
+    };
     try {
       const ids = items.map(item => item.id);
       for (let start = 0; start < ids.length; start += PORTION) {
@@ -191,13 +196,24 @@ export function ClosedSpaceExit({
         for (let left = Infinity; left > 0;) {
           const done = await client.closedSpaceDeleteFiles(space.id, portion);
           deleted += done.deleted;
+          held += done.held;
           // A call that moved nothing would be asked for ever.
           if (done.remaining >= left && done.deleted === 0) throw new Error('INVALID_RESPONSE');
           left = done.remaining;
-          if (left === 0) held += done.held;
+          const tried = deleted + held;
+          const total = tried + left + Math.max(0, ids.length - start - PORTION);
+          if (total === tried) continue;
+          // The rest takes as many calls as it needs: the question is answered, a line counts them.
+          setConfirming(null);
+          say({
+            tone: 'info',
+            sticky: true,
+            text: t('studioRemoving', { done: tried, total }),
+            progress: Math.round((tried / total) * 100)
+          });
         }
       }
-      push({
+      say({
         tone: held > 0 ? 'warning' : 'success',
         text:
           held > 0
@@ -205,7 +221,11 @@ export function ClosedSpaceExit({
             : t('deleteForeverDone', { count: deleted })
       });
     } catch (cause) {
-      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+      const why = teamErrorMessageFor(cause, t);
+      say({
+        tone: 'error',
+        text: deleted > 0 ? `${t('deleteForeverDone', { count: deleted })}. ${why}` : why
+      });
     } finally {
       setWorking(null);
       setConfirming(null);

@@ -11,6 +11,8 @@ export interface CrewBack {
   bytes: number;
   /** Of its own plan, and only to the person whose space it is. */
   days: number | null;
+  /** Closed, it will still give its files to its owner: not one Soty closed on purpose. */
+  exit?: boolean;
 }
 export interface CrewPlace {
   /** Of the space, or of the invitation while nobody has come. */
@@ -93,7 +95,7 @@ function backOf(value: unknown): CrewBack | null {
   if (!from) return null;
   const days = whole(from.days);
   const kind = KINDS.includes(from.kind) ? (from.kind as CrewBack['kind']) : days ? 'plan' : 'room';
-  return { kind, bytes: Number(from.bytes) || 0, days };
+  return { kind, bytes: Number(from.bytes) || 0, days, ...(from.exit === true && { exit: true }) };
 }
 
 function place(value: unknown): CrewPlace | null {

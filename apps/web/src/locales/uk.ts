@@ -5559,6 +5559,7 @@ export const uk: Record<keyof typeof en, string> = {
   tariffNoPlanWaitingBody: 'Файли й завдання збережені. Ваш тариф чекає на простір.',
   tariffNoPlanOpen: 'Відкрити зі своїм тарифом',
   closedSpaceCan: 'Зараз можна скачати або видалити файли. Решта запрацює з тарифом.',
+  closedSpaceOnPurpose: 'Доступ до простору закрила Soty. Напишіть у підтримку.',
   closedSpaceFilesLoading: 'Читаємо файли…',
   closedSpaceFilesFailed: 'Не вдалося прочитати файли. Спробуйте ще раз.',
   closedSpaceFilesEmpty: 'Тут немає файлів',

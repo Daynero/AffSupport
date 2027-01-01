@@ -16,7 +16,9 @@ begin
       ('public.delete_space(uuid)', $a$if private.team_workspace_allowed(p_team) and exists ($a$, $b$if exists ($b$),
       ('public.get_my_space_access()', $a$
            'exit', not described.allowed and described.owner_id = actor
-             and private.closed_space_owner(described.id, actor),$a$, '')
+             and private.closed_space_owner(described.id, actor),$a$, ''),
+      ('private.crew_back(uuid)', $a$,
+      'exit', private.team_profile_active(t.owner_id) and not private.space_closed_on_purpose(t.id))$a$, ')')
     ) as e(target, was, becomes)
   loop
     d := pg_get_functiondef(edit.target::regprocedure);

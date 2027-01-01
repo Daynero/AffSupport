@@ -5590,6 +5590,7 @@ export const en = {
   tariffNoPlanWaitingBody: 'Files and tasks are kept. Your plan waits for a space.',
   tariffNoPlanOpen: 'Open with your plan',
   closedSpaceCan: 'For now you can download or delete the files. The rest works again with a plan.',
+  closedSpaceOnPurpose: 'Soty closed access to this space. Write to support.',
   closedSpaceFilesLoading: 'Reading the files…',
   closedSpaceFilesFailed: 'The files could not be read. Try again.',
   closedSpaceFilesEmpty: 'No files here',

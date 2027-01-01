@@ -153,11 +153,12 @@ describe('the files of a closed space', () => {
     expect(save.mock.calls.map(([call]) => call.metadata)).toEqual(['clean', 'original']);
   });
 
-  it('are deleted for good after a question, portion by portion', async () => {
+  it('are deleted for good after a question, portion by portion, and say how far it is', async () => {
+    let finish: (value: unknown) => void = () => {};
     const closedSpaceDeleteFiles = vi
       .fn()
-      .mockResolvedValueOnce({ deleted: 40, held: 0, remaining: 2 })
-      .mockResolvedValueOnce({ deleted: 1, held: 1, remaining: 0 });
+      .mockResolvedValueOnce({ deleted: 40, held: 1, remaining: 2 })
+      .mockImplementationOnce(() => new Promise(resolve => (finish = resolve)));
     const client = closedClient({ closedSpaceDeleteFiles });
     show(client);
     await choose('Summer');
@@ -166,15 +167,36 @@ describe('the files of a closed space', () => {
     fireEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete forever' })
     );
+    // The question does not stay over the page for as many calls as a big folder takes.
+    expect(await screen.findByText('Deleting: 41 of 43')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => finish({ deleted: 1, held: 1, remaining: 0 }));
     expect(
       await screen.findByText(
-        'Deleted: 41. Tasks or catalogs still hold 1: they go with the space.'
+        'Deleted: 41. Tasks or catalogs still hold 2: they go with the space.'
       )
     ).toBeTruthy();
+    expect(screen.queryByText('Deleting: 41 of 43')).toBeNull();
     expect(closedSpaceDeleteFiles.mock.calls).toEqual([
       [SPACE, ['folder']],
       [SPACE, ['folder']]
     ]);
+    await waitFor(() => expect(client.closedSpaceFiles).toHaveBeenCalledTimes(2));
+  });
+
+  it('say what is gone already when a later portion fails', async () => {
+    const closedSpaceDeleteFiles = vi
+      .fn()
+      .mockResolvedValueOnce({ deleted: 300, held: 0, remaining: 700 })
+      .mockRejectedValueOnce(new Error('network'));
+    const client = closedClient({ closedSpaceDeleteFiles });
+    show(client);
+    await choose('Summer');
+    press('Delete');
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete forever' })
+    );
+    expect(await screen.findByText(/^Deleted forever: 300\. \S/u)).toBeTruthy();
     await waitFor(() => expect(client.closedSpaceFiles).toHaveBeenCalledTimes(2));
   });
 
@@ -275,8 +297,12 @@ describe('the page of a closed space', () => {
   });
 
   it('shows nothing to the owner of a space Soty closed on purpose', async () => {
-    const client = open('/team?all=1', access({}));
-    expect(await screen.findByText(/Space 1/u)).toBeTruthy();
+    const client = open('/team?all=1', access({ exit: false }));
+    expect(
+      await screen.findByText('Soty closed access to this space. Write to support.')
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Technical support' })).toBeTruthy();
+    expect(screen.queryByText(/plan/iu)).toBeNull();
     expect(screen.queryByText(CAN)).toBeNull();
     expect(client.closedSpaceFiles).not.toHaveBeenCalled();
   });

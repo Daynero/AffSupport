@@ -29,7 +29,8 @@ import { formatTariffDay, formatTariffMoment, planName } from './format';
  * A space with no plan at all is a different story: nothing ended here, its plan opens another
  * space. Its owner is told that, and opens this one if a plan of theirs waits.
  *
- * Either way its owner may take the files out (`team.exit`): the card says so and carries them.
+ * Either way its owner may take the files out (`team.exit`): the card says so and carries them. Not of a
+ * space Soty closed on purpose: no plan is offered there, only the support to write to.
  */
 
 export interface SpaceBlockedClient {
@@ -61,6 +62,7 @@ export function SpaceBlocked({
   const owner = team.role === 'owner' || team.tariff.isOwner;
   const noPlan = owner && team.tariff.state === 'none';
   const canOpen = noPlan && onOpen !== undefined;
+  const onPurpose = owner && team.exit === false && !canOpen;
   const [opening, setOpening] = useState(false);
   const [nudging, setNudging] = useState(false);
   const [nudge, setNudge] = useState<SpaceOwnerNudgeResult | null>(null);
@@ -108,21 +110,23 @@ export function SpaceBlocked({
         icon={<PauseCircle size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
         titleId={`tariff-blocked-${team.teamId}`}
         title={
-          noPlan
+          noPlan && !onPurpose
             ? t('tariffNoPlanTitle', { space: team.name })
             : t('tariffBlockedTitle', { space: team.name })
         }
       >
         <p className="prose">
-          {noPlan
-            ? t(canOpen ? 'tariffNoPlanWaitingBody' : 'tariffNoPlanBody')
-            : owner
-              ? ended
-                ? t('tariffBlockedOwnerBody', { date: ended })
-                : t('tariffBlockedOwnerBodyNoDate')
-              : team.ownerName
-                ? t('tariffBlockedMemberBody', { owner: team.ownerName })
-                : t('tariffBlockedMemberBodyNoOwner')}
+          {onPurpose
+            ? t('closedSpaceOnPurpose')
+            : noPlan
+              ? t(canOpen ? 'tariffNoPlanWaitingBody' : 'tariffNoPlanBody')
+              : owner
+                ? ended
+                  ? t('tariffBlockedOwnerBody', { date: ended })
+                  : t('tariffBlockedOwnerBodyNoDate')
+                : team.ownerName
+                  ? t('tariffBlockedMemberBody', { owner: team.ownerName })
+                  : t('tariffBlockedMemberBodyNoOwner')}
         </p>
         {owner && team.exit && <p className="prose">{t('closedSpaceCan')}</p>}
         <div className="flex flex-wrap items-center gap-2">
@@ -131,7 +135,14 @@ export function SpaceBlocked({
               {t('tariffNoPlanOpen')}
             </Button>
           )}
-          {owner ? (
+          {onPurpose ? (
+            <ContactAdminButton
+              contact={contact}
+              label={t('technicalSupport')}
+              message={`${t('tariffBlockedTitle', { space: team.name })}. ${email}`}
+              subject={t('technicalSupportSubject')}
+            />
+          ) : owner ? (
             <>
               <ContactAdminButton
                 variant={canOpen ? 'outline' : 'solid'}

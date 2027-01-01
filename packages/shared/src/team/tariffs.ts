@@ -130,7 +130,8 @@ export interface SpaceAccessTeam {
   tariff: TeamTariff;
   /**
    * A closed space its owner may still empty: see the files, download them, delete them and delete the
-   * space. Nothing else opens with it. Absent from a server that predates it, which reads as "no".
+   * space. Nothing else opens with it. False to the owner of one Soty closed on purpose, and to a member.
+   * Absent from a server that predates it, which says neither.
    */
   exit?: boolean;
 }
@@ -496,7 +497,7 @@ function parseAccessTeam(value: unknown): SpaceAccessTeam | null {
     accessState: row.accessState === 'allowed' ? 'allowed' : 'blocked',
     ownerName: text(row.ownerName),
     tariff: parseTeamTariff(row.tariff) ?? EMPTY_TEAM_TARIFF,
-    ...(row.exit === true && row.accessState !== 'allowed' ? { exit: true } : {})
+    ...(typeof row.exit === 'boolean' && row.accessState !== 'allowed' ? { exit: row.exit } : {})
   };
 }
 

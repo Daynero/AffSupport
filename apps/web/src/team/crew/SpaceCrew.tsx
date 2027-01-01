@@ -69,7 +69,7 @@ export function SpaceCrew({
             !mine
               ? null
               : mine.back.kind === 'closes'
-                ? `${t('crewCloses')} ${t('crewLeaveCloses')}`
+                ? t('crewCloses') + (mine.back.exit ? ` ${t('crewLeaveCloses')}` : '')
                 : mine.back.kind === 'plan'
                   ? t('crewLeaveOwn', { days: counted(language, 'day', mine.back.days ?? 0) })
                   : t('crewLeavePlain', { gb: bytes(mine.back.bytes) })
