@@ -8678,3 +8678,11 @@ Replaces six functions of 20270430100000 and adds `private.crew_waiting`, `priva
 `public.storage_r2_pilots`, so take it out only together with 20270430100000. Spaces made for places meanwhile
 stay as they are: off a team they are closed like any space without a plan, and count again among the spaces
 their owner may have.
+
+## 20270501100000 — Vady: the heartbeat reads the end of the cron journal
+
+Changes one read in `private.vady_heartbeat`: the last three runs of `soty-vady-checks` are looked for from
+the newest run back, among the last 10 000, not in the whole of `cron.job_run_details`. No row, schedule or
+grant changes, and nothing in the schema `cron`. To take it out, run
+`supabase/rollback/20270501100000_vady_heartbeat_reads_the_journal_tail.sql`: on a busy disk the heartbeat can then run
+into its 15 s again and say nothing.
