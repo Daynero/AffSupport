@@ -121,7 +121,7 @@ it('promises the days of the own plan to who has them, and no room under a head 
   expect(screen.queryByText(/Вам дано/u)).toBeNull();
 });
 
-it('tells the person that their space will close, and to download what they need first', async () => {
+it('tells the person that their space will close, and that the files can still be taken out', async () => {
   api.crew.mockImplementation(async () => inTeam);
   api.read.mockImplementation(async () =>
     mine({ back: { kind: 'closes', bytes: 25_000_000_000, days: null } })
@@ -129,12 +129,17 @@ it('tells the person that their space will close, and to download what they need
   open('tab-closes');
   fireEvent.click(await screen.findByRole('button', { name: 'Вийти з команди' }));
   const words = (await screen.findByRole('dialog')).textContent;
-  expect(words).toMatch(/Простір закриється.*Файли збережуться\. Скачайте потрібне до виходу\./u);
+  expect(words).toMatch(
+    /Простір закриється.*Файли збережуться\. Ви зможете лише скачати або видалити їх\./u
+  );
   expect(words).not.toMatch(/Пам’ять простору/u);
 });
 
 it.each([
-  ['closes', /Простір закриється.*Файли збережуться.*скачати потрібне/u],
+  [
+    'closes',
+    /Простір закриється.*Файли збережуться.*Власник зможе лише скачати або видалити їх\./u
+  ],
   ['plan', /Простір повернеться на власний тариф\./u]
 ] as const)('tells the head before they take a person off: %s', async (kind, words) => {
   server = crewServer([
