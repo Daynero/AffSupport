@@ -811,6 +811,13 @@ const PACKAGE_190_LAUNCH_ALLOWANCE = 72;
 // 2 341 131 B (2 334 583 + 6 548 + 64 = 2 341 195).
 const FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE = 6_548;
 const FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE = 64;
+// The way out of a closed space over the line (86d73b08a), 2027-01-01: its owner sees the files, downloads and
+// deletes them, and deletes the space. MEASURED in CI (run 53094311477, 1005ff59f), gzip, on Linux: 16 builds
+// that differ in the SHA alone gave 2 344 533 to 2 345 100 B, the heaviest 3 905 B over the ratchet of
+// 2 341 195; the exclusive Launch graph stays within its own. The screen is a chunk of its own, loaded only
+// where a space is closed. Allowed by the orchestrator (t10k): 3 905, and 64 B of room, because the SHA built
+// into the web moves the gzip by tens of bytes.
+const FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE = 3_969;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -1085,6 +1092,7 @@ describeRequiring(
         FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE +
         PACKAGE_190_SHARED_ALLOWANCE +
         FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
+        FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1300,6 +1308,7 @@ describeRequiring(
             FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE +
             PACKAGE_190_SHARED_ALLOWANCE +
             FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
+            FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1407,6 +1416,7 @@ describeRequiring(
             FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE +
             PACKAGE_190_SHARED_ALLOWANCE +
             FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
+            FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1480,6 +1490,7 @@ describeRequiring(
         FEATURE_UPLOAD_RESTART_SHARED_ALLOWANCE +
         PACKAGE_190_SHARED_ALLOWANCE +
         FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
+        FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE +
         RELEASE_187_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect

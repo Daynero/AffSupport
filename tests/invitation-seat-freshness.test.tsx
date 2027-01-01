@@ -71,10 +71,8 @@ it('sends whoever lives on a team to its head for one more seat, not to support'
     })
   };
   render(tree(client));
-  fireEvent.click(await screen.findByRole('button', { name: 'Copy a request to the head' }));
-  expect(
-    await screen.findByText('Request copied. Send it to the head of the team: Olena.')
-  ).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Copy a request for a seat' }));
+  expect(await screen.findByText('Request copied. Send it to Olena.')).toBeTruthy();
   expect(writeText).toHaveBeenCalledWith(expect.stringContaining('one more seat'));
   expect(screen.queryByRole('button', { name: 'Ask for one more seat' })).toBeNull();
 });

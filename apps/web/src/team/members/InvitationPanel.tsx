@@ -476,7 +476,7 @@ export function InvitationPanel({
                 </Button>
               )}
               {head && !soloPlan ? (
-                /* The places are the team's: its head gives one more, and Soty knows only their name. */
+                /* The head of the team, or the owner, gives one more; Soty knows only their name. */
                 <Button
                   size="sm"
                   variant="outline"
