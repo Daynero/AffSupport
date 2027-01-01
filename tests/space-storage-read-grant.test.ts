@@ -171,3 +171,59 @@ describe('read grant', () => {
     ).toBeNull();
   });
 });
+
+describe('read grant of a space no plan opens', () => {
+  /** `owner`: the epoch `service_closed_space_reader` names, null for anyone but the owner. */
+  const closed = (owner: string | null) =>
+    vi.fn(async (name: string, args: Record<string, unknown>) => {
+      if (name === 'service_closed_space_reader') {
+        expect(args).toEqual({ p_user: ACTOR, p_team: TEAM });
+        return owner;
+      }
+      // The shared inserts of a team are never asked about: the space itself is closed.
+      expect(name).toBe('service_space_storage_context');
+      return {
+        member: true,
+        storageBackend: 'r2',
+        storagePilot: false,
+        actorPilot: false,
+        workspaceAllowed: false,
+        archived: false,
+        allowed: false,
+        accessEpoch: '7',
+        contentRevision: '0',
+        rootMaterialId: null
+      };
+    });
+  const ask = async (rpc: ReturnType<typeof closed>) =>
+    issueReadGrant(
+      { teamId: TEAM },
+      {
+        actorId: ACTOR,
+        rpc,
+        config: await readSpaceReadGrantConfig(env()),
+        journal: async () => true,
+        operationId: '05727000-0000-4000-8000-0000000000ff',
+        client: { kind: 'web', version: '1.8.9+120' },
+        nowSeconds: () => 1_800_000_000
+      }
+    );
+
+  it('its owner reads the files, at the epoch the space names', async () => {
+    const rpc = closed('9');
+    const { grant } = await ask(rpc);
+    const verdict = await verifySpaceReadGrant(grant, {
+      environment: 'beta',
+      keys: new Map([[1, await importSpaceReadGrantKey(RAW)]]),
+      teamId: TEAM,
+      nowSeconds: 1_800_000_001,
+      currentEpoch: 9n
+    });
+    expect(verdict).toMatchObject({ ok: true, claims: { userId: ACTOR, accessEpoch: 9n } });
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('a member is told the space is closed, as before', async () => {
+    await expect(ask(closed(null))).rejects.toThrow('SPACE_BLOCKED');
+  });
+});

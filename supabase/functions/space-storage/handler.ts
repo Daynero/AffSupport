@@ -255,6 +255,7 @@ export async function requireSpaceRequest(
 /**
  * The epoch for whoever may open the files of a space: its own people and, of a space that gives the
  * team its inserts (100), the people of the team. The second are asked about once the first are not.
+ * Of a space no plan opens, its owner alone: to take the files out (20270430120000).
  */
 export async function spaceReaderEpoch(
   rpc: Rpc,
@@ -263,9 +264,18 @@ export async function spaceReaderEpoch(
   try {
     return (await requireSpaceRequest(rpc, { ...input, permission: 'view' })).accessEpoch;
   } catch (error) {
-    if (!isNotAllowed(error)) throw error;
+    const closed = error instanceof TeamFunctionError && error.code === 'SPACE_BLOCKED';
+    if (!closed && !isNotAllowed(error)) throw error;
     const epoch = parseByteCount(
-      await rpc('service_space_insert_reader', { p_user: input.actorId, p_source: input.teamId })
+      closed
+        ? await rpc('service_closed_space_reader', {
+            p_user: input.actorId,
+            p_team: input.teamId
+          })
+        : await rpc('service_space_insert_reader', {
+            p_user: input.actorId,
+            p_source: input.teamId
+          })
     );
     if (epoch === null) throw error;
     return epoch;

@@ -8678,3 +8678,10 @@ Replaces six functions of 20270430100000 and adds `private.crew_waiting`, `priva
 `public.storage_r2_pilots`, so take it out only together with 20270430100000. Spaces made for places meanwhile
 stay as they are: off a team they are closed like any space without a plan, and count again among the spaces
 their owner may have.
+
+## 20270430120000 — the way out of a closed space, for its owner
+
+Adds five functions and changes lines in `public.delete_space` and `public.get_my_space_access`; no row
+changes. To take it out, put the space-storage function and the web of before it back first, then run
+`supabase/rollback/20270430120000_closed_space_exit.sql`. Files and spaces deleted meanwhile stay deleted; a
+space can still be brought back for its week.
