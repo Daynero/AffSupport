@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { CREW_PLACE_PATH } from '../apps/web/src/lib/redirects';
 import { webTools } from '../apps/web/src/lib/tool-registry';
 
 /**
@@ -39,7 +40,9 @@ function routerPaths(): string[] {
   const literals = [...`${ROUTER}${PROTECTED}`.matchAll(/path === '([^']+)'/gu)].map(
     match => match[1]
   );
-  return [...new Set([...literals, ...webTools.map(tool => tool.path)])].sort();
+  // Written by its name, because the link a head sends is made from the same one.
+  const named = ROUTER.includes('path === CREW_PLACE_PATH') ? [CREW_PLACE_PATH] : [];
+  return [...new Set([...literals, ...named, ...webTools.map(tool => tool.path)])].sort();
 }
 
 /** The routes the accessibility sweep walks. */

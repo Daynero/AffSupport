@@ -21,6 +21,11 @@ import { describe, expect, it } from 'vitest';
  * raw controls it may hold — one more `<button>` than that still fails.
  */
 const ALLOWED: Record<string, { count: number; reason: string }> = {
+  // The page of an invitation is signed in on, and Google says how its button is drawn.
+  'apps/web/src/team/crew/CrewPlacePage.tsx': {
+    count: 1,
+    reason: "«Continue with Google», drawn to Google's brand rules as on the sign-in page"
+  },
   // The schedule picker's cadence tiles, its custom tile, the weekday keys and the time
   // field's clock, as the owner drew them: `SegmentedControl` drew the tiles as a cramped
   // strip, and the owner asked for the tiles back (070, phase 9д).

@@ -40,7 +40,7 @@ beforeEach(() => {
   localStorage.setItem('language', 'en');
   history.replaceState(null, '', `/join?place=${PLACE}`);
   vi.spyOn(teamModule, 'untypedTeamRpcIfPresent').mockImplementation(async (name, args) => {
-    if (offline) throw new teamModule.TeamApiError('BACKEND_UNAVAILABLE', true);
+    if (offline) throw new teamModule.TeamApiError('BACKEND_UNREACHABLE', true);
     if (name === 'crew_place_hint') return { present: true, data: hint };
     if (name === 'my_crew_asks') return { present: true, data: asks };
     if (name === 'crew_accept') {

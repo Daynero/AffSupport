@@ -41,6 +41,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 function agent(id: string, accountId: string, agentId: string, note: string | null) {
@@ -759,6 +760,8 @@ describe('the list', () => {
   });
 
   it('shows the task date and lets the editor move it to another day', async () => {
+    // A day of another year is written with the year.
+    vi.setSystemTime(new Date('2026-09-20T09:00:00Z'));
     const api = client();
     const user = userEvent.setup();
     // Created on the 5th; the card shows that day until someone says otherwise.
@@ -797,6 +800,8 @@ describe('the list', () => {
   });
 
   it('puts the date back to the day the task was created', async () => {
+    // A day of another year is written with the year.
+    vi.setSystemTime(new Date('2026-09-20T09:00:00Z'));
     const api = client();
     const dated = { ...task(), dateOn: '2026-09-18' };
     // The read has to agree with what was opened, or the refresh legitimately

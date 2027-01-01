@@ -730,14 +730,16 @@ describe('what a buyer sees', () => {
         order by 1`
     );
     // Three are for the staff, two answer of one's own share, and the head of a team of spaces sees
-    // how full its spaces are.
+    // how full its spaces are and buys for them. One who is asked into a team is told of one's own space.
     expect(knows.map(row => row.name)).toEqual([
       'admin_crew_candidates',
       'admin_list_storage_r2_pilots_v2',
       'admin_undo_space_tariff_event',
       'ask_team_pool',
+      'crew_buy',
       'crew_overview',
-      'get_space_storage_summary'
+      'get_space_storage_summary',
+      'my_crew_asks'
     ]);
     const tables = await db.root<{ name: string }>(
       `select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
