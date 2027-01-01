@@ -19,12 +19,6 @@
   display: grid;
   gap: var(--space-1);
 }
-/* On a phone the line under the button folds, or it pushes the way back to a row of its own. */
-@media (max-width: 640px) {
-  .hold-confirm-control {
-    width: min-content;
-  }
-}
 .hold-confirm-button {
   position: relative;
   overflow: hidden;
@@ -62,6 +56,12 @@
   color: var(--color-text-muted);
   font-size: var(--text-caption);
   text-align: center;
+}
+/* On a phone the line folds under its button, or it pushes the way back to a row of its own. */
+@media (max-width: 640px) {
+  .hold-confirm-hint {
+    contain: inline-size;
+  }
 }
 @keyframes destructive-hold-fill {
   to {
