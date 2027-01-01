@@ -24,6 +24,7 @@ import { TeamFunctionError } from '../_shared/errors.ts';
 import type { SpaceStorageJournalEntry } from '../_shared/space-storage-journal.ts';
 import { isRecord } from '../_shared/validation.ts';
 import {
+  isSpaceCallOutOfTime,
   isUndoneSpaceCall,
   requireSpaceRequest,
   spaceRpcError,
@@ -252,7 +253,19 @@ export async function mutateMaterials(
             : {})
         }
       }
-    );
+    ).catch((cause: unknown) => {
+      // A folder too big for the time one call has: nothing of it is done. The code stays the one
+      // every page knows; what is different is said beside it.
+      if (
+        isSpaceCallOutOfTime(cause) &&
+        (command.action === 'trash' || command.action === 'restore')
+      )
+        throw new TeamFunctionError('STORAGE_UNAVAILABLE', {
+          retryable: false,
+          details: { outOfTime: true }
+        });
+      throw cause;
+    });
     if (isRecord(value) && value.kind === 'conflict') {
       const current = parseByteCount(value.currentRevision);
       if (current === null || !isSpaceUuid(value.materialId)) return refuse('INVALID_RESPONSE');

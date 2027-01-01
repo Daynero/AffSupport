@@ -5290,6 +5290,8 @@ export const en = {
   spaceStorageErrorShareExpired: 'This link has expired.',
   spaceStorageErrorShareLimit: 'This link has reached its download limit.',
   spaceStorageErrorUnavailable: 'Soty storage is not answering right now. Try again in a minute.',
+  spaceStorageErrorOutOfTime:
+    'It did not finish in one go, so nothing has changed. If there are many files, take them in parts.',
   spaceStorageErrorUnreachable:
     'The browser cannot reach Soty storage. Turn off the VPN or blocker, or start Soty, and try again.',
   tariffContactAdmin: 'Get a plan',

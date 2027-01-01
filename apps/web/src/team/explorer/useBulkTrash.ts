@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { privateCacheActor, privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope';
 import { WorkspaceMutationJournal } from '../workspace/mutationJournal';
 import { withCatalogCommandDeadline as withMutationDeadline } from '../catalog-updater/catalogCommandCoordinator';
-import { teamErrorCodeOf } from '../errors';
+import { isOutOfTime, teamErrorCodeOf } from '../errors';
 import type {
   BulkTrashItem,
   BulkTrashGroup,
@@ -69,6 +69,8 @@ export function useBulkTrash(
   const [historicalReceipts, setHistoricalReceipts] = useState<
     ReadonlyMap<string, ReadonlyMap<string, TeamHistoricalFileReceipt>>
   >(new Map());
+  /** What this tab was told is too much for one call: the receipt keeps the code, not the reason. */
+  const [outOfTime, setOutOfTime] = useState<ReadonlySet<string>>(() => new Set());
   const historicalRef = useRef(historicalReceipts);
   historicalRef.current = historicalReceipts;
   const active = useRef(new Set<string>());
@@ -425,6 +427,14 @@ export function useBulkTrash(
                 } else {
                   observed.current.get(group.id)?.diagnostic(source, cause);
                   const code = teamErrorCodeOf(cause) ?? 'DRIVE_UNAVAILABLE';
+                  const tooMuch = isOutOfTime(cause);
+                  setOutOfTime(previous => {
+                    if (previous.has(materialId) === tooMuch) return previous;
+                    const next = new Set(previous);
+                    if (tooMuch) next.add(materialId);
+                    else next.delete(materialId);
+                    return next;
+                  });
                   // A request failure does not establish a server failure. Reconcile its exact receipt.
                   if (item)
                     await waitMutation(() =>
@@ -656,6 +666,7 @@ export function useBulkTrash(
     () => ({
       dismiss,
       historicalReceipts: current ? historicalReceipts : EMPTY_RECEIPTS,
+      outOfTime,
       groups: visibleGroups,
       executing,
       names,
@@ -673,6 +684,7 @@ export function useBulkTrash(
       dismiss,
       current,
       historicalReceipts,
+      outOfTime,
       visibleGroups,
       executing,
       names,

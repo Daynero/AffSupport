@@ -458,3 +458,64 @@ describe('reading materials not listed yet', () => {
     ).rejects.toThrow('INVALID_RESPONSE');
   });
 });
+
+describe('a folder too big for the time one call has', () => {
+  const context = {
+    member: true,
+    storageBackend: 'r2',
+    storagePilot: true,
+    actorPilot: true,
+    workspaceAllowed: true,
+    archived: false,
+    allowed: true,
+    accessEpoch: '0',
+    contentRevision: '4',
+    rootMaterialId: ROOT
+  };
+  const asked = async (action: 'trash' | 'restore' | 'rename', code: string) => {
+    const calls = vi.fn();
+    const rpc = async (name: string) => {
+      if (name === 'service_space_storage_context') return context;
+      calls(name);
+      throw spaceRpcError({ message: 'canceling statement due to statement timeout', code }, name);
+    };
+    const error = await mutateMaterials(
+      {
+        teamId: TEAM,
+        action,
+        materialIds: [FOLDER],
+        ...(action === 'rename' ? { name: 'b.mp4' } : {})
+      } as never,
+      deps(rpc as never)
+    ).then(
+      () => null,
+      (cause: TeamFunctionError) => cause
+    );
+    expect(calls).toHaveBeenCalledTimes(1);
+    return error!;
+  };
+  let logged: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => logged.mockRestore());
+
+  it.each(['trash', 'restore'] as const)(
+    'says of %s that it was too much, under the code every page knows',
+    async action => {
+      const error = await asked(action, '57014');
+      expect(error).toMatchObject({
+        code: 'STORAGE_UNAVAILABLE',
+        retryable: false,
+        details: { outOfTime: true }
+      });
+    }
+  );
+
+  it('does not say so of a lock not given in time, nor of another action', async () => {
+    for (const error of [await asked('trash', '55P03'), await asked('rename', '57014')]) {
+      expect(error).toMatchObject({ code: 'STORAGE_UNAVAILABLE', retryable: true });
+      expect(error.details).toBeUndefined();
+    }
+  });
+});

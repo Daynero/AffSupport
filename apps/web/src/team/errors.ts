@@ -383,6 +383,7 @@ export function teamErrorMessageFor(
     const { code } = error;
     const { details } = error as { details?: { share?: unknown } };
     if (code === 'STORAGE_QUOTA_EXCEEDED' && details?.share === true) return t('shareErrorQuota');
+    if (isOutOfTime(error)) return t('spaceStorageErrorOutOfTime');
     if (typeof code === 'string' && (isTeamErrorCode(code) || syncErrorCopy(code)))
       return teamErrorMessage(code, t, storage);
     if (typeof code === 'string' && code in LOCAL_RUN) return t(LOCAL_RUN[code]!);
@@ -450,6 +451,12 @@ export function materialUnavailableMessage(
   t: (key: TranslationKey) => string
 ): string {
   return t(UNAVAILABLE[reason]);
+}
+
+/** A folder with more files than one call to the trash, or back, has time for: nothing was done. */
+export function isOutOfTime(error: unknown): boolean {
+  const { code, details } = (error ?? {}) as { code?: unknown; details?: { outOfTime?: unknown } };
+  return code === 'STORAGE_UNAVAILABLE' && details?.outOfTime === true;
 }
 
 /**

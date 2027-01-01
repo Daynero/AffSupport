@@ -128,3 +128,16 @@ describe('no sentence for a space on Soty storage names Google Drive', () => {
     }
   });
 });
+
+describe('a folder with too many files for one call', () => {
+  const refused = { code: 'STORAGE_UNAVAILABLE', details: { outOfTime: true } };
+
+  it('says nothing has changed and what to do, not that the storage is silent', () => {
+    expect(teamErrorMessageFor(refused, key)).toBe('spaceStorageErrorOutOfTime');
+    expect(teamErrorMessageFor({ code: 'STORAGE_UNAVAILABLE' }, key)).toBe(
+      'spaceStorageErrorUnavailable'
+    );
+    expect(uk.spaceStorageErrorOutOfTime).toContain('нічого не змінилося');
+    expect(en.spaceStorageErrorOutOfTime).toContain('nothing has changed');
+  });
+});

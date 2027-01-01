@@ -5262,6 +5262,8 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageErrorShareExpired: 'Термін дії цього посилання минув.',
   spaceStorageErrorShareLimit: 'Посилання вичерпало ліміт скачувань.',
   spaceStorageErrorUnavailable: 'Сховище Soty зараз не відповідає. Спробуйте ще раз за хвилину.',
+  spaceStorageErrorOutOfTime:
+    'Не встигли за один раз, тому нічого не змінилося. Якщо файлів багато, беріть їх частинами.',
   spaceStorageErrorUnreachable:
     'Браузер не може дістатися сховища Soty. Вимкніть VPN чи блокувальник або запустіть Soty і спробуйте ще раз.',
   tariffContactAdmin: 'Підключити тариф',

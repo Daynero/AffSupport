@@ -111,6 +111,7 @@ export function ExplorerProcessStack({
             key={group.id}
             group={group}
             historicalReceipts={bulkTrash?.historicalReceipts?.get(group.id)}
+            outOfTime={bulkTrash?.outOfTime}
             rows={rows}
             names={bulkTrash?.names}
             executing={bulkTrash?.executing?.has(group.id)}

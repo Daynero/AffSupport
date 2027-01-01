@@ -15,6 +15,7 @@ export function BulkTrashPanel({
   rows,
   uncertain,
   historicalReceipts,
+  outOfTime,
   names,
   executing = false,
   quietWhenShort = false,
@@ -26,6 +27,8 @@ export function BulkTrashPanel({
   rows: readonly Pick<TeamMaterialRow, 'id' | 'name'>[];
   uncertain: boolean;
   historicalReceipts?: ReadonlyMap<string, TeamHistoricalFileReceipt>;
+  /** Materials that were too much for one call. */
+  outOfTime?: ReadonlySet<string>;
   /** Names remembered when the work started, for rows this surface does not list. */
   names?: ReadonlyMap<string, string>;
   /** This tab is working through the group now; queued items are progress, not a stall. */
@@ -172,7 +175,9 @@ export function BulkTrashPanel({
                           ? 'teamBulkTrashFailed'
                           : 'teamBulkTrashUnknown'
                 )}
-                {item.errorCode ? ` · ${teamErrorMessageFor({ code: item.errorCode }, t)}` : ''}
+                {item.errorCode
+                  ? ` · ${teamErrorMessageFor({ code: item.errorCode, details: { outOfTime: outOfTime?.has(item.materialId) } }, t)}`
+                  : ''}
                 {noted(item)
                   ? ` · ${t(
                       receiptOf(item)?.state === 'changed'

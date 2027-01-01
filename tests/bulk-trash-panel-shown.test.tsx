@@ -81,3 +81,19 @@ it('shows a failure at once, and draws the panel as before when not asked to be 
   render(<BulkTrashPanel group={group('confirmed', 'confirmed')} {...props} />);
   expect(screen.getByText('Move files to trash')).toBeTruthy();
 });
+
+it('tells of a folder that was too much for one call, and only of that one', () => {
+  const both = group('failed', 'failed');
+  for (const one of both.items) one.errorCode = 'STORAGE_UNAVAILABLE';
+  render(
+    <BulkTrashPanel
+      group={both}
+      rows={[]}
+      uncertain={false}
+      outOfTime={new Set([both.items[0]!.materialId])}
+      onVisible={vi.fn()}
+    />
+  );
+  expect(screen.getAllByText(/did not finish in one go, so nothing has changed/)).toHaveLength(1);
+  expect(screen.getAllByText(/Soty storage is not answering/)).toHaveLength(1);
+});

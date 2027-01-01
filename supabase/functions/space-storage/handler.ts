@@ -290,6 +290,11 @@ const undone = new WeakSet<Error>();
 export const isUndoneSpaceCall = (error: unknown): boolean =>
   error instanceof Error && undone.has(error);
 
+/** Of those, the ones that ran out of time: asked again with as many files, it runs out again. */
+const outOfTime = new WeakSet<Error>();
+export const isSpaceCallOutOfTime = (error: unknown): boolean =>
+  error instanceof Error && outOfTime.has(error);
+
 /**
  * A database refusal carries its code in the message; anything else is a retryable 503, and what
  * it was is said in the log: the SQLSTATE and the words, without what the words quote.
@@ -316,6 +321,7 @@ export function spaceRpcError(
   );
   const failure = new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
   if (isRolledBack(error)) undone.add(failure);
+  if (error.code === '57014') outOfTime.add(failure);
   return failure;
 }
 

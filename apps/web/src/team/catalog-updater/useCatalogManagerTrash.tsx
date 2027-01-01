@@ -269,6 +269,7 @@ export function useCatalogManagerTrash({
           key={group.id}
           group={group}
           historicalReceipts={managerTrash.historicalReceipts?.get(group.id)}
+          outOfTime={managerTrash.outOfTime}
           rows={trashRows}
           names={managerTrash.names}
           executing={managerTrash.executing?.has(group.id)}
