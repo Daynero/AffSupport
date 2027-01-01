@@ -160,11 +160,11 @@ describe('the owner of a space no plan opens', () => {
     expect((await files(c.user, c.team, c.folder)).rows.map(row => row.id)).toEqual([c.inner]);
   });
 
-  it('gets the epoch a download is signed with', async () => {
+  it('gets the epoch a download is signed with, the one the host of files asks for', async () => {
     const c = await closed();
-    expect(await reader(c.user, c.team)).toBe(
-      await value('(select access_epoch::text from public.teams where id = $1)', [c.team])
-    );
+    const signed = await reader(c.user, c.team);
+    expect(signed).toMatch(/^\d+$/);
+    expect(signed).toBe(await value('public.service_space_read_epoch($1)', [c.team]));
   });
 
   it('deletes files for good, a folder with what is in it, and may ask twice', async () => {
