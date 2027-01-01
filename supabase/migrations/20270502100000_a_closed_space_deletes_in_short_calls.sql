@@ -1,15 +1,16 @@
 -- A closed space: a big folder is deleted in calls that end in time.
 --
 -- `public.closed_space_delete_files` took portions of a hundred files for 3 s and left the rest to the next
--- call. Beta, 2027-01-01, a folder of 6 000 files: the first call was cancelled at the 8 s a person's
--- statement has, and nothing was deleted, however often it was asked. Two reasons. The journals of
--- `public.team_materials` are deferred constraint triggers: they ran after the last look at the clock. And
--- a portion was begun whenever the 3 s were not over, though one portion took up to 1.7 s.
+-- call. Beta, 2027-01-01, a folder of 6 000 files: a call was cancelled at the 8 s a person's statement has,
+-- so nothing of it was deleted. The journals of `public.team_materials` are deferred constraint triggers:
+-- they ran in the COMMIT, where nothing looked at the clock. On a quiet machine the call took 3.1 to 3.5 s
+-- for 700 to 1 000 files and its COMMIT 3.0 to 5.1 s more; one portion alone took up to 1.7 s, and a new one
+-- was begun whenever the 3 s were not over.
 --
 -- Now a portion is 25 files, its deferred triggers run inside it, and the next one begins only when the
 -- longest so far still fits into 3.5 s. The first is always taken, so every call moves. Each call is a
 -- transaction of its own: files go first and the folder last, so a call that got lost leaves the folder
--- where it was with what is left in it.
+-- where it was with what is left in it. The same folder there: 3.4 to 3.6 s for 425 files, the COMMIT nothing.
 --
 -- Every deferrable constraint here is initially deferred, so `all deferred` is what a call starts with.
 -- Same signature, answer and grants. Rollback: ROLLBACK.md.
