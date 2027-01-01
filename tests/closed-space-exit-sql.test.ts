@@ -12,6 +12,8 @@ import { trialWorld } from './support/team-trial';
 
 const BEFORE = '20270430110001';
 const NAME = '20270430120000_closed_space_exit';
+/** The same deletion in calls that end in time: what a person meets is the body this one leaves. */
+const SHORT = '20270502100000_a_closed_space_deletes_in_short_calls';
 
 let db: TeamTestDb;
 const world = trialWorld(() => db, 30_000);
@@ -142,7 +144,7 @@ const endPlan = async (plan: string, now: boolean) => {
 };
 
 beforeAll(async () => {
-  db = await createTeamTestDb({ throughMigration: '20270430120001' });
+  db = await createTeamTestDb({ throughMigration: '20270502100001' });
   await db.root('update public.tariff_settings set legacy_rule_enabled = false');
 }, 240_000);
 afterAll(() => db?.close());
@@ -195,34 +197,41 @@ describe('the owner of a space no plan opens', () => {
          from generate_series(1, 119) as n, public.team_materials as o where o.id = $4`,
       [c.team, c.folder, slow, c.inner]
     );
-    // One file takes all the time a call gives itself, so the call ends with the portion it is in.
+    // One file takes nearly all the time a call gives itself, and only in a trigger that waits for the
+    // end of the call: the call has to see that time and to end with the portion the file is in.
     await db.root(`create function private.test_slow() returns trigger language plpgsql as
-      $$ begin perform pg_sleep(3.1); return new; end $$`);
-    await db.root(`create trigger test_slow before update of lifecycle on public.team_materials
-      for each row when (new.name = 'big-1.mp4') execute function private.test_slow()`);
-    // The files go in the order of their ids: the slow one has to be in the first hundred of 120.
+      $$ begin perform pg_sleep(3.1); return null; end $$`);
+    await db.root(`create constraint trigger test_slow after update on public.team_materials
+      deferrable initially deferred for each row
+      when (new.name = 'big-1.mp4' and new.lifecycle = 'trashed') execute function private.test_slow()`);
+    // The files go in the order of their ids: the slow one has to be in the first 25 of 120.
     const order = await value<number>(
       '(select count(*)::int from public.team_materials where parent_folder_id = $1 and id < $2)',
       [c.folder, slow]
     );
-    expect(order).toBeLessThan(100);
+    expect(order).toBeLessThan(25);
     try {
       expect(await erase(c.user, c.team, [c.folder])).toEqual({
-        deleted: 100,
+        deleted: 25,
         held: 0,
-        remaining: 21
+        remaining: 96
       });
       // What is left is where it was: a call that got lost, or a page that was closed, hides nothing.
       expect((await files(c.user, c.team)).rows.map(row => row.id)).toContain(c.folder);
-      expect((await files(c.user, c.team, c.folder)).total).toBe(20);
+      expect((await files(c.user, c.team, c.folder)).total).toBe(95);
       expect(
         await count("public.team_materials where team_id = $1 and lifecycle = 'trashed'", [c.team])
       ).toBe(0);
-      expect(await erase(c.user, c.team, [c.folder])).toEqual({
-        deleted: 21,
-        held: 0,
-        remaining: 0
-      });
+      // Asked again, it goes on from there. How many calls that takes is the machine's affair.
+      let gone = 0;
+      for (let left = 96; left > 0;) {
+        const done = await erase(c.user, c.team, [c.folder]);
+        expect(done.deleted).toBeGreaterThan(0);
+        expect(done.held).toBe(0);
+        gone += done.deleted;
+        left = done.remaining;
+      }
+      expect(gone).toBe(96);
     } finally {
       await db.root('drop trigger test_slow on public.team_materials');
       await db.root('drop function private.test_slow()');
@@ -558,3 +567,44 @@ it('goes back to what was there', async () => {
     await back.close();
   }
 }, 240_000);
+
+it('the short calls go back letter for letter, run twice, and refuse a body they do not know', async () => {
+  const at = await createTeamTestDb({ throughMigration: '20270430120001' });
+  const body = async () =>
+    (
+      await at.root<{ md5: string }>(
+        `select md5(pg_get_functiondef('public.closed_space_delete_files(uuid, uuid[])'::regprocedure)) as md5`
+      )
+    )[0]!.md5;
+  const [lay, take] = ['migrations', 'rollback'].map(kind =>
+    readFileSync(`supabase/${kind}/${SHORT}.sql`, 'utf8')
+  ) as [string, string];
+  try {
+    const was = await body();
+    await at.db.exec(lay);
+    const laid = await body();
+    expect(laid).not.toBe(was);
+    await at.db.exec(lay);
+    expect(await body()).toBe(laid);
+    for (let twice = 0; twice < 2; twice += 1) {
+      await at.db.exec(take);
+      expect(await body()).toBe(was);
+    }
+    // `set constraints all deferred` gives back what a call began with only while this holds.
+    const [other] = await at.root<{ n: number }>(
+      'select count(*)::int as n from pg_constraint where condeferrable and not condeferred'
+    );
+    expect(other!.n).toBe(0);
+    await at.db
+      .exec(`create or replace function public.closed_space_delete_files(p_team uuid, p_ids uuid[])
+      returns jsonb language sql as $$ select '{}'::jsonb $$`);
+    const strange = await body();
+    for (const file of [lay, take]) {
+      await expect(at.db.exec(file)).rejects.toThrow('CLOSED_SPACE_DELETE_BODY_MOVED');
+      await at.db.exec('rollback');
+      expect(await body()).toBe(strange);
+    }
+  } finally {
+    await at.close();
+  }
+}, 120_000);

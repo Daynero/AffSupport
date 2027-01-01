@@ -8694,3 +8694,10 @@ the newest run back, among the last 10 000, not in the whole of `cron.job_run_de
 grant changes, and nothing in the schema `cron`. To take it out, run
 `supabase/rollback/20270501100000_vady_heartbeat_reads_the_journal_tail.sql`: on a busy disk the heartbeat can then run
 into its 15 s again and say nothing.
+
+## 20270502100000 — a closed space deletes a big folder in short calls
+
+Changes the loop of `public.closed_space_delete_files`: portions of 25 files, their deferred triggers inside the
+portion, and no portion that would not fit into 3.5 s. No row, grant or signature changes, and the web asks the same
+way. To take it out, run `supabase/rollback/20270502100000_a_closed_space_deletes_in_short_calls.sql`:
+a folder of some thousands of files can then run into the 8 s of a statement again and not be deleted at all.
