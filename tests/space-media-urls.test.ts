@@ -183,7 +183,7 @@ describe('the original', () => {
       { id: MATERIAL, contentId: CONTENT, name: 'Clip.mp4', sizeBytes: String(4096 * MIB) }
     ]);
     vi.spyOn(spaceStorageApi, 'readGrant').mockResolvedValue(grant(1));
-    const fetch = vi.spyOn(globalThis, 'fetch');
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null));
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => undefined);
@@ -198,7 +198,14 @@ describe('the original', () => {
       downloadWithAgent: agent
     });
     expect(delivery).toBe('browser_handoff');
-    expect(fetch).not.toHaveBeenCalled();
+    // The page asks the files host whether it gives the file and reads none of it: HEAD, with no header
+    // of ours, because that host refuses a preflight.
+    expect(fetch).toHaveBeenCalled();
+    for (const [url, init] of fetch.mock.calls) {
+      expect(new URL(String(url)).pathname).toBe(`/t/${TEAM}/o/${CONTENT}`);
+      expect(init?.method).toBe('HEAD');
+      expect(init?.headers).toBeUndefined();
+    }
     expect(agent).not.toHaveBeenCalled();
     const anchor = click.mock.contexts[0] as HTMLAnchorElement;
     expect(new URL(anchor.href).pathname).toBe(`/t/${TEAM}/o/${CONTENT}`);
