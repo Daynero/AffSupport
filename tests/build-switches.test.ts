@@ -126,6 +126,7 @@ describe('what else is not the same for people', () => {
       'lib/config.ts': 5, // the addresses of the environment, and the question itself
       'lib/navigation.ts': 1, // a handle for the tests that drive a browser
       'release-manifest.ts': 1, // the beta offers no app to download
+      'team/crew/CrewPlacePage.tsx': 1, // sign-in by a made-up person and not by Google
       'team/members/InvitationPanel.tsx': 1 // the beta sends no letters, only a link
     });
   });
