@@ -2126,7 +2126,7 @@ export const en = {
   welcomeLine: 'Soty processes video on your own computer and keeps all your work in one space.',
   welcomeStep1: 'Install the Soty app.',
   welcomeStep2: 'Drop your first video: compress it or swap the intro.',
-  welcomeStep3: 'Create a space when you are ready to work with colleagues.',
+  welcomeStep3: 'Work with colleagues in a shared space.',
   welcomeStart: 'Get started',
   chooseLanguage: 'Choose language',
   marketingConsent: 'Receive news about new Soty tools and updates.',

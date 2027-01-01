@@ -801,7 +801,10 @@ const PACKAGE_190_LAUNCH_ALLOWANCE = 72;
 // are opened: of it 616 B are in the JavaScript of the first screen, its CSS did not change. The heaviest
 // build is 6 028 B over the ratchet of 2 334 583, 10 B of them in the Launch graph (111 976 over 111 966).
 // Allowed by the orchestrator (t10k) on 2027-01-01: what was measured, with no room added.
-const FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE = 6_018;
+// The same day, after the review (f7802003f, run 53077906936): what the screens say of a space that closes off
+// the team, a seat bought with the same press as the link, and the most members a plan lets in. 16 builds gave
+// 2 340 506 to 2 341 131 B, the heaviest 520 B over. Allowed by t10k: 6 018 + 520, no room added.
+const FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE = 6_538;
 const FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE = 10;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
