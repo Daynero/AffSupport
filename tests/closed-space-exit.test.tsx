@@ -3,7 +3,11 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SpaceAccess, TeamMaterialRow } from '@video-compressor/shared';
-import type { ClosedSpaceFiles, SpaceRemovalPreview } from '../apps/web/src/api/team';
+import {
+  TeamApiError,
+  type ClosedSpaceFiles,
+  type SpaceRemovalPreview
+} from '../apps/web/src/api/team';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
@@ -217,6 +221,33 @@ describe('the files of a closed space', () => {
     );
     expect(await screen.findByText(/^Deleted forever: 300\. \S/u)).toBeTruthy();
     await waitFor(() => expect(client.closedSpaceFiles).toHaveBeenCalledTimes(2));
+  });
+
+  it('are asked for again when the server had no time, three times in a row at most', async () => {
+    const busy = () => new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
+    const closedSpaceDeleteFiles = vi
+      .fn()
+      .mockRejectedValueOnce(busy())
+      .mockRejectedValueOnce(busy())
+      .mockResolvedValueOnce({ deleted: 25, held: 0, remaining: 5 })
+      .mockRejectedValueOnce(busy())
+      .mockResolvedValueOnce({ deleted: 5, held: 0, remaining: 0 })
+      .mockRejectedValue(busy());
+    show(closedClient({ closedSpaceDeleteFiles }));
+    const erase = async () => {
+      await choose('Summer');
+      press('Delete');
+      fireEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete forever' })
+      );
+    };
+    await erase();
+    expect(await screen.findByText('Deleted forever: 30')).toBeTruthy();
+    expect(closedSpaceDeleteFiles).toHaveBeenCalledTimes(5);
+    await erase();
+    await waitFor(() => expect(closedSpaceDeleteFiles).toHaveBeenCalledTimes(8));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(closedSpaceDeleteFiles).toHaveBeenCalledTimes(8);
   });
 
   it('are not asked for ever when nothing moves', async () => {

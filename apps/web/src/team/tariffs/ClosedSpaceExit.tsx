@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, FolderOpen, Trash2 } from 'lucide-react';
 import type { FolderPageCursor, TeamMaterialRow } from '@video-compressor/shared';
-import type { ClosedSpaceDeletion, ClosedSpaceFiles } from '../../api/team';
+import { TeamApiError, type ClosedSpaceDeletion, type ClosedSpaceFiles } from '../../api/team';
 import {
   Breadcrumb,
   Button,
@@ -42,6 +42,8 @@ export interface ClosedSpaceClient extends SpaceRemovalClient {
 
 /** What one call deletes at most; the server refuses more. */
 const PORTION = 100;
+/** How many times in a row a call the server had no time for is asked again. */
+const REPEATS = 2;
 
 /**
  * What the owner of a space no plan opens may still do with it: see the files, take them, delete them,
@@ -203,8 +205,16 @@ export function ClosedSpaceExit({
       const ids = items.map(item => item.id);
       for (let start = 0; start < ids.length; start += PORTION) {
         const portion = ids.slice(start, start + PORTION);
-        for (let left = Infinity; left > 0;) {
-          const done = await client.closedSpaceDeleteFiles(space.id, portion);
+        for (let left = Infinity, cut = 0; left > 0;) {
+          let done: ClosedSpaceDeletion;
+          try {
+            done = await client.closedSpaceDeleteFiles(space.id, portion);
+            cut = 0;
+          } catch (cause) {
+            // A cancelled call deleted nothing, and what it read from the disk is at hand for the next.
+            if (!(cause instanceof TeamApiError && cause.retryable) || ++cut > REPEATS) throw cause;
+            continue;
+          }
           deleted += done.deleted;
           held += done.held;
           // A call that moved nothing would be asked for ever.
