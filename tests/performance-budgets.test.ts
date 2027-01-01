@@ -821,7 +821,12 @@ const FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE = 64;
 // on screen, the files promised only where the server gives them, and a text of its own for a space closed on
 // purpose. 16 builds gave 2 344 805 to 2 345 311 B, the heaviest 4 116 B over the ratchet of 2 341 195. Allowed
 // by t10k within 600 B more: 4 116, and the same 64 B of room.
-const FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE = 4_180;
+// The same day, several downloads in a row (0db97585a, run 53107284211): the files that did not come are
+// named and taken again, and a large one is handed to the browser only once the last is its own. Both the
+// explorer and a closed space use it, so 1.1 kB of the whole feature is in the first screen of a space. 16
+// builds gave 2 345 008 to 2 345 896 B, the heaviest 4 701 B over the ratchet of 2 341 195. Allowed by t10k:
+// 4 701, and the same 64 B of room.
+const FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE = 4_765;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
