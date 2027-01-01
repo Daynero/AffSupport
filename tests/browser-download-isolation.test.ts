@@ -83,10 +83,10 @@ it('hands large files over one at a time, and nothing else is saved in between',
   vi.useFakeTimers();
   try {
     const clicked = clicks();
-    const asked: Array<string | null> = [];
+    const asked: Array<RequestInit | undefined> = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      asked.push(new Headers(init?.headers).get('range'));
-      return new Response('x', { status: 206 });
+      asked.push(init);
+      return new Response(null);
     });
     const both = [take('one.zip', 33 * MB), take('two.zip', 33 * MB)];
     const free = vi.fn();
@@ -100,7 +100,9 @@ it('hands large files over one at a time, and nothing else is saved in between',
     expect(free).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_600);
     expect(free).toHaveBeenCalledOnce();
-    expect(new Set(asked)).toEqual(new Set(['bytes=0-0']));
+    // No preflight: the files host answers one with 405.
+    expect(new Set(asked.map(init => init?.method))).toEqual(new Set(['HEAD']));
+    expect(asked.some(init => init?.headers)).toBe(false);
   } finally {
     vi.useRealTimers();
   }

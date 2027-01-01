@@ -6,10 +6,10 @@
  * that starts playing — so a creative saved that way was a tab per click (owner, 2026-11-25).
  */
 
-async function askForFile(url: string, headers?: Record<string, string>): Promise<Response> {
+async function askForFile(url: string, method = 'GET'): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(url, { credentials: 'omit', cache: 'no-store', headers });
+    response = await fetch(url, { credentials: 'omit', cache: 'no-store', method });
   } catch (cause) {
     throw new Error('DRIVE_UNAVAILABLE', { cause });
   }
@@ -62,11 +62,11 @@ let handingOver: Promise<void> = Promise.resolve();
 /** Answers once the last streamed download is surely the browser's: nothing is saved before. */
 export const browserTakesNext = (): Promise<void> => handingOver;
 
-/** One byte of the file: whether the host gives it, and that it has answered by now. */
-async function probe(url: string): Promise<void> {
-  const response = await askForFile(url, { range: 'bytes=0-0' });
-  await response.body?.cancel().catch(() => undefined);
-}
+/**
+ * Whether the host gives the file, and that it has answered by now. HEAD and no header of ours:
+ * the files host refuses a preflight, and not every browser sends a `Range` without one.
+ */
+const probe = (url: string): Promise<unknown> => askForFile(url, 'HEAD');
 
 /**
  * A file the browser streams to the disk itself, one at a time. Until the host answers, the click
