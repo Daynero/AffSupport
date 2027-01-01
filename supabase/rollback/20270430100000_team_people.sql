@@ -3,7 +3,24 @@
 -- and everybody leaves the team, or is taken back: a place does not fit into the table there was before.
 -- Run it before supabase/rollback/20270423110000_team_shares.sql.
 begin;
-set local lock_timeout = '5s';
+set local lock_timeout = '250ms';
+
+-- Never waits with the reads of the spaces behind it: takes everything at once, or tries again.
+do $locks$
+begin
+  for attempt in 1..200 loop
+    begin
+      lock table public.teams, public.space_tariffs, private.billing_trials, private.crew_standing,
+        private.crew_spaces, private.crew_shares in access exclusive mode nowait;
+      return;
+    exception when lock_not_available then
+      perform pg_sleep(0.05);
+    end;
+  end loop;
+  raise lock_not_available using message = 'canceling statement due to lock timeout';
+end
+$locks$;
+set local transaction_timeout = '5s';
 
 do $empty$
 begin

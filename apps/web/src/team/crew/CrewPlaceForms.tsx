@@ -227,12 +227,15 @@ export function MembersDialog({
   name,
   members,
   least,
+  most,
   onSave,
   onClose
 }: {
   name: string;
   members: number;
   least: number;
+  /** Of the plan; null where only the product limits it. */
+  most: number | null;
   onSave(members: number): Promise<unknown>;
   onClose(): void;
 }) {
@@ -253,7 +256,7 @@ export function MembersDialog({
           steppers
           aria-labelledby={titleId}
           min={least}
-          max={MOST_MEMBERS}
+          max={Math.min(most ?? MOST_MEMBERS, MOST_MEMBERS)}
           step={1}
           value={value}
           onChange={next => setValue(Number.isFinite(next) ? next : members)}

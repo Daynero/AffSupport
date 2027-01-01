@@ -8669,3 +8669,11 @@ seven functions for the page; no other row changes. To take it out, let the team
 `select private.crew_standing_end(home_id) from private.crew_standing;` gives every space its own plan back
 with the days it stood. Then run `supabase/rollback/20270430100000_team_people.sql`; it refuses while there
 is a plan that stays or a place in any team.
+
+## 20270430110000 — the places of a «Team» plan, after their review
+
+Replaces five functions of 20270430100000 and adds `private.crew_waiting` and `private.crew_back`; no table and
+no row changes. Run `supabase/rollback/20270430110000_team_people_places.sql` before the reverse of
+20270430100000. It brings back what the review found: an invitation answered with «a new space» writes
+`public.storage_r2_pilots`, so take it out only together with 20270430100000. Spaces made for places meanwhile
+stay as they are: off a team they are closed like any space without a plan.

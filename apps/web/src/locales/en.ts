@@ -6672,11 +6672,17 @@ export const en = {
   crewRemove: 'Remove from the team',
   crewRemoveTitle: 'Remove {name} from the team?',
   crewRemovePerson: 'The space and its files stay with the person.',
+  crewRemoveOwn: "The person's space goes back to its own plan. The files stay.",
+  crewRemovePlain: "Storage of the person's space becomes {gb}. The files stay.",
+  crewRemoveCloses:
+    "The person's space closes until it has a plan of its own. The files are kept. Ask the person to download what they need first.",
   crewRemoveBody: 'Montages already made read the shared inserts for 7 more days.',
   crewRestitchEnds: "The team's re-stitch pictures and videos stop at once.",
   crewLeaveTitle: 'Leave the team?',
   crewLeaveOwn: 'The space goes back to its own plan: {days}.',
   crewLeavePlain: 'Storage becomes {gb}. The files stay.',
+  crewLeaveCloses:
+    'The space closes until it has a plan of its own. The files are kept. Download what you need before you leave.',
   crewWantsInserts: 'Asks for your inserts',
   crewInsertsWait: 'Inserts: waiting',
   crewReaders: 'Seen by {spaces} · your clips: {count}',

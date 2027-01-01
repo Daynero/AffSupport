@@ -17,7 +17,8 @@ import { trialWorld } from './support/team-trial';
 
 const BEFORE = '20270430099999';
 const NAME = '20270430100000_team_people.sql';
-const NEXT = '20270430100001';
+const PLACES = '20270430110000_team_people_places.sql';
+const NEXT = '20270430110001';
 const GB = 1_000_000_000;
 
 let db: TeamTestDb;
@@ -569,6 +570,7 @@ describe('the database', () => {
 
   it('is what it was after the reverse, which refuses while anyone is in a team', async () => {
     const back = readFileSync(`supabase/rollback/${NAME}`, 'utf8');
+    await db.db.exec(readFileSync(`supabase/rollback/${PLACES}`, 'utf8'));
     expect(await refusal(db.db.exec(back))).toContain('TEAM_PEOPLE_IN_USE');
     await db.db.exec('rollback');
     for (const { home } of await db.root<{ home: string }>(

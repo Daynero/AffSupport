@@ -5,6 +5,13 @@ export interface CrewAmount {
   gb: number;
   people: number;
 }
+/** What a space will be off the team: on its own plan, open with the room it has without one, or closed. */
+export interface CrewBack {
+  kind: 'plan' | 'room' | 'closes';
+  bytes: number;
+  /** Of its own plan, and only to the person whose space it is. */
+  days: number | null;
+}
 export interface CrewPlace {
   /** Of the space, or of the invitation while nobody has come. */
   id: string;
@@ -20,6 +27,10 @@ export interface CrewPlace {
   /** How many may work in the space; null where nothing limits it. */
   members: number | null;
   people: number;
+  /** How many people the plan lets into the space of the head; null where nothing but the product limits it. */
+  mostMembers: number | null;
+  /** Of a space that has come. */
+  back: CrewBack | null;
 }
 export interface CrewLead {
   role: 'head';
@@ -40,8 +51,7 @@ export interface CrewMine {
   held: boolean;
   gb: number | null;
   usedGb: number;
-  /** What there will be off the team: the days of the own plan, or the room there is without one. */
-  back: { bytes: number; days: number | null };
+  back: CrewBack;
 }
 export type CrewPeople = CrewLead | CrewMine | { role: 'none' };
 
@@ -77,6 +87,15 @@ function amount(value: unknown): CrewAmount | null {
   return gb === null || people === null ? null : { gb, people };
 }
 
+const KINDS: readonly unknown[] = ['plan', 'room', 'closes'] satisfies CrewBack['kind'][];
+function backOf(value: unknown): CrewBack | null {
+  const from = row(value);
+  if (!from) return null;
+  const days = whole(from.days);
+  const kind = KINDS.includes(from.kind) ? (from.kind as CrewBack['kind']) : days ? 'plan' : 'room';
+  return { kind, bytes: Number(from.bytes) || 0, days };
+}
+
 function place(value: unknown): CrewPlace | null {
   const from = row(value);
   const state = from?.state;
@@ -91,7 +110,9 @@ function place(value: unknown): CrewPlace | null {
     gb: whole(from.gb),
     usedGb: whole(from.usedGb),
     members: whole(from.members),
-    people: whole(from.people) ?? 0
+    people: whole(from.people) ?? 0,
+    mostMembers: whole(from.mostMembers),
+    back: backOf(from.back)
   };
 }
 
@@ -100,14 +121,13 @@ export function parseCrewPeople(value: unknown): CrewPeople | null {
   const from = row(Array.isArray(value) && value.length === 1 ? value[0] : value);
   if (from?.role === 'none') return { role: 'none' };
   if (from?.role === 'joined') {
-    const back = row(from.back);
     return {
       role: 'joined',
       person: text(from.person),
       held: from.held === true,
       gb: whole(from.gb),
       usedGb: whole(from.usedGb) ?? 0,
-      back: { bytes: Number(back?.bytes) || 0, days: whole(back?.days) }
+      back: backOf(from.back) ?? { kind: 'room', bytes: 0, days: null }
     };
   }
   if (from?.role !== 'head') return null;

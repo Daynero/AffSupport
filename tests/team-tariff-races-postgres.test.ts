@@ -7,7 +7,7 @@ import { createTeamTestDb, teamSession, type TeamTestDb } from './support/team-d
 import { trialWorld, type Choice } from './support/team-trial';
 
 /**
- * 20270423100000, 20270423110000 and 20270430100000 with two people at the same moment. The first has done its part
+ * 20270423100000, 20270423110000, 20270430100000 and 20270430110000 with two people at the same moment. The first has done its part
  * and has not committed when the second starts; that needs two connections, which PGlite has not.
  */
 
@@ -511,6 +511,67 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     }
   });
 
+  /** Somebody who has said yes with more than their place holds. */
+  async function waiting() {
+    const h = await standing(4);
+    const user = await w.person();
+    await db.root(
+      'insert into public.storage_r2_pilots (user_id, max_space_bytes, max_spaces) values ($1, 100000000000, 3)',
+      [user]
+    );
+    const team = await w.space(user);
+    await db.root(
+      `insert into public.space_storage_usage (team_id, category, bytes, objects) values ($1, 'materials', 50000000000, 1)
+       on conflict (team_id, category) do update set bytes = excluded.bytes`,
+      [team]
+    );
+    const place = await ask(h, await emailOf(user), 10)(a);
+    expect(await accept(user, place, team)(a)).toMatchObject({ state: 'waits' });
+    return { h, user, team, place };
+  }
+
+  it('a person brings their first space while the head gives them room: nobody is stopped', async () => {
+    const { h, user, team, place } = await waiting();
+    await db.root('insert into private.guest_spaces (user_id, team_id) values ($1, $2)', [
+      user,
+      team
+    ]);
+    // Named as it was made: saying yes renames it.
+    await db.root(
+      'update public.teams set name = (select space_name from private.guest_space_settings where singleton) where id = $1',
+      [team]
+    );
+    const gate = await side(50);
+    await gate.db.root('begin');
+    await gate.db.root('select 1 from public.teams where id = $1 for update', [h.team]);
+    const gives = settled(give(h, place, 60)(b));
+    await stands(b, () => false);
+    const comes = settled(accept(user, place, team)(a));
+    await stands(a, () => false);
+    await gate.db.root('commit');
+    expect([(await gives).error, (await comes).error]).toEqual([undefined, undefined]);
+    expect(await held(team)).toBe(true);
+  });
+
+  it('the head gives room while the space that waits for it goes to another person', async () => {
+    const { h, user, team, place } = await waiting();
+    const other = await w.person();
+    await db.root(
+      'insert into public.storage_r2_pilots (user_id, max_space_bytes, max_spaces) values ($1, 100000000000, 3)',
+      [other]
+    );
+    await db.root(
+      "insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'admin')",
+      [team, other]
+    );
+    const met = await meet(
+      s => s.w.asPerson(user, "public.transfer_ownership($1, $2, 'admin')", [team, other]),
+      give(h, place, 60)
+    );
+    expect([met.waited, met.two.error]).toEqual([true, undefined]);
+    expect(await held(team)).toBe(false);
+  });
+
   it('two people are added to the last place, or one of them twice', async () => {
     const h = await standing(2);
     const last = await meet(ask(h, 'one@trial.test'), ask(h, 'two@trial.test'));
@@ -643,10 +704,31 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     }
   );
 
+  /** Somebody is in the middle of reading the spaces: the work waits for them, and nobody else waits for it. */
+  async function unseen(work: () => Promise<unknown>) {
+    await a.db.root('begin');
+    await a.db.root('select count(*) from public.teams');
+    let over = false;
+    const end = settled(work()).finally(() => (over = true));
+    await b.db.root("set lock_timeout = '200ms'");
+    try {
+      for (const until = Date.now() + 1_500; Date.now() < until; await delay(10)) {
+        expect(over).toBe(false);
+        await b.db.root('select count(*) from public.teams where id is null');
+      }
+    } finally {
+      await a.db.root('commit');
+      await end;
+      await b.db.root('reset lock_timeout');
+    }
+    expect((await end).error).toBeUndefined();
+  }
+
   it('is taken out while spaces live on the plan of a head, and goes back in', async () => {
     const h = await head();
     const own = [await joiner(2), await joiner(3)];
     const people = '20270430100000_team_people';
+    const places = '20270430110000_team_people_places';
     const names = [
       '20270423100000_team_tariff_trial',
       '20270423110000_team_shares',
@@ -664,7 +746,8 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     ))
       await drop(team)(a);
     await db.root('delete from private.crew_shares where team_id is null');
-    await db.db.exec(file('rollback', people));
+    await db.db.exec(file('rollback', places));
+    await unseen(() => db.db.exec(file('rollback', people)));
     for (const j of own) await put(h.team, j.team)(a);
     expect(await held(own[0]!.team)).toBe(true);
     for (const name of [...names].reverse()) await db.db.exec(file('rollback', name));
@@ -675,8 +758,9 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
         expect.any(Number)
       ]);
     expect(await w.value("to_regclass('private.crew_shares') is null")).toBe(true);
-    for (const name of [...names, people])
-      await db.db.exec(`begin; ${file('migrations', name)} commit;`);
+    for (const name of names) await db.db.exec(`begin; ${file('migrations', name)} commit;`);
+    await unseen(() => db.db.exec(`begin; ${file('migrations', people)} commit;`));
+    await db.db.exec(`begin; ${file('migrations', places)} commit;`);
     expect(await w.value('private.task_cleanup_coverage_verified()')).toBe(true);
   });
 });

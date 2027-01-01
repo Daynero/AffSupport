@@ -72,8 +72,15 @@ describe('an answer about the people of a team', () => {
       held: true,
       gb: 30,
       usedGb: 0,
-      back: { bytes: 0, days: null }
+      back: { kind: 'room', bytes: 0, days: null }
     });
+    // Which of the three it is, the server says: a closed space has room too.
+    const back = (value: unknown) =>
+      parseCrewPeople({ role: 'joined', person: 'Lead', held: true, gb: 30, back: value });
+    expect(back({ kind: 'closes', bytes: 25e9, days: null })).toMatchObject({
+      back: { kind: 'closes' }
+    });
+    expect(back({ bytes: 0, days: 12 })).toMatchObject({ back: { kind: 'plan', days: 12 } });
     expect(parseCrewPeople({ role: 'none' })).toEqual({ role: 'none' });
     expect(parseCrewPeople(null)).toBeNull();
   });
@@ -303,6 +310,19 @@ describe('the menu of a person', () => {
     const takeBack = vi.spyOn(crewApi, 'takeBack').mockResolvedValue(undefined as never);
     await choose('other@example.com', 'Cancel the invitation');
     await waitFor(() => expect(takeBack).toHaveBeenCalledWith(ASK));
+  });
+
+  it('lets no more people into the space of the head than the plan has', async () => {
+    const server = crewServer([
+      crewPlace(HOME, { state: 'head', person: 'Lead', members: 3, mostMembers: 5 })
+    ]);
+    show(server);
+    await choose('Lead', /^Members of the space: up to 3/u);
+    const number = within(await screen.findByRole('dialog')).getByRole('textbox');
+    await userEvent.clear(number);
+    await userEvent.type(number, '9');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(server.calls.at(-1)).toEqual(['set', HOME, HOME, { members: 5 }]));
   });
 
   it('sets how many may work in the space, no fewer than do', async () => {

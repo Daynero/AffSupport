@@ -18,8 +18,11 @@ do $locks$
 begin
   for attempt in 1..200 loop
     begin
-      lock table public.teams, public.space_tariffs, private.billing_trials, private.crew_spaces,
-        private.crew_shares, private.crew_asks in share row exclusive mode nowait;
+      -- What is made anew or gets a column is locked whole at once: a lock made stronger later would wait
+      -- with every read of the spaces behind it.
+      lock table public.teams, private.crew_spaces, private.crew_shares in access exclusive mode nowait;
+      lock table public.space_tariffs, private.billing_trials, private.crew_asks
+        in share row exclusive mode nowait;
       return;
     exception when lock_not_available then
       perform pg_sleep(0.05);

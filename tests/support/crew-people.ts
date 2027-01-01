@@ -13,6 +13,8 @@ export const crewPlace = (id: string, over: Partial<CrewPlace> = {}): CrewPlace 
   usedGb: 5,
   members: 50,
   people: 1,
+  mostMembers: null,
+  back: { kind: 'room', bytes: 25_000_000_000, days: null },
   ...over
 });
 

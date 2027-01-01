@@ -48,7 +48,7 @@ const mine = (over: Partial<CrewMine> = {}): CrewMine => ({
   held: true,
   gb: 30,
   usedGb: 5,
-  back: { bytes: 5_000_000_000, days: null },
+  back: { kind: 'room', bytes: 5_000_000_000, days: null },
   ...over
 });
 const inTeam = { role: 'joined', head: 'Голова', gives: 'off', clips: 0, spaces: 2, tell: false };
@@ -70,9 +70,9 @@ it('has a person gone from every list once they are taken off the team', async (
   fireEvent.click((await row('Пугач')).getByRole('button', { name: 'Дії: Пугач' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Прибрати з команди' }));
   const asked = within(await screen.findByRole('dialog', { name: 'Прибрати Пугач з команди?' }));
-  expect(asked.getByText(/Простір і файли залишаться в людини\./u).textContent).toContain(
-    'Командні картинки й відео для зашивки зникнуть одразу'
-  );
+  expect(
+    asked.getByText(/Пам’ять простору людини стане 25\sГБ\. Файли залишаться\./u).textContent
+  ).toContain('Командні картинки й відео для зашивки зникнуть одразу');
   fireEvent.click(asked.getByRole('button', { name: 'Прибрати з команди' }));
   await waitFor(() => expect(api.remove).toHaveBeenCalledWith('tab-remove', 'c'));
   await waitFor(() => expect(screen.queryByText('Пугач')).toBeNull());
@@ -113,12 +113,44 @@ it('shows whoever is in it the head and their own room, and says what leaving co
 it('promises the days of the own plan to who has them, and no room under a head without a plan', async () => {
   api.crew.mockImplementation(async () => inTeam);
   api.read.mockImplementation(async () =>
-    mine({ held: false, gb: null, back: { bytes: 0, days: 12 } })
+    mine({ held: false, gb: null, back: { kind: 'plan', bytes: 0, days: 12 } })
   );
   open('tab-own-days');
   fireEvent.click(await screen.findByRole('button', { name: 'Вийти з команди' }));
   expect(await screen.findByText(/Простір повернеться на власний тариф: 12 днів\./u)).toBeTruthy();
   expect(screen.queryByText(/Вам дано/u)).toBeNull();
+});
+
+it('tells the person that their space will close, and to download what they need first', async () => {
+  api.crew.mockImplementation(async () => inTeam);
+  api.read.mockImplementation(async () =>
+    mine({ back: { kind: 'closes', bytes: 25_000_000_000, days: null } })
+  );
+  open('tab-closes');
+  fireEvent.click(await screen.findByRole('button', { name: 'Вийти з команди' }));
+  const words = (await screen.findByRole('dialog')).textContent;
+  expect(words).toMatch(/Простір закриється.*Файли збережуться\. Скачайте потрібне до виходу\./u);
+  expect(words).not.toMatch(/Пам’ять стане/u);
+});
+
+it.each([
+  ['closes', /Простір людини закриється.*Файли збережуться.*скачати потрібне/u],
+  ['plan', /Простір людини повернеться на її власний тариф\. Файли залишаться\./u]
+] as const)('tells the head before they take a person off: %s', async (kind, words) => {
+  server = crewServer([
+    crewPlace(`tab-head-${kind}`, { state: 'head', space: 'Дім', person: 'Голова' }),
+    crewPlace('c', {
+      space: 'Вечеря',
+      person: 'Пугач',
+      back: { kind, bytes: 25_000_000_000, days: null }
+    })
+  ]);
+  api.read.mockImplementation(async () => server.lead());
+  open(`tab-head-${kind}`);
+  fireEvent.click((await row('Пугач')).getByRole('button', { name: 'Дії: Пугач' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Прибрати з команди' }));
+  expect((await screen.findByRole('dialog')).textContent).toMatch(words);
+  expect(api.remove).not.toHaveBeenCalled();
 });
 
 it('draws nothing for a space of no team', async () => {

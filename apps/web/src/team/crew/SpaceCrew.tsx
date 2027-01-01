@@ -68,9 +68,11 @@ export function SpaceCrew({
           afterLeaving={
             !mine
               ? null
-              : mine.back.days
-                ? t('crewLeaveOwn', { days: counted(language, 'day', mine.back.days) })
-                : t('crewLeavePlain', { gb: bytes(mine.back.bytes) })
+              : mine.back.kind === 'closes'
+                ? t('crewLeaveCloses')
+                : mine.back.kind === 'plan'
+                  ? t('crewLeaveOwn', { days: counted(language, 'day', mine.back.days ?? 0) })
+                  : t('crewLeavePlain', { gb: bytes(mine.back.bytes) })
           }
           busy={busy !== null}
           onGives={on => void act(teamId, () => crewApi.answerGives(teamId, on))}

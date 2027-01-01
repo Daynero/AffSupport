@@ -20,6 +20,7 @@ import { useBillingOpen } from '../../lib/billing-open';
 import { navigateTo } from '../../lib/navigation';
 import { MemberRowMenu } from '../members/MemberList';
 import { usePoolWords } from '../pool/usePoolWords';
+import { useStorageWords } from '../storage/useSpaceStorage';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { AddPerson, EmailDialog, MembersDialog } from './CrewPlaceForms';
 import { copyWhenReady, crewPlaceLink } from './place-link';
@@ -99,6 +100,7 @@ export function CrewPeople({
   onAskInserts(id: string): void;
 }) {
   const { t, gb, count, called } = usePoolWords();
+  const { bytes } = useStorageWords();
   const toasts = useOptionalToasts();
   const titleId = useId();
   const paying = useBillingOpen();
@@ -117,6 +119,14 @@ export function CrewPeople({
 
   const nameOf = (place: CrewPlace) =>
     place.state === 'waits' ? place.email : called(place.person);
+  /** What the space of the person will be: told before they are taken off, and decided by the server. */
+  const afterRemoval = !leaving?.back
+    ? t('crewRemovePerson')
+    : leaving.back.kind === 'closes'
+      ? t('crewRemoveCloses')
+      : leaving.back.kind === 'plan'
+        ? t('crewRemoveOwn')
+        : t('crewRemovePlain', { gb: bytes(leaving.back.bytes) });
   const wanted = find.trim().toLowerCase();
   const shown = wanted
     ? places.filter(place =>
@@ -349,7 +359,7 @@ export function CrewPeople({
         open={leaving !== null}
         nested
         title={t('crewRemoveTitle', { name: leaving ? nameOf(leaving) : '' })}
-        body={[t('crewRemovePerson'), t('crewRemoveBody'), t('crewRestitchEnds')].join(' ')}
+        body={[afterRemoval, t('crewRemoveBody'), t('crewRestitchEnds')].join(' ')}
         confirmLabel={t('crewRemove')}
         cancelLabel={t('cancel')}
         onCancel={() => setLeaving(null)}
@@ -363,6 +373,7 @@ export function CrewPeople({
           name={nameOf(limiting)}
           members={limiting.members ?? 1}
           least={Math.max(1, limiting.people)}
+          most={limiting.mostMembers}
           onClose={() => setLimiting(null)}
           onSave={members => hands.change(limiting.id, { members })}
         />
