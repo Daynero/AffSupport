@@ -224,13 +224,21 @@ export function CrewPeople({
           ownEmail={ownEmail}
           offer={offer}
           onCancel={() => setAdding(false)}
-          onAdd={async (email, size) => {
-            const id = onAdd(email, size);
-            // The words of a refusal are the form's to say.
+          onAdd={async (email, size, lacking) => {
+            let bought = true;
+            const add = async () => {
+              bought = !lacking || (await hands.buy(lacking));
+              if (!bought) throw new Error('CREW_NOT_BOUGHT');
+              return onAdd(email, size);
+            };
+            const id = add();
+            // The words of a refusal are the form's to say; of a purchase, the list's.
             const copied = copy(id).catch(() => undefined);
-            await id;
+            await id.catch((error: unknown) => {
+              if (bought) throw error;
+            });
             await copied;
-            setAdding(false);
+            if (bought) setAdding(false);
           }}
         />
       )}
@@ -416,7 +424,7 @@ function Place({
         <span className="crew-person-more">
           {action}
           {!waits &&
-            (names.length > 0 ? (
+            (names.length > 1 ? (
               <Button
                 size="xs"
                 variant="ghost"
@@ -497,9 +505,9 @@ function Room({
             {waits ? (
               gbText(gb)
             ) : (
-              <>
+              <span>
                 {count(used)} {t('poolOf')} <Tween value={gb} format={gbText} />
-              </>
+              </span>
             )}
           </Button>
         ) : (

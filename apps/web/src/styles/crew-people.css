@@ -106,9 +106,15 @@
   gap: var(--space-2);
   min-width: 0;
 }
-/* The number is a button without a plate: its words stand where the bar begins. */
-.crew-person-gb > .ui-button {
+/* A button without a plate reads as the words around it, and begins where they do. */
+.crew-person-gb > .ui-button,
+.crew-person-more > .ui-button--ghost {
   margin-inline-start: calc(var(--space-2) * -1);
+  font-size: var(--text-caption);
+}
+.crew-person-more > .ui-button--ghost {
+  color: var(--color-neutral-text-muted);
+  font-weight: inherit;
 }
 .crew-person-full {
   color: var(--color-warning-text);

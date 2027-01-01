@@ -216,22 +216,49 @@ describe('a person added to the team', () => {
     expect(link).toHaveProperty('readOnly', true);
   });
 
-  it('needs a seat: one press adds it with its GB, and the address stays typed', async () => {
+  it('needs a seat: the same press buys it with its GB, adds the person and copies the link', async () => {
     const server = crewServer(places(), { pool: { gb: 90, people: 3 } });
     show(server);
-    const email = await form();
-    await userEvent.type(email, 'new@example.com');
+    await userEvent.type(await form(), 'new@example.com');
+    expect(screen.getByText('The team has no free seats.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy the link' })).toBeNull();
+    press('Buy a seat and copy the link');
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(server.calls).toEqual([
+      ['buy', HOME, { gb: 120, people: 4 }],
+      ['add', HOME, 'new@example.com', 30]
+    ]);
+    await row('new@example.com');
+    expect(screen.queryByRole('textbox', { name: 'Email (Google account)' })).toBeNull();
+  });
+
+  it('needs GB: the same press buys them too, and a purchase that failed adds nobody', async () => {
+    const server = crewServer(places(), { pool: { gb: 95, people: 4 } });
+    const buy = vi.fn().mockRejectedValueOnce(new TeamApiError('WRONG_STATE', false));
+    buy.mockImplementation(server.client.buy);
+    show(server, { ...server.client, buy });
+    await userEvent.type(await form(), 'new@example.com');
+    const name = `Buy 30\u00a0GB and copy the link`;
+    press(name);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(server.calls).toEqual([]);
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('new@example.com')).toBeTruthy();
+    press(name);
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(server.calls).toEqual([
+      ['buy', HOME, { gb: 125, people: 4 }],
+      ['add', HOME, 'new@example.com', 30]
+    ]);
+  });
+
+  it('leads to the plans where a seat has a price, and waits for it', async () => {
+    const server = crewServer(places(), { pool: { gb: 90, people: 3 }, stays: false });
+    show(server);
+    await userEvent.type(await form(), 'new@example.com{Enter}');
     expect(screen.getByText('The team has no free seats.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy the link' })).toHaveProperty('disabled', true);
-    press('Buy a seat');
-    await waitFor(() => expect(server.calls).toEqual([['buy', HOME, { gb: 120, people: 4 }]]));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Copy the link' })).toHaveProperty(
-        'disabled',
-        false
-      )
-    );
-    expect(email).toHaveProperty('value', 'new@example.com');
+    expect(server.calls).toEqual([]);
   });
 
   it('says what the server refused and keeps the form', async () => {
@@ -284,7 +311,7 @@ describe('the menu of a person', () => {
       crewPlace('b', { person: 'Ann', members: 3, people: 2 })
     ]);
     show(server);
-    await choose('Ann', /^People in the space: up to 3/u);
+    await choose('Ann', /^Members of the space: up to 3/u);
     const number = within(await screen.findByRole('dialog')).getByRole('textbox');
     await userEvent.clear(number);
     await userEvent.type(number, '1');
@@ -296,7 +323,7 @@ describe('the menu of a person', () => {
   it('takes the limit typed in by Enter too', async () => {
     const server = crewServer([places()[0]!, crewPlace('b', { person: 'Ann', members: 3 })]);
     show(server);
-    await choose('Ann', /^People in the space: up to 3/u);
+    await choose('Ann', /^Members of the space: up to 3/u);
     const number = within(await screen.findByRole('dialog')).getByRole('textbox');
     await userEvent.clear(number);
     await userEvent.type(number, '7{Enter}');

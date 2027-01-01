@@ -71,10 +71,10 @@ export function AddPerson({
 }: {
   people: CrewLead;
   ownEmail: string | null;
-  /** The one press that adds to the plan what is missing; nothing where it is not sold. */
+  /** Leads to where a plan that has a price is made bigger; nothing where it is not sold. */
   offer(label: string, added: Partial<CrewAmount>): ReactNode;
-  /** Writes the invitation down and copies its link. */
-  onAdd(email: string, gb: number): Promise<void>;
+  /** Adds to the plan what it lacks, writes the invitation down and copies its link. */
+  onAdd(email: string, gb: number, lacking: Partial<CrewAmount> | null): Promise<void>;
   onCancel(): void;
 }) {
   const { t, gb: gbText } = usePoolWords();
@@ -86,18 +86,24 @@ export function AddPerson({
   const { free } = people;
   const noSeat = free !== null && free.people < 1;
   const missing = free && !noSeat ? missingGb(free.gb, gb) : 0;
-  const lacks = noSeat || missing > 0;
+  const lacking: Partial<CrewAmount> | null = noSeat
+    ? { people: 1, gb: Math.max(people.personGb, missingGb(free.gb, gb)) }
+    : missing > 0
+      ? { gb: missing }
+      : null;
+  // A plan without a price gets it on the same press.
+  const stuck = lacking !== null && !people.stays;
   const send = async () => {
     const to = field.check();
-    if (!to || lacks) return;
+    if (!to || stuck) return;
     setSending(true);
     setRefused(null);
     try {
-      await onAdd(to, gb);
+      await onAdd(to, gb, lacking);
     } catch (error) {
       setRefused(error);
-      setSending(false);
     }
+    setSending(false);
   };
   return (
     <form
@@ -127,14 +133,16 @@ export function AddPerson({
           />
         </div>
       )}
-      <Collapse open={lacks} className="crew-add-lack">
+      <Collapse open={lacking !== null} className="crew-add-lack">
         <div className="crew-person-lack" role="status">
           <span>
             {noSeat ? t('crewNoSeats') : t('crewFree', { gb: gbText(Math.max(0, free?.gb ?? 0)) })}
           </span>
-          {noSeat
-            ? offer(t('crewBuySeat'), { people: 1, gb: people.personGb })
-            : offer(t('crewBuyStorage', { gb: gbText(missing) }), { gb: missing })}
+          {stuck &&
+            offer(
+              noSeat ? t('crewBuySeat') : t('crewBuyStorage', { gb: gbText(missing) }),
+              lacking
+            )}
         </div>
       </Collapse>
       {refused !== null && (
@@ -146,10 +154,14 @@ export function AddPerson({
         <Button
           type="submit"
           loading={sending}
-          disabled={lacks || !field.email.trim()}
+          disabled={stuck || !field.email.trim()}
           leading={<Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
         >
-          {t('crewCopyLink')}
+          {!lacking || stuck
+            ? t('crewCopyLink')
+            : noSeat
+              ? t('crewBuySeatCopy')
+              : t('crewBuyStorageCopy', { gb: gbText(missing) })}
         </Button>
         <Button variant="ghost" color="neutral" onClick={onCancel}>
           {t('cancel')}
