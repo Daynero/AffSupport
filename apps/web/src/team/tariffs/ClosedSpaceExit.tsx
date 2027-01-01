@@ -20,7 +20,7 @@ import {
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useToasts, type ToastInput } from '../../components/toast';
-import { formatSize } from '../../format';
+import { formatStorage } from '../../format';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor, useAmbientStorage } from '../errors';
 import { KindIcon } from '../explorer/KindIcon';
@@ -42,8 +42,9 @@ export interface ClosedSpaceClient extends SpaceRemovalClient {
 
 /** What one call deletes at most; the server refuses more. */
 const PORTION = 100;
-/** How many times in a row a call the server had no time for is asked again. */
+/** How many times in a row a call the database cancelled is asked again, and after what pause. */
 const REPEATS = 2;
+const PAUSE_MS = 1000;
 
 /**
  * What the owner of a space no plan opens may still do with it: see the files, take them, delete them,
@@ -212,7 +213,9 @@ export function ClosedSpaceExit({
             cut = 0;
           } catch (cause) {
             // A cancelled call deleted nothing, and what it read from the disk is at hand for the next.
-            if (!(cause instanceof TeamApiError && cause.retryable) || ++cut > REPEATS) throw cause;
+            if (!(cause instanceof TeamApiError && cause.details?.cancelled) || ++cut > REPEATS)
+              throw cause;
+            await new Promise(resolve => setTimeout(resolve, PAUSE_MS * cut));
             continue;
           }
           deleted += done.deleted;
@@ -383,7 +386,7 @@ export function ClosedSpaceExit({
                     )}
                   </TableCell>
                   <TableCell className="tariff-exit-size">
-                    {row.kind === 'folder' ? '' : formatSize(row.sizeBytes, language)}
+                    {row.kind === 'folder' ? '' : formatStorage(row.sizeBytes ?? 0, language)}
                   </TableCell>
                 </TableRow>
               ))}

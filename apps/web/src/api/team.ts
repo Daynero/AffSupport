@@ -1989,7 +1989,12 @@ function throwRpc(error: { message: string; code?: string } | null): void {
   // gateway) says nothing about the request itself: it must stay retryable, or a
   // caller that closes on a permanent failure throws away an open dialog (1.4.3).
   if (!code && isTransientServerFailure(error))
-    throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
+    // `cancelled`: the database undid the whole call, so nothing of it happened.
+    throw new TeamApiError(
+      'TEAM_TRANSPORT_UNAVAILABLE',
+      true,
+      error.code === '57014' ? { cancelled: true } : undefined
+    );
   throw new TeamApiError(code ?? 'INVALID_RESPONSE', false);
 }
 

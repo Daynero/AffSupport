@@ -826,7 +826,9 @@ const FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE = 64;
 // explorer and a closed space use it, so 1.1 kB of the whole feature is in the first screen of a space. 16
 // builds gave 2 345 008 to 2 345 896 B, the heaviest 4 701 B over the ratchet of 2 341 195. Allowed by t10k:
 // 4 701, and the same 64 B of room.
-const FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE = 4_765;
+// The same day, a deletion the database cancelled is asked for again, twice at most, after a pause. Allowed by
+// t10k: 64 B more.
+const FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE = 4_829;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
