@@ -16,10 +16,13 @@ const LINE = '20270320099999';
 /**
  * These read who pays and the folder's trash, so they come after both and go before both. So does
  * everything of the team of spaces (100, 101), which edits what the two have made.
+ * An erased catalog edits what the trash has made, so it keeps its place after the trash.
  */
 const isOnBoth = (file: string) =>
   file >= '20270422' ||
-  /_(?:what_is_in_the_trash_takes_no_room|everyone_sees_what_the_space_holds)\.sql$/u.test(file);
+  /_(?:what_is_in_the_trash_takes_no_room|an_erased_catalog_takes_its_copies_out_of_the_queue|everyone_sees_what_the_space_holds)\.sql$/u.test(
+    file
+  );
 const isPool = (file: string) => file.startsWith('20270331');
 const isFolder = (file: string) =>
   /_space_folder_/u.test(file) || file.includes('_erased_bytes_wait_a_week');
@@ -34,6 +37,7 @@ const PLACES = [
 ] as const;
 const SHARES = readFileSync(`${MIGRATIONS}/20270331100000_team_pool_shares.sql`, 'utf8');
 const ROLLBACKS = [
+  '20270503100000_a_big_folder_goes_to_the_trash_in_time',
   '20270430110000_team_people_places',
   '20270430100000_team_people',
   '20270427100000_content_manager_writes',
