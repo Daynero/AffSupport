@@ -817,7 +817,11 @@ const FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE = 64;
 // 2 341 195; the exclusive Launch graph stays within its own. The screen is a chunk of its own, loaded only
 // where a space is closed. Allowed by the orchestrator (t10k): 3 905, and 64 B of room, because the SHA built
 // into the web moves the gzip by tens of bytes.
-const FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE = 3_969;
+// The same day, after the review (d993bad1a, run 53100406773): a big folder deleted in portions with the count
+// on screen, the files promised only where the server gives them, and a text of its own for a space closed on
+// purpose. 16 builds gave 2 344 805 to 2 345 311 B, the heaviest 4 116 B over the ratchet of 2 341 195. Allowed
+// by t10k within 600 B more: 4 116, and the same 64 B of room.
+const FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE = 4_180;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
