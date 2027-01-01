@@ -1,0 +1,195 @@
+/*
+ * The people of a team: a row is a person, the room they have and what can be done with it. The
+ * section stands in the settings and in their dialog, so its layout goes by its own width.
+ */
+
+.crew-people {
+  container-type: inline-size;
+}
+.crew-people-sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.crew-people-sum [data-out] {
+  color: var(--color-error-text);
+}
+.crew-people-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crew-people-none {
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+}
+.crew-people-link,
+.crew-field {
+  display: grid;
+  gap: var(--space-1-5);
+}
+.crew-field > label,
+.crew-field > span:first-child,
+.crew-people-link > span {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+.crew-field.is-size {
+  justify-items: start;
+}
+.crew-field-wrong {
+  margin: 0;
+  color: var(--color-error-text);
+  font-size: var(--text-caption);
+}
+
+.crew-person {
+  animation: ui-fade-in var(--motion-base) var(--ease-fade) both;
+}
+.crew-person + .crew-person {
+  border-top: 1px solid var(--color-neutral-border);
+}
+.crew-person-row {
+  display: grid;
+  grid-template-areas: 'who room more menu';
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 1.1fr) minmax(108px, auto) 32px;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  padding-block: var(--space-3);
+}
+.crew-person-who {
+  display: grid;
+  grid-area: who;
+  min-width: 0;
+  font-size: var(--text-label);
+  line-height: var(--leading-body);
+}
+.crew-person-who > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crew-person-who strong {
+  font-weight: var(--weight-label);
+}
+.crew-person-who small {
+  margin-inline-start: var(--space-2);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-weight: inherit;
+}
+.crew-person-who > span,
+.crew-person-count,
+.crew-person-names {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+.crew-person-room {
+  display: grid;
+  grid-area: room;
+  grid-template-areas:
+    'gb step'
+    'bar step';
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+.crew-person-gb {
+  display: flex;
+  grid-area: gb;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* The number is a button without a plate: its words stand where the bar begins. */
+.crew-person-gb > .ui-button {
+  margin-inline-start: calc(var(--space-2) * -1);
+}
+.crew-person-full {
+  color: var(--color-warning-text);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+.crew-person-bar {
+  grid-area: bar;
+}
+.crew-person-step {
+  display: flex;
+  grid-area: step;
+}
+.crew-person-more {
+  display: flex;
+  grid-area: more;
+  justify-content: flex-start;
+}
+.crew-person-row > :last-child {
+  grid-area: menu;
+}
+.crew-person-names {
+  padding-block-end: var(--space-3);
+}
+.crew-person-lack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+  padding-block-end: var(--space-3);
+  color: var(--color-warning-text);
+}
+
+.crew-add {
+  display: grid;
+  gap: var(--space-4);
+}
+.crew-people .crew-add {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  border-block: 1px solid var(--color-neutral-border);
+  padding-block: var(--space-4);
+}
+.crew-people .crew-add > :not(.crew-field) {
+  grid-column: 1 / -1;
+}
+.crew-add .crew-person-lack {
+  justify-content: flex-start;
+  padding: 0;
+}
+/* Closed, it takes no gap of the form either. */
+.crew-add-lack:not(.is-open) {
+  margin-block-start: calc(var(--space-4) * -1);
+}
+.crew-add-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@container (max-width: 640px) {
+  .crew-people .ui-card-heading {
+    flex-wrap: wrap;
+  }
+  .crew-people .ui-card-aside,
+  .crew-people .ui-card-aside > .ui-button,
+  .crew-people .crew-add-foot > .ui-button {
+    width: 100%;
+  }
+  .crew-people .crew-add {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .crew-person-row {
+    grid-template-areas:
+      'who menu'
+      'room room'
+      'more more';
+    grid-template-columns: minmax(0, 1fr) 32px;
+  }
+  .crew-person-more:empty {
+    display: none;
+  }
+}

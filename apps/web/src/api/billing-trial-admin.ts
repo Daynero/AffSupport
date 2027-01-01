@@ -1,4 +1,4 @@
-import type { CrewAmount } from './crew-shares';
+import type { CrewAmount } from './crew-people';
 import { searchAdminUsers, TeamApiError, untypedTeamRpc, untypedTeamRpcIfPresent } from './team';
 
 /** One person whose paying is played and not charged (101). */
@@ -74,8 +74,7 @@ export const billingTrialAdminApi: BillingTrialAdminClient = {
     })) as Record<string, unknown> | null;
     return {
       gb: whole(reply?.gb),
-      buyers: whole(reply?.buyers),
-      helpers: whole(reply?.helpers)
+      people: whole(reply?.people)
     };
   }
 };

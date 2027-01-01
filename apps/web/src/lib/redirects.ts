@@ -1,5 +1,8 @@
 import { webTools } from './tool-registry';
 
+/** Where the link of an invitation into a team leads (101): open before a sign-in and after it. */
+export const CREW_PLACE_PATH = '/join';
+
 /**
  * Where a completed sign-in may return to. `/auth/handoff` is on the list because
  * the website signs in *on behalf of* the Agent's copy of the app: the sign-in it
@@ -16,6 +19,7 @@ export const protectedPaths = [
   '/',
   // An open page that a sign-in comes back to: the pricing page, where "Get started" leaves from.
   '/pricing',
+  CREW_PLACE_PATH,
   '/account',
   '/billing',
   '/referral',

@@ -6,7 +6,7 @@ import {
   type BillingTrials,
   type TrialPerson
 } from '../../api/billing-trial-admin';
-import type { CrewAmount } from '../../api/crew-shares';
+import type { CrewAmount } from '../../api/crew-people';
 import { counted, planTitle } from '../../billing/format';
 import {
   Alert,
@@ -221,11 +221,7 @@ function Needs({
   if (needs)
     return (
       <span className="numeric">
-        {[
-          t('billingGb', { n: needs.gb }),
-          counted(language, 'buyer', needs.buyers),
-          counted(language, 'helper', needs.helpers)
-        ].join(' · ')}
+        {[t('billingGb', { n: needs.gb }), counted(language, 'person', needs.people)].join(' · ')}
       </span>
     );
   return (

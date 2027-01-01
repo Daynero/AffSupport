@@ -1,0 +1,284 @@
+import { useId, useState, type ReactNode } from 'react';
+import { Copy } from 'lucide-react';
+import type { CrewAmount, CrewLead } from '../../api/crew-people';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { Button, Collapse, Input, InputNumber, Modal } from '../../components/ui/index';
+import { teamErrorMessageFor } from '../errors';
+import { usePoolWords } from '../pool/usePoolWords';
+import { GB_STEP, missingGb } from './useCrewPeople';
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+const MOST_GB = 100_000;
+const MOST_MEMBERS = 1000;
+
+function useEmail(first: string, ownEmail: string | null) {
+  const [email, setEmail] = useState(first);
+  const [wrong, setWrong] = useState<'crewEmailWrong' | 'crewEmailOwn' | null>(null);
+  return {
+    email,
+    wrong,
+    type: (value: string) => {
+      setWrong(null);
+      setEmail(value);
+    },
+    /** The address as it is sent; null for one that is not. */
+    check: (): string | null => {
+      const to = email.trim();
+      const problem = !EMAIL.test(to)
+        ? 'crewEmailWrong'
+        : to.toLowerCase() === ownEmail?.trim().toLowerCase()
+          ? 'crewEmailOwn'
+          : null;
+      setWrong(problem);
+      return problem ? null : to;
+    }
+  };
+}
+
+function EmailField({ field }: { field: ReturnType<typeof useEmail> }) {
+  const { t } = usePoolWords();
+  const id = useId();
+  return (
+    <div className="crew-field">
+      <label htmlFor={id}>{t('crewPlaceEmail')}</label>
+      <Input
+        id={id}
+        autoFocus
+        required
+        type="email"
+        maxLength={320}
+        invalid={field.wrong !== null}
+        aria-describedby={field.wrong ? `${id}-wrong` : undefined}
+        value={field.email}
+        onChange={event => field.type(event.target.value)}
+      />
+      {field.wrong && (
+        <p id={`${id}-wrong`} className="crew-field-wrong" role="alert">
+          {t(field.wrong)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A person is an address and the room they get; the link is what they are sent. */
+export function AddPerson({
+  people,
+  ownEmail,
+  offer,
+  onAdd,
+  onCancel
+}: {
+  people: CrewLead;
+  ownEmail: string | null;
+  /** The one press that adds to the plan what is missing; nothing where it is not sold. */
+  offer(label: string, added: Partial<CrewAmount>): ReactNode;
+  /** Writes the invitation down and copies its link. */
+  onAdd(email: string, gb: number): Promise<void>;
+  onCancel(): void;
+}) {
+  const { t, gb: gbText } = usePoolWords();
+  const sizeId = useId();
+  const field = useEmail('', ownEmail);
+  const [gb, setGb] = useState(people.personGb);
+  const [sending, setSending] = useState(false);
+  const [refused, setRefused] = useState<unknown>(null);
+  const { free } = people;
+  const noSeat = free !== null && free.people < 1;
+  const missing = free && !noSeat ? missingGb(free.gb, gb) : 0;
+  const lacks = noSeat || missing > 0;
+  const send = async () => {
+    const to = field.check();
+    if (!to || lacks) return;
+    setSending(true);
+    setRefused(null);
+    try {
+      await onAdd(to, gb);
+    } catch (error) {
+      setRefused(error);
+      setSending(false);
+    }
+  };
+  return (
+    <form
+      className="crew-add"
+      noValidate
+      aria-label={t('crewAddPerson')}
+      onSubmit={event => {
+        event.preventDefault();
+        void send();
+      }}
+    >
+      <EmailField field={field} />
+      {free && (
+        <div className="crew-field is-size">
+          <span id={sizeId}>{t('crewStorage')}</span>
+          <InputNumber
+            steppers
+            aria-labelledby={sizeId}
+            suffix={t('poolUnit')}
+            stepDownLabel={t('crewStorageLess', { name: t('crewAddPerson') })}
+            stepUpLabel={t('crewStorageMore', { name: t('crewAddPerson') })}
+            min={0}
+            max={MOST_GB}
+            step={GB_STEP}
+            value={gb}
+            onChange={value => setGb(Number.isFinite(value) ? value : 0)}
+          />
+        </div>
+      )}
+      <Collapse open={lacks} className="crew-add-lack">
+        <div className="crew-person-lack" role="status">
+          <span>
+            {noSeat ? t('crewNoSeats') : t('crewFree', { gb: gbText(Math.max(0, free?.gb ?? 0)) })}
+          </span>
+          {noSeat
+            ? offer(t('crewBuySeat'), { people: 1, gb: people.personGb })
+            : offer(t('crewBuyStorage', { gb: gbText(missing) }), { gb: missing })}
+        </div>
+      </Collapse>
+      {refused !== null && (
+        <p className="crew-field-wrong" role="alert">
+          {teamErrorMessageFor(refused, t)}
+        </p>
+      )}
+      <div className="crew-add-foot">
+        <Button
+          type="submit"
+          loading={sending}
+          disabled={lacks || !field.email.trim()}
+          leading={<Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+        >
+          {t('crewCopyLink')}
+        </Button>
+        <Button variant="ghost" color="neutral" onClick={onCancel}>
+          {t('cancel')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function SmallDialog({
+  title,
+  busy,
+  onClose,
+  onSave,
+  children
+}: {
+  title: string;
+  busy: boolean;
+  onClose(): void;
+  onSave(): void;
+  children: ReactNode;
+}) {
+  const { t } = usePoolWords();
+  return (
+    <Modal nested size="sm" title={title} busy={busy} onClose={onClose}>
+      <form
+        className="crew-add"
+        noValidate
+        onSubmit={event => {
+          event.preventDefault();
+          onSave();
+        }}
+      >
+        {children}
+        <div className="crew-add-foot">
+          <Button type="submit" loading={busy}>
+            {t('crewSave')}
+          </Button>
+          <Button variant="ghost" color="neutral" onClick={onClose}>
+            {t('cancel')}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Saves and closes; what the server refused is said by the list under it. */
+function useSaving(onClose: () => void) {
+  const [busy, setBusy] = useState(false);
+  return {
+    busy,
+    save: async (make: () => Promise<unknown>) => {
+      setBusy(true);
+      await make();
+      onClose();
+    }
+  };
+}
+
+/** How many may work in the space of one person. */
+export function MembersDialog({
+  name,
+  members,
+  least,
+  onSave,
+  onClose
+}: {
+  name: string;
+  members: number;
+  least: number;
+  onSave(members: number): Promise<unknown>;
+  onClose(): void;
+}) {
+  const { t } = usePoolWords();
+  const titleId = useId();
+  const [value, setValue] = useState(members);
+  const { busy, save } = useSaving(onClose);
+  return (
+    <SmallDialog
+      title={t('crewSpaceMembersTitle')}
+      busy={busy}
+      onClose={onClose}
+      onSave={() => (value === members ? onClose() : void save(() => onSave(value)))}
+    >
+      <div className="crew-field is-size">
+        <span id={titleId}>{name}</span>
+        <InputNumber
+          steppers
+          aria-labelledby={titleId}
+          min={least}
+          max={MOST_MEMBERS}
+          step={1}
+          value={value}
+          onChange={next => setValue(Number.isFinite(next) ? next : members)}
+        />
+      </div>
+    </SmallDialog>
+  );
+}
+
+/** Another address for the same place: the link stays, and only that person can use it. */
+export function EmailDialog({
+  email,
+  ownEmail,
+  onSave,
+  onClose
+}: {
+  email: string;
+  ownEmail: string | null;
+  onSave(email: string): Promise<unknown>;
+  onClose(): void;
+}) {
+  const { t } = usePoolWords();
+  const field = useEmail(email, ownEmail);
+  const { busy, save } = useSaving(onClose);
+  return (
+    <SmallDialog
+      title={t('crewChangeEmail')}
+      busy={busy}
+      onClose={onClose}
+      onSave={() => {
+        const to = field.check();
+        if (!to) return;
+        if (to.toLowerCase() === email.toLowerCase()) onClose();
+        else void save(() => onSave(to));
+      }}
+    >
+      <EmailField field={field} />
+    </SmallDialog>
+  );
+}

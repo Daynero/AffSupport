@@ -11,6 +11,7 @@ export const numberText = (language: Language, value: number) =>
   new Intl.NumberFormat(LOCALE[language], { maximumFractionDigits: 2 }).format(value);
 
 const COUNTED = {
+  person: ['billingPeopleOne', 'billingPeopleFew', 'billingPeopleMany'],
   buyer: ['billingBuyersOne', 'billingBuyersFew', 'billingBuyersMany'],
   helper: ['billingHelpersOne', 'billingHelpersFew', 'billingHelpersMany'],
   day: ['billingDaysOne', 'billingDaysFew', 'billingDaysMany'],

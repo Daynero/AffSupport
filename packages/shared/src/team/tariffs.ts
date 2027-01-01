@@ -115,7 +115,7 @@ export interface TeamTariff {
   /** A paid tariff covers the space today, grace days included; absent on older servers. */
   current?: boolean;
   /** The space lives on the plan of a team (101); absent when it lives on its own. */
-  onTeam?: { home: string; stands: boolean; ownDaysLeft: number | null };
+  onTeam?: { home: string; head: string; stands: boolean; ownDaysLeft: number | null };
   recovery?: WorkspaceRecovery | null;
 }
 
@@ -461,7 +461,15 @@ export function parseTeamTariff(value: unknown): TeamTariff | null {
     updaterPausedByTariff: flag(row.updaterPausedByTariff),
     ...(typeof row.current === 'boolean' ? { current: row.current } : {}),
     ...(team && home
-      ? { onTeam: { home, stands: flag(team.stands), ownDaysLeft: integer(team.ownDaysLeft) } }
+      ? {
+          onTeam: {
+            home,
+            // A server from before the people of a team names only the space that leads it.
+            head: text(team.head) ?? home,
+            stands: flag(team.stands),
+            ownDaysLeft: integer(team.ownDaysLeft)
+          }
+        }
       : {}),
     ...(row.recovery !== undefined ? { recovery: parseWorkspaceRecovery(row.recovery) } : {})
   };

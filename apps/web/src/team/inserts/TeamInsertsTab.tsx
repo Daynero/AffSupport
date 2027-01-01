@@ -8,31 +8,23 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { INSERTS_MAX_FOLDERS, INSERT_SHOWN_MIN_MS } from '@video-compressor/shared';
 import {
   addInsertRoots,
-  crewApi,
   readGivenClips,
   readInsertsWork,
   setInsertRoot,
   SPACE_INSERTS_MAX_CLIPS,
-  type Crew,
   type InsertsReview
 } from '../../api/team-inserts';
 import { ErrorState } from '../../components/ui/index';
 import { useCredits } from '../../credits/store';
 import { useAiWithheld } from '../../credits/access';
 import { useOptionalAgentStatus } from '../../AgentContext';
-import { useOptionalAuth } from '../../auth/AuthContext';
-import { counted as countedText } from '../../billing/counted';
 import { formatMoment } from '../../format';
 import { useI18n } from '../../i18n';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessageFor } from '../errors';
-import { dayAndMonth } from '../lobby/day-and-month';
-import { CrewShares } from '../crew/CrewShares';
-import { useStorageWords } from '../storage/useSpaceStorage';
-import { useOptionalSpaceAccess } from '../tariffs/useSpaceAccess';
+import { SpaceCrew } from '../crew/SpaceCrew';
 import { CrewRestitch, type CrewRestitchClient } from './CrewRestitch';
-import { CrewMembership, CrewView } from './CrewView';
-import { crewStore, insertsReview, refreshGivenInserts, useGivenInserts } from './givenStore';
+import { crewStore, insertsReview, useGivenInserts } from './givenStore';
 import {
   clipsOf,
   insertBatches,
@@ -277,100 +269,6 @@ function SpaceInserts({
   );
 }
 
-function SpaceCrew({ teamId, crew }: { teamId: string; crew: Crew }) {
-  const { t, language } = useI18n();
-  const { shortLine, bytes } = useStorageWords();
-  const email = useOptionalAuth()?.user?.email ?? null;
-  const access = useOptionalSpaceAccess();
-  const recheck = access?.recheck;
-  const joined = crew.role === 'joined';
-  // The days of the own plan stand from the day the space joined: the reply read before has none.
-  useEffect(() => {
-    if (joined) void recheck?.();
-  }, [joined, recheck]);
-  const onTeam = access?.access?.teams.find(team => team.teamId === teamId)?.tariff.onTeam;
-  const ownDays = onTeam?.ownDaysLeft ?? 0;
-  const [busy, setBusy] = useState<string | null>(null);
-  const [refused, setRefused] = useState<unknown>(null);
-  /** Whether it was done; what the team takes may be another thing after it. */
-  const act = async (what: string, make: () => Promise<unknown>): Promise<boolean> => {
-    setBusy(what);
-    setRefused(null);
-    const done = await make().then(
-      () => true,
-      caught => {
-        setRefused(caught);
-        return false;
-      }
-    );
-    await Promise.all([crewStore.refresh(teamId), refreshGivenInserts(teamId)]);
-    setBusy(null);
-    return done;
-  };
-  return (
-    <>
-      {crew.role === 'head' && (
-        <CrewView
-          spaces={crew.spaces.map(({ usedBytes, capacityBytes, ...space }) => ({
-            ...space,
-            storage: shortLine({
-              usedBytes: BigInt(usedBytes),
-              reservedBytes: 0n,
-              capacityBytes: BigInt(capacityBytes)
-            })
-          }))}
-          ownEmail={email}
-          asks={crew.asks.map(ask => ({ ...ask, until: dayAndMonth(ask.until, language) }))}
-          busy={busy}
-          onGives={(id, on) => void act(id, () => crewApi.setGives(teamId, id, on))}
-          onAsk={email => act('ask', () => crewApi.ask(teamId, email))}
-          onTakeBack={id => void act(id, () => crewApi.takeBack(id))}
-          onRemove={id => void act(id, () => crewApi.remove(teamId, id))}
-        />
-      )}
-      {crew.role === 'joined' && (
-        <CrewMembership
-          head={crew.home ? `${crew.head} · ${crew.home}` : crew.head}
-          asked={false}
-          gives={crew.gives}
-          clips={crew.clips}
-          spaces={crew.spaces}
-          afterLeaving={
-            !onTeam
-              ? null
-              : ownDays > 0
-                ? t('crewLeaveOwn', { days: countedText(language, 'day', ownDays) })
-                : t('crewLeavePlain')
-          }
-          busy={busy !== null}
-          onJoin={() => undefined}
-          onDecline={() => undefined}
-          onGives={on => void act(teamId, () => crewApi.answerGives(teamId, on))}
-          onLeave={() => void act(teamId, () => crewApi.leave(teamId))}
-        />
-      )}
-      {refused !== null && (
-        <p className="team-inserts-error" role="alert">
-          {teamErrorMessageFor(refused, t)}
-        </p>
-      )}
-      <CrewShares
-        teamId={teamId}
-        crew={crew.role === 'head' ? crew.spaces.map(({ id }) => id).join() : crew.role}
-        used={
-          crew.role === 'head'
-            ? id => {
-                const space = crew.spaces.find(item => item.id === id);
-                return space && bytes(space.usedBytes);
-              }
-            : undefined
-        }
-        onGiven={() => void crewStore.refresh(teamId)}
-      />
-    </>
-  );
-}
-
 export function TeamInsertsTab({
   teamId,
   client
@@ -381,6 +279,7 @@ export function TeamInsertsTab({
   const crew = crewStore.use(teamId).value;
   return (
     <>
+      {crew && <SpaceCrew teamId={teamId} crew={crew} />}
       <SpaceInserts
         teamId={teamId}
         client={client}
@@ -393,7 +292,6 @@ export function TeamInsertsTab({
         }
       />
       {crew && crew.role !== 'joined' && <CrewRestitch home={teamId} client={client} />}
-      {crew && crew.role !== 'none' && <SpaceCrew teamId={teamId} crew={crew} />}
     </>
   );
 }

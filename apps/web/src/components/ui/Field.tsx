@@ -279,7 +279,7 @@ export interface SelectProps {
   size?: UiSize;
   invalid?: boolean;
   /** `{ value, label }` pairs; the label is what the reader sees. */
-  options: ReadonlyArray<{ value: string; label: ReactNode; title?: string }>;
+  options: ReadonlyArray<{ value: string; label: ReactNode; title?: string; disabled?: boolean }>;
   /** The "any"/"none" row, when the control may hold nothing. */
   placeholder?: ReactNode;
   value?: string;
@@ -331,7 +331,7 @@ export function Select({
   className,
   ...props
 }: SelectProps) {
-  const rows =
+  const rows: SelectProps['options'] =
     placeholder !== undefined ? [{ value: '', label: placeholder }, ...options] : options;
   return (
     <HeroSelect
@@ -364,6 +364,7 @@ export function Select({
             <ListBoxItem
               key={option.value}
               id={option.value}
+              isDisabled={option.disabled}
               className="ui-select-option"
               /* The trigger reads the chosen row's text from here. HeroUI's item
                  wraps its children, so React Aria cannot derive it, and every

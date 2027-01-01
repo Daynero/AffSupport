@@ -1,19 +1,18 @@
 /**
  * What a person is told of a team of spaces (100) outside the settings: an ask to join one, answered
- * where it is read, and — once — that Soty put their space into one.
+ * where it is read, and — once — that their space was put into one.
  */
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Network, X } from 'lucide-react';
-import { crewApi, type CrewAsk } from '../../api/team-inserts';
+import { crewApi } from '../../api/team-inserts';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
-import { Alert, Button, Collapse, IconButton, Select } from '../../components/ui/index';
+import { Alert, Button, Collapse, IconButton } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { crossfadePart } from '../../lib/auto-crossfade';
-import { counted } from '../../billing/counted';
+import { CrewAskAnswer } from '../crew/CrewAskAnswer';
 import { teamErrorMessageFor } from '../errors';
-import { useOptionalSpaceAccess } from '../tariffs/useSpaceAccess';
 import { crewAsks, crewStore, refreshGivenInserts } from './givenStore';
 import { readersText } from './readers';
 
@@ -29,98 +28,34 @@ export function CrewAskList({
   /** A space that joined may be open again: the screen reads its access anew. */
   onAnswered?(): void;
 }) {
-  const { t, language } = useI18n();
-  const { push } = useToasts();
+  const { t } = useI18n();
   const titleId = useId();
-  const access = useOptionalSpaceAccess()?.access;
   const read = crewAsks.use('mine').value;
   const [answered, setAnswered] = useState<readonly string[]>([]);
-  const [busy, setBusy] = useState<{ id: string; join: boolean } | null>(null);
-  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const list = useRef<HTMLDivElement>(null);
   const asks = (read ?? []).filter(ask => !answered.includes(ask.id));
 
   if (!asks.length) return null;
 
-  const spaceFor = (ask: CrewAsk) =>
-    (
-      ask.spaces.find(space => space.id === chosen[ask.id]) ??
-      ask.spaces.find(space => space.id === teamId) ??
-      ask.spaces[0]
-    )?.id;
-
-  /** What joining does to the space: its own days are named only where it has them. */
-  const after = (id: string | undefined) => {
-    const tariff = access?.teams.find(team => team.teamId === id)?.tariff;
-    const days = tariff && !tariff.onTeam && tariff.current !== false ? tariff.daysLeft : null;
-    return days && days > 0
-      ? t('crewJoinOwn', { days: counted(language, 'day', days) })
-      : t('crewJoinPlain');
-  };
-
-  const answer = async (ask: CrewAsk, space: string | null, row: Element) => {
-    setBusy({ id: ask.id, join: space !== null });
-    try {
-      await (space === null ? crewApi.decline(ask.id) : crewApi.join(ask.id, space));
-      push({
-        tone: space === null ? 'info' : 'success',
-        text: t(space === null ? 'teamToastInvitationDeclined' : 'teamToastInvitationAccepted')
-      });
-      crossfadePart(row.closest<HTMLElement>('.page-container'), { brief: true });
-      setAnswered(ids => [...ids, ask.id]);
-      onAnswered?.();
-      if (space !== null) void Promise.all([crewStore.refresh(space), refreshGivenInserts(space)]);
-    } catch (cause) {
-      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
-    }
-    // Whatever came of it, the server says what still waits.
-    await crewAsks.refresh('mine');
-    setBusy(null);
-  };
-
   return (
-    <div className={className}>
+    <div ref={list} className={className}>
       <section className="team-invitation-inbox" aria-labelledby={titleId}>
         <h3 id={titleId}>{t('crewTitle')}</h3>
         <div className="team-invitation-rows">
           <ul>
             {asks.map(ask => (
               <li key={ask.id}>
-                <div className="team-invitation-identity">
-                  <strong>{ask.home}</strong>
-                  <span>{t('crewAskInvites', { head: ask.head })}</span>
-                  {ask.spaces.length > 0 && <span>{after(spaceFor(ask))}</span>}
-                </div>
-                <div className="team-inline-actions">
-                  {ask.spaces.length > 1 && (
-                    <Select
-                      aria-label={t('crewJoinSpace')}
-                      options={ask.spaces.map(space => ({ value: space.id, label: space.name }))}
-                      value={spaceFor(ask) ?? ''}
-                      disabled={busy !== null}
-                      onChange={value => setChosen(now => ({ ...now, [ask.id]: value }))}
-                    />
-                  )}
-                  {ask.spaces.length > 0 && (
-                    <Button
-                      variant="primary"
-                      loading={busy?.id === ask.id && busy.join}
-                      disabled={busy !== null}
-                      onClick={event =>
-                        void answer(ask, spaceFor(ask) ?? null, event.currentTarget)
-                      }
-                    >
-                      {t('crewJoin')}
-                    </Button>
-                  )}
-                  <Button
-                    variant="ghost"
-                    loading={busy?.id === ask.id && !busy.join}
-                    disabled={busy !== null}
-                    onClick={event => void answer(ask, null, event.currentTarget)}
-                  >
-                    {t('crewDecline')}
-                  </Button>
-                </div>
+                <CrewAskAnswer
+                  ask={ask}
+                  teamId={teamId}
+                  onAnswered={() => {
+                    crossfadePart(list.current?.closest<HTMLElement>('.page-container') ?? null, {
+                      brief: true
+                    });
+                    setAnswered(ids => [...ids, ask.id]);
+                    onAnswered?.();
+                  }}
+                />
               </li>
             ))}
           </ul>
@@ -159,7 +94,7 @@ function CrewGivesAsk({ teamId }: { teamId: string }) {
           <ul>
             <li>
               <div className="team-invitation-identity">
-                <strong>{crew.home || crew.head}</strong>
+                <strong>{crew.head}</strong>
                 <span>{readersText(language, crew.spaces, crew.clips)}</span>
               </div>
               <div className="team-inline-actions">
@@ -188,26 +123,14 @@ function CrewGivesAsk({ teamId }: { teamId: string }) {
   );
 }
 
-const ADDED_KEY = 'soty.crew-added.v1:';
-
-function wasTold(key: string): boolean {
-  try {
-    return window.localStorage.getItem(key) !== null;
-  } catch {
-    return false;
-  }
-}
-
-/** «Soty added your space to a team», to its owner, until it is closed — then never again. */
-function CrewAddedNotice({ teamId }: { teamId: string }) {
+/** «Your space is now in a team», to its owner, until it is closed — then never again. */
+function CrewToldNotice({ teamId }: { teamId: string }) {
   const { t } = useI18n();
   const crew = crewStore.use(teamId).value;
-  const [closed, setClosed] = useState<string | null>(null);
-  if (crew?.role !== 'joined' || !crew.bySoty) return null;
-  const key = `${ADDED_KEY}${teamId}:${crew.since}`;
-  if (wasTold(key) && closed !== key) return null;
+  const [closed, setClosed] = useState(false);
+  if (crew?.role !== 'joined' || !crew.tell) return null;
   return (
-    <Collapse open={closed !== key}>
+    <Collapse open={!closed}>
       <Alert
         color="neutral"
         variant="subtle"
@@ -218,19 +141,16 @@ function CrewAddedNotice({ teamId }: { teamId: string }) {
             label={t('teamClose')}
             size="sm"
             onClick={() => {
-              try {
-                window.localStorage.setItem(key, '1');
-              } catch {
-                // A private window: it comes back on the next visit.
-              }
-              setClosed(key);
+              setClosed(true);
+              // Unread by the server, it comes back on the next visit.
+              void crewApi.toldSeen(teamId).catch(() => undefined);
             }}
           >
             <X size={ICON_SIZE} strokeWidth={ICON_STROKE} />
           </IconButton>
         }
       >
-        {t('crewAddedBySoty', { head: crew.head || crew.home })}
+        {t('crewTold', { name: crew.head })}
       </Alert>
     </Collapse>
   );
@@ -241,7 +161,7 @@ export function CrewNotices({ teamId, onSoty }: { teamId: string; onSoty: boolea
   return (
     <>
       {/* A space on Drive is in no team. */}
-      {onSoty && <CrewAddedNotice key={teamId} teamId={teamId} />}
+      {onSoty && <CrewToldNotice key={teamId} teamId={teamId} />}
       <CrewAskList teamId={teamId} />
       {onSoty && <CrewGivesAsk key={`gives:${teamId}`} teamId={teamId} />}
     </>

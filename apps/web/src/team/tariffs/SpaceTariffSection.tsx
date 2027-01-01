@@ -102,16 +102,15 @@ function TariffSection({
                 plan,
                 date: formatTariffDay(tariff.endsOn, language, tariff.tariffToday)
               })
-            : [plan, onTeam?.home].filter(Boolean).join(' · ')}
+            : [plan, onTeam?.head].filter(Boolean).join(' · ')}
         </p>
         <p className="text-ink-muted">
           {t('tariffSettingsSeats', { used: tariff.seatsUsed, total: tariff.seatsTotal })}
         </p>
-        {onTeam && ownDays > 0 && (
+        {/* Days that wait for the team are said where it is left, not here. */}
+        {onTeam && !onTeam.stands && ownDays > 0 && (
           <p className="text-ink-muted">
-            {t(onTeam.stands ? 'tariffSettingsOwnWaits' : 'tariffSettingsOwn', {
-              days: counted(language, 'day', ownDays)
-            })}
+            {t('tariffSettingsOwn', { days: counted(language, 'day', ownDays) })}
           </p>
         )}
         {!onTeam && (

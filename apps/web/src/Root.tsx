@@ -21,7 +21,7 @@ import {
 } from './auth/session-handoff';
 import { DRIVE_OAUTH_CALLBACK_PATH, DriveOAuthForwardPage } from './auth/DriveOAuthForward';
 import { META_CONNECT_PATH } from './team/uploads/connect-fragment';
-import { loginUrl } from './lib/redirects';
+import { CREW_PLACE_PATH, loginUrl } from './lib/redirects';
 import { navigateTo, useBrowserRoute } from './lib/navigation';
 import { installAutoCrossfade } from './lib/auto-crossfade';
 import { popupHost } from './lib/layerHost';
@@ -93,6 +93,7 @@ const WhatsNewDemoPage = import.meta.env.DEV
 const MetaConnectPage = lazy(() =>
   import('./team/uploads/MetaConnectPage').then(module => ({ default: module.MetaConnectPage }))
 );
+const CrewPlacePage = lazy(() => import('./team/crew/CrewPlacePage'));
 const PrivacyPage = lazy(() =>
   import('./pages/LegalPages').then(module => ({ default: module.PrivacyPage }))
 );
@@ -244,6 +245,13 @@ function Routes() {
     configurationError: auth.error === 'configuration'
   });
   if (decision === 'loading') return <AuthLoadingScreen />;
+  // The link into a team says whose it is before it asks to sign in.
+  if (path === CREW_PLACE_PATH && (decision === 'login' || decision === 'allow'))
+    return (
+      <Suspense fallback={<AuthLoadingScreen />}>
+        <CrewPlacePage signedIn={decision === 'allow'} />
+      </Suspense>
+    );
   // In the Agent's copy of the app, a missing session is usually a session that
   // simply lives on the other origin. Ask for it before showing anything that
   // looks like "sign in again"; the marketing page below is the website's job.

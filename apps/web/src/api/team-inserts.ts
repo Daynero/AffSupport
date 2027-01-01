@@ -364,19 +364,16 @@ export type Crew =
         /** Of how many, while they are still being looked at. */
         total: number | null;
       }[];
-      asks: { id: string; email: string; until: string }[];
     }
   | {
       role: 'joined';
+      /** Who leads it. */
       head: string;
-      home: string;
       gives: CrewGives;
       clips: number;
       spaces: number;
-      /** Soty put the space into the team: its owner is told of it once. */
-      bySoty: boolean;
-      /** When the space joined: one that leaves and is put back is told of again. */
-      since: string;
+      /** The space was put into the team without its owner: they are told of it once. */
+      tell: boolean;
     }
   | { role: 'none' };
 
@@ -399,23 +396,16 @@ export async function readCrew(teamId: string, signal?: AbortSignal): Promise<Cr
         gives: givesOf(space.gives),
         clips: space.clips === null || space.clips === undefined ? null : count(space.clips),
         total: size(space.total)
-      })),
-      asks: rows(data.asks).map(one => ({
-        id: text(one.id),
-        email: text(one.email),
-        until: text(one.until)
       }))
     };
   if (data.role === 'joined')
     return {
       role: 'joined',
       head: text(data.head),
-      home: text(data.home),
       gives: givesOf(data.gives),
       clips: count(data.clips),
       spaces: count(data.spaces),
-      bySoty: data.bySoty === true,
-      since: text(data.since)
+      tell: data.tell === true
     };
   return { role: 'none' };
 }
@@ -423,26 +413,57 @@ export async function readCrew(teamId: string, signal?: AbortSignal): Promise<Cr
 /** An ask to join a team, and the spaces of the person that may. */
 export interface CrewAsk {
   id: string;
-  home: string;
   head: string;
-  spaces: { id: string; name: string }[];
+  /** The room there will be; null while the team has no plan of its own. */
+  gb: number | null;
+  /** The space they have chosen already, while the lead finds room for it. */
+  wants: string | null;
+  /** The days of the own plan wait while the space is in the team. */
+  stands: boolean;
+  /** `empty`: the one every new person is given, not a space of theirs yet. */
+  spaces: { id: string; name: string; usedGb: number; empty: boolean }[];
+  /** In a team already. */
+  busy: { id: string; name: string }[];
 }
 export async function readCrewAsks(signal?: AbortSignal): Promise<CrewAsk[]> {
   const answer = await untypedTeamRpcIfPresent('my_crew_asks', {}, signal ? { signal } : {});
   if (!answer.present) return [];
   return rows(answer.data).map(one => ({
     id: text(one.id),
-    home: text(one.home),
     head: text(one.head),
-    spaces: rows(one.spaces).map(space => ({ id: text(space.id), name: text(space.name) }))
+    gb: one.held === true ? count(one.gb) : null,
+    wants: text(one.wants) || null,
+    stands: one.stands === true,
+    spaces: rows(one.spaces).map(space => ({
+      id: text(space.id),
+      name: text(space.name),
+      usedGb: count(space.usedGb),
+      empty: space.empty === true
+    })),
+    busy: rows(one.busy).map(space => ({ id: text(space.id), name: text(space.name) }))
   }));
 }
 
+/** `waits`: more is taken in the space than the lead gave, and it joins once there is room. */
+export interface CrewEntry {
+  state: 'in' | 'waits';
+  team: string;
+}
+
 export const crewApi = {
-  ask: (home: string, email: string) => tell('crew_ask', { p_home: home, p_email: email }),
   takeBack: (askId: string) => tell('crew_take_back', { p_ask: askId }),
-  join: (askId: string, teamId: string) => tell('crew_join', { p_ask: askId, p_team: teamId }),
+  /** Without a space it is the one they were given, or a new one. */
+  accept: async (askId: string, teamId: string | null): Promise<CrewEntry> => {
+    const data = (await tell('crew_accept', {
+      p_ask: askId,
+      ...(teamId ? { p_team: teamId } : {})
+    })) as Record<string, unknown> | null;
+    const team = text(data?.team);
+    if (!team) throw new TeamApiError('INVALID_RESPONSE', false);
+    return { state: data?.state === 'waits' ? 'waits' : 'in', team };
+  },
   decline: (askId: string) => tell('crew_decline', { p_ask: askId }),
+  toldSeen: (teamId: string) => tell('crew_told_seen', { p_team: teamId }),
   leave: (teamId: string) => tell('crew_leave', { p_team: teamId }),
   remove: (home: string, teamId: string) => tell('crew_remove', { p_home: home, p_team: teamId }),
   setGives: (home: string, teamId: string, on: boolean) =>

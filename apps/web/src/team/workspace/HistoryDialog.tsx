@@ -22,7 +22,6 @@ import {
 import { ICON_STROKE } from '../../components/icons';
 import { useAuth } from '../../auth/AuthContext';
 import { useToasts } from '../../components/toast';
-import { counted } from '../../billing/counted';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { navigateTo } from '../../lib/navigation';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
@@ -304,14 +303,9 @@ export function HistoryDialog({
       return t(WORK_LABEL[event.action]!, { agent: target.agent ?? '' });
     }
     if (event.action === 'crew.share' && target.to) {
-      const [gb, buyers, helpers] = target.to.split(' · ').map(Number);
-      return t('historyCrewShare', {
-        share: [
-          t('billingGb', { n: gb ?? 0 }),
-          counted(language, 'buyer', buyers ?? 0),
-          counted(language, 'helper', helpers ?? 0)
-        ].join(' · ')
-      });
+      // An older entry names the seats after the room: a person is one place now.
+      const [gb] = target.to.split(' · ').map(Number);
+      return t('historyCrewShare', { share: t('billingGb', { n: gb ?? 0 }) });
     }
     if (
       (event.action === 'material.upload' || event.action === 'material.uploaded') &&
