@@ -7299,13 +7299,13 @@ export const uk: Record<keyof typeof en, string> = {
   billingPeopleLess: 'Менше людей',
   billingPeopleMore: 'Більше людей',
   billingPeopleHint: 'Кожна наступна людина дешевша на {step}, але не менше за {floor}.',
-  billingPeopleNextHint:
-    'Кожна наступна людина додає {size} і {cells} на день. Адміністратором простору бути не може.',
   billingMemory: 'Пам’ять',
   billingMemoryLess: 'Менше пам’яті',
   billingMemoryMore: 'Більше пам’яті',
   billingMemoryExtra: 'Додаткова пам’ять',
   billingTake: 'Докупити',
+  billingPeopleNextHint:
+    'Кожна наступна людина додає {size} і {cells} на день. Адміністратором простору бути не може.',
   billingCode: 'Код',
   billingCodeRemove: 'Прибрати код',
   billingCodeLater: 'Забагато спроб. Спробуйте за годину: код діє лише з першою оплатою.',
