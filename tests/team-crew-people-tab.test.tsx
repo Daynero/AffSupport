@@ -69,7 +69,7 @@ it('has a person gone from every list once they are taken off the team', async (
   open('tab-remove');
   fireEvent.click((await row('Пугач')).getByRole('button', { name: 'Дії: Пугач' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Прибрати з команди' }));
-  const asked = within(await screen.findByRole('dialog', { name: 'Прибрати Пугач з команди?' }));
+  const asked = within(await screen.findByRole('dialog', { name: 'Прибрати з команди: Пугач?' }));
   expect(
     asked.getByText(/Пам’ять простору стане 25\sГБ\. Файли залишаться\./u).textContent
   ).toContain('Командні картинки й відео для зашивки зникнуть одразу');

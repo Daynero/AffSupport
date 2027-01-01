@@ -6642,7 +6642,7 @@ export const uk: Record<keyof typeof en, string> = {
   crewClipsOf: 'Кліпів: {count} із {total}',
   crewActions: 'Дії: {name}',
   crewRemove: 'Прибрати з команди',
-  crewRemoveTitle: 'Прибрати {name} з команди?',
+  crewRemoveTitle: 'Прибрати з команди: {name}?',
   crewRemoveOwn: 'Простір повернеться на власний тариф.',
   crewRemoveCloses: 'Попросіть людину спершу скачати потрібне.',
   crewRemoveBody: 'Складені монтажі читатимуть спільні вставки ще 7 днів.',

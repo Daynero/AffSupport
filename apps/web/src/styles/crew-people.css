@@ -10,9 +10,12 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-5);
+  font-variant-numeric: tabular-nums;
+}
+.crew-people-sum,
+.crew-people-none {
   margin: 0;
   color: var(--color-neutral-text-muted);
-  font-variant-numeric: tabular-nums;
 }
 .crew-people-sum [data-out] {
   color: var(--color-error-text);
@@ -23,20 +26,10 @@
   padding: 0;
   list-style: none;
 }
-.crew-people-none {
-  margin: 0;
-  color: var(--color-neutral-text-muted);
-}
 .crew-people-link,
 .crew-field {
   display: grid;
   gap: var(--space-1-5);
-}
-.crew-field > label,
-.crew-field > span:first-child,
-.crew-people-link > span {
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-caption);
 }
 .crew-field.is-size {
   justify-items: start;
@@ -82,6 +75,9 @@
   font-size: var(--text-caption);
   font-weight: inherit;
 }
+.crew-field > label,
+.crew-field > span:first-child,
+.crew-people-link > span,
 .crew-person-who > span,
 .crew-person-count,
 .crew-person-names {
@@ -103,7 +99,7 @@
   display: flex;
   grid-area: gb;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   min-width: 0;
 }
 /* A button without a plate reads as the words around it, and begins where they do. */
@@ -177,13 +173,19 @@
 }
 
 @container (max-width: 640px) {
-  .crew-people .ui-card-heading {
+  .crew-people .ui-card-heading,
+  .crew-person-gb {
     flex-wrap: wrap;
   }
   .crew-people .ui-card-aside,
   .crew-people .ui-card-aside > .ui-button,
   .crew-people .crew-add-foot > .ui-button {
     width: 100%;
+  }
+  .crew-people .crew-add-foot > .ui-button {
+    height: auto;
+    padding-block: var(--space-2);
+    white-space: normal;
   }
   .crew-people .crew-add {
     grid-template-columns: minmax(0, 1fr);
@@ -194,10 +196,6 @@
       'room room'
       'more more';
     grid-template-columns: minmax(0, 1fr) 32px;
-  }
-  .crew-person-gb {
-    flex-wrap: wrap;
-    row-gap: 0;
   }
   .crew-person-more:empty {
     display: none;
