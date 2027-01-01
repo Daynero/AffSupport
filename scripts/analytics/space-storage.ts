@@ -325,7 +325,8 @@ function crewFindings(crew: Record<string, unknown> | null): string[] {
   if (share && uses) {
     if (Number(uses.gb) > Number(share.gb))
       out.push(`team of spaces: ${uses.gb} GB used of a share of ${share.gb}; uploads are refused`);
-    const places = Number(share.buyers) + Number(share.helpers);
+    // Before 20270430100000 a share counted buyers and helpers apart.
+    const places = Number(share.members ?? Number(share.buyers) + Number(share.helpers));
     if (Number(uses.people) > places)
       out.push(`team of spaces: ${uses.people} people on ${places} places`);
   }

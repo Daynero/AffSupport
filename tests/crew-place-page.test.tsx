@@ -4,6 +4,7 @@ import React from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { analytics } from '../apps/web/src/analytics/service';
 import * as teamModule from '../apps/web/src/api/team';
 import { takeAccountChoice } from '../apps/web/src/auth/account-choice';
 import type { AuthContextValue } from '../apps/web/src/auth/AuthContext';
@@ -110,6 +111,34 @@ describe('the link of an invitation into a team', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Join' }));
     await waitFor(() => expect(accepted).toHaveBeenCalledWith({ p_ask: PLACE, p_team: MINE }));
     await waitFor(() => expect(location.pathname).toContain(MINE));
+  });
+
+  it('leaves a record of what the link showed and of the answer, with nobody in it', async () => {
+    const track = vi.spyOn(analytics, 'track').mockImplementation(() => undefined as never);
+    show(false);
+    await screen.findByText(`Invitation for ${HINT}`);
+    cleanup();
+    asks = [ask];
+    await crewAsks.refresh('mine');
+    show(true);
+    vi.mocked(teamModule.untypedTeamRpcIfPresent).mockRejectedValueOnce(
+      new teamModule.TeamApiError('WRONG_STATE', false)
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Join' }));
+    await waitFor(() => expect(track).toHaveBeenCalledTimes(3));
+    await userEvent.click(await screen.findByRole('button', { name: 'Join' }));
+    await waitFor(() => expect(location.pathname).toContain(MINE));
+    const place = { screen_identifier: 'crew_place' };
+    // The move into the space is measured as every other one.
+    expect(track.mock.calls.filter(([name]) => name !== 'navigation_attempt_finished')).toEqual([
+      ['screen_viewed', { ...place, action_identifier: 'sign-in' }],
+      ['screen_viewed', { ...place, action_identifier: 'ask' }],
+      [
+        'blocked_action_attempted',
+        { action_identifier: 'crew_join', outcome: 'failure', error_code: 'WRONG_STATE' }
+      ],
+      ['setting_changed', { setting_name: 'crew_invitation', setting_value: 'in' }]
+    ]);
   });
 
   it('leads home whoever declined', async () => {

@@ -146,6 +146,13 @@ describe('space-storage', () => {
       'team of spaces: 3 people on 2 places'
     ]);
     expect(known.blind_spots.join(' ')).not.toContain('analytics_crew_spaces');
+    const now = { ...on, share: { gb: 30, members: 2 } };
+    await db.exec(
+      `update public.analytics_crew_spaces set crew = '${JSON.stringify(now)}' where team_id = '${LIVE}';`
+    );
+    expect((await getSpaceStorageDiagnosis(LIVE, AS_OF)).findings).toEqual([
+      'team of spaces: 3 people on 2 places'
+    ]);
     expect((await getSpaceStorageDiagnosis(GONE, AS_OF)).findings.join(' ')).toMatch(
       /each is on its own/u
     );

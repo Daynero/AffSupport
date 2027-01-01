@@ -1,5 +1,6 @@
 import '../../styles/crew-people.lazy.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { analytics } from '../../analytics/service';
 import { readCrewPlaceHint } from '../../api/crew-people';
 import { askForAccountChoice } from '../../auth/account-choice';
 import { useAuth } from '../../auth/AuthContext';
@@ -56,6 +57,27 @@ function CrewPlace({ signedIn }: { signedIn: boolean }) {
       });
     return () => controller.abort();
   }, [attempt, id]);
+
+  const shown = failed
+    ? 'unread'
+    : ask
+      ? 'ask'
+      : hint === undefined || (signedIn && hint !== null && asks === undefined)
+        ? null
+        : hint === null
+          ? 'closed'
+          : signedIn
+            ? 'other-account'
+            : IN_APP_BROWSER.test(navigator.userAgent)
+              ? 'app-browser'
+              : 'sign-in';
+  const asked = useRef(false);
+  useEffect(() => {
+    // Once it was there to answer, what follows is the answer's own record.
+    if (!shown || asked.current) return;
+    asked.current = shown === 'ask';
+    analytics.track('screen_viewed', { screen_identifier: 'crew_place', action_identifier: shown });
+  }, [shown]);
 
   const returnPath = `${CREW_PLACE_PATH}?place=${id ?? ''}`;
   const beta = import.meta.env.VITE_APP_ENVIRONMENT === 'beta';

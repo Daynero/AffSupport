@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { analytics } from '../../analytics/service';
 import { crewApi, type CrewAsk } from '../../api/team-inserts';
 import { counted } from '../../billing/counted';
 import { useToasts } from '../../components/toast';
 import { Button, Select } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { teamErrorMessageFor } from '../errors';
+import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
 import { crewAsks, crewStore, refreshGivenInserts } from '../inserts/givenStore';
 import { useEnterJoinedSpace } from '../lobby/enter-space';
 import { useStorageWords } from '../storage/useSpaceStorage';
@@ -54,6 +55,10 @@ export function CrewAskAnswer({
     try {
       const entry = join ? await crewApi.accept(ask.id, space?.id ?? null) : null;
       if (!join) await crewApi.decline(ask.id);
+      analytics.track('setting_changed', {
+        setting_name: 'crew_invitation',
+        setting_value: entry?.state ?? 'declined'
+      });
       if (entry?.state !== 'waits') {
         push({
           tone: join ? 'success' : 'info',
@@ -66,6 +71,11 @@ export function CrewAskAnswer({
         void Promise.all([crewStore.refresh(entry.team), refreshGivenInserts(entry.team)]);
       }
     } catch (cause) {
+      analytics.track('blocked_action_attempted', {
+        action_identifier: join ? 'crew_join' : 'crew_decline',
+        outcome: 'failure',
+        error_code: teamErrorCodeOf(cause) ?? 'UNKNOWN'
+      });
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
     }
     // Whatever came of it, the server says what still waits.

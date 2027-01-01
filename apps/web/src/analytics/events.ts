@@ -33,6 +33,8 @@ export const analyticsEventNames = [
   'user_signed_in',
   'user_signed_out',
   'home_viewed',
+  // 101: `screen_identifier` = crew_place is the page a head's link opens; `action_identifier` = what
+  // it showed (sign-in, app-browser, ask, other-account, closed, unread), never whose it is.
   'screen_viewed',
   'tool_impression',
   'tool_open_clicked',
