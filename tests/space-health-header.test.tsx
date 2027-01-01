@@ -369,14 +369,14 @@ describe('the catalog manager in the header (070, phase 9д)', () => {
     const shown = (value: unknown) => {
       crew.mockReturnValue({ value } as ReturnType<typeof crewStore.use>);
       const view = renderHeader({}, vi.fn(), space);
-      const mark = screen.queryByText('In a team');
+      const mark = ['In a team', 'Team'].filter(word => screen.queryByText(word));
       view.unmount();
-      return mark !== null;
+      return mark;
     };
-    expect(shown({ role: 'joined', gives: 'off' })).toBe(true);
-    expect(shown({ role: 'head', spaces: [own, { id: 'other', own: false }] })).toBe(true);
-    expect(shown({ role: 'head', spaces: [own] })).toBe(false);
-    expect(shown({ role: 'none' })).toBe(false);
+    expect(shown({ role: 'joined', gives: 'off' })).toEqual(['In a team']);
+    expect(shown({ role: 'head', spaces: [own, { id: 'other', own: false }] })).toEqual(['Team']);
+    expect(shown({ role: 'head', spaces: [own] })).toEqual([]);
+    expect(shown({ role: 'none' })).toEqual([]);
     crew.mockRestore();
   });
 

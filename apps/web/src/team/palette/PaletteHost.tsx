@@ -280,7 +280,7 @@ export function PaletteHost({
         // What stands in the tab is what people look for by name.
         keywords:
           tab === 'inserts'
-            ? [t('teamSpaceSettings'), t('teamInsertsTitle'), t('crewTitle')]
+            ? [t('teamSpaceSettings'), t('crewTitle'), t('crewAddPerson'), t('teamInsertsTitle')]
             : [t('teamSpaceSettings')],
         icon: Settings,
         run: () => go(surfaceHref({ settings: true, settingsTab: tab }))

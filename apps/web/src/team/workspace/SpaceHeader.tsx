@@ -184,7 +184,9 @@ export function SpaceHeader({
         </IconButton>
         {/* After the name and its door, in the row's empty room: it comes late and moves nothing. */}
         {(crew?.role === 'joined' || (crew?.role === 'head' && crew.spaces.length > 1)) && (
-          <Badge className="team-space-shell-crew">{t('teamSpaceInCrew')}</Badge>
+          <Badge className="team-space-shell-crew">
+            {t(crew.role === 'head' ? 'crewTitle' : 'teamSpaceInCrew')}
+          </Badge>
         )}
       </div>
       {health && <SpaceHealth {...health} catalogs={catalogs} />}
