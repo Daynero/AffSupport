@@ -3,7 +3,11 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SpaceAccess, TeamMaterialRow } from '@video-compressor/shared';
-import type { ClosedSpaceFiles, SpaceRemovalPreview } from '../apps/web/src/api/team';
+import {
+  TeamApiError,
+  type ClosedSpaceFiles,
+  type SpaceRemovalPreview
+} from '../apps/web/src/api/team';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
@@ -100,6 +104,8 @@ describe('the files of a closed space', () => {
     });
     show(client);
     expect(await screen.findByText('outer.mp4')).toBeTruthy();
+    // In the thousands a plan is sold in, as the Explorer writes the same file.
+    expect(screen.getByText('2.05 KB')).toBeTruthy();
     press('Show more');
     expect(await screen.findByText('last.png')).toBeTruthy();
     // What came twice is shown once.
@@ -217,6 +223,52 @@ describe('the files of a closed space', () => {
     );
     expect(await screen.findByText(/^Deleted forever: 300\. \S/u)).toBeTruthy();
     await waitFor(() => expect(client.closedSpaceFiles).toHaveBeenCalledTimes(2));
+  });
+
+  it('are asked for again when the database cancelled a call, and after no other failure', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    const cut = () => new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true, { cancelled: true });
+    const closedSpaceDeleteFiles = vi
+      .fn()
+      .mockRejectedValueOnce(cut())
+      .mockRejectedValueOnce(cut())
+      .mockResolvedValueOnce({ deleted: 25, held: 0, remaining: 5 })
+      .mockRejectedValueOnce(cut())
+      .mockResolvedValueOnce({ deleted: 5, held: 0, remaining: 0 })
+      .mockRejectedValueOnce(cut())
+      .mockRejectedValueOnce(cut())
+      .mockRejectedValueOnce(cut())
+      .mockRejectedValue(new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true));
+    show(closedClient({ closedSpaceDeleteFiles }));
+    const erase = async () => {
+      await choose('Summer');
+      press('Delete');
+      fireEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete forever' })
+      );
+    };
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const calls = (count: number) => expect(closedSpaceDeleteFiles).toHaveBeenCalledTimes(count);
+    await erase();
+    calls(1);
+    await pass(1000);
+    calls(2);
+    await pass(2000);
+    calls(4);
+    await pass(1000);
+    calls(5);
+    expect(await screen.findByText('Deleted forever: 30')).toBeTruthy();
+    // Cancelled three times in a row: the person is told.
+    await erase();
+    await pass(3000);
+    calls(8);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await erase();
+    await pass(3000);
+    calls(9);
+    expect(new Set(closedSpaceDeleteFiles.mock.calls.map(call => String(call[1])))).toEqual(
+      new Set(['folder'])
+    );
   });
 
   it('are not asked for ever when nothing moves', async () => {

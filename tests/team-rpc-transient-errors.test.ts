@@ -30,6 +30,8 @@ describe('throwRpc transient server failures', () => {
     const failure = caught(error);
     expect(failure.code).toBe('TEAM_TRANSPORT_UNAVAILABLE');
     expect(failure.retryable).toBe(true);
+    // Only a cancelled statement is known to have left nothing behind: the rest may have been done.
+    expect(failure.details?.cancelled).toBe(error.code === '57014' ? true : undefined);
   });
 
   it('keeps a real refusal non-retryable', () => {
