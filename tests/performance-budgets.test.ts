@@ -804,8 +804,13 @@ const PACKAGE_190_LAUNCH_ALLOWANCE = 72;
 // The same day, after the review (f7802003f, run 53077906936): what the screens say of a space that closes off
 // the team, a seat bought with the same press as the link, and the most members a plan lets in. 16 builds gave
 // 2 340 506 to 2 341 131 B, the heaviest 520 B over. Allowed by t10k: 6 018 + 520, no room added.
-const FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE = 6_538;
-const FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE = 10;
+// Then 826a7518b, which leaves the Launch graph alone, read 111 977 B in CI (run 53086147124): 1 B over the
+// 10 B allowed. The SHA built into the web moves the hashes, and with them the gzip, by tens of bytes: the 64
+// builds before it spread over 71 B (111 905 to 111 976). «Exactly what was measured» is therefore a fall by
+// chance on some next SHA, so t10k allowed room on purpose: 64 B here, and 64 B over the heaviest total of
+// 2 341 131 B (2 334 583 + 6 548 + 64 = 2 341 195).
+const FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE = 6_548;
+const FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE = 64;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
