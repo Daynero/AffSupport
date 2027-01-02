@@ -729,6 +729,7 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     const own = [await joiner(2), await joiner(3)];
     const people = '20270430100000_team_people';
     const places = '20270430110000_team_people_places';
+    const quiet = '20270504100000_a_quiet_place_in_a_team';
     const names = [
       '20270423100000_team_tariff_trial',
       '20270423110000_team_shares',
@@ -746,6 +747,8 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     ))
       await drop(team)(a);
     await db.root('delete from private.crew_shares where team_id is null');
+    // The last one laid is the first one taken out, and the last one put back.
+    await db.db.exec(file('rollback', quiet));
     await db.db.exec(file('rollback', places));
     await unseen(() => db.db.exec(file('rollback', people)));
     for (const j of own) await put(h.team, j.team)(a);
@@ -761,6 +764,7 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
     for (const name of names) await db.db.exec(`begin; ${file('migrations', name)} commit;`);
     await unseen(() => db.db.exec(`begin; ${file('migrations', people)} commit;`));
     await db.db.exec(`begin; ${file('migrations', places)} commit;`);
+    await db.db.exec(`begin; ${file('migrations', quiet)} commit;`);
     expect(await w.value('private.task_cleanup_coverage_verified()')).toBe(true);
   });
 });
