@@ -4,6 +4,8 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CrewMine } from '../apps/web/src/api/crew-people';
+import { TeamApiError } from '../apps/web/src/api/team';
+import { ToastProvider } from '../apps/web/src/components/toast';
 import { crewOf, crewPlace, crewServer } from './support/crew-people';
 
 const api = vi.hoisted(() => ({
@@ -11,7 +13,8 @@ const api = vi.hoisted(() => ({
   set: vi.fn(),
   crew: vi.fn(),
   remove: vi.fn(),
-  leave: vi.fn()
+  leave: vi.fn(),
+  setGives: vi.fn()
 }));
 vi.mock('../apps/web/src/api/team-inserts', async load => {
   const real = await load<typeof import('../apps/web/src/api/team-inserts')>();
@@ -20,7 +23,7 @@ vi.mock('../apps/web/src/api/team-inserts', async load => {
     readCrew: api.crew,
     readInsertsReview: async () => null,
     readGivenInserts: async () => null,
-    crewApi: { ...real.crewApi, remove: api.remove, leave: api.leave }
+    crewApi: { ...real.crewApi, remove: api.remove, leave: api.leave, setGives: api.setGives }
   };
 });
 vi.mock('../apps/web/src/api/crew-people', async load => ({
@@ -40,7 +43,11 @@ const places = () => [
   crewPlace('c', { space: 'Вечеря', person: 'Пугач' })
 ];
 const open = (teamId: string) =>
-  render(<TeamInsertsTab teamId={teamId} client={{} as never} />).container;
+  render(
+    <ToastProvider>
+      <TeamInsertsTab teamId={teamId} client={{} as never} />
+    </ToastProvider>
+  ).container;
 const row = async (person: string) => within(await screen.findByRole('listitem', { name: person }));
 const mine = (over: Partial<CrewMine> = {}): CrewMine => ({
   role: 'joined',
@@ -61,6 +68,7 @@ beforeEach(() => {
   api.set.mockReset().mockImplementation(server.client.set);
   api.crew.mockReset().mockImplementation(async () => crewOf(server.lead().places));
   api.remove.mockReset().mockImplementation(async (_home, id: string) => void server.drop(id));
+  api.setGives.mockReset().mockResolvedValue(undefined);
   api.leave.mockReset().mockResolvedValue(undefined);
 });
 afterEach(cleanup);
@@ -88,6 +96,58 @@ it('reads the team anew after a change, and the people once', async () => {
   await waitFor(() => expect(api.set).toHaveBeenCalledWith('tab-give', 'b', { gb: 35 }));
   await waitFor(() => expect(api.crew).toHaveBeenCalledTimes(2));
   expect(api.read).toHaveBeenCalledTimes(1);
+});
+
+const ASK = 'Попросити ділитися вставками';
+/** What the menu of the person says of their inserts. */
+const inserts = async (name: string) => {
+  fireEvent.click((await row('Сова')).getByRole('button', { name: 'Дії: Сова' }));
+  return screen.findByRole('menuitem', { name });
+};
+const gives = (state: 'on' | 'off' | 'asked') =>
+  api.crew.mockImplementation(async () => {
+    const team = crewOf(server.lead().places);
+    return {
+      ...team,
+      spaces:
+        team.role === 'head'
+          ? team.spaces.map(space => (space.id === 'b' ? { ...space, gives: state } : space))
+          : []
+    };
+  });
+
+it('asks a person to share their inserts, says so, and keeps what came of it in the menu', async () => {
+  open('tab-ask');
+  api.setGives.mockImplementation(async () => void gives('asked'));
+  fireEvent.click(await inserts(ASK));
+  expect(await screen.findByText('Запит надіслано: Сова')).toBeTruthy();
+  expect(api.setGives).toHaveBeenCalledWith('tab-ask', 'b', true);
+  const block = within(await screen.findByRole('list', { name: 'Хто дає вставки' }));
+  expect(block.getByText('Сова')).toBeTruthy();
+  expect(block.getByText('Чекаємо відповіді')).toBeTruthy();
+  const asked = await inserts('Вставки: чекаємо відповіді');
+  expect(asked.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(asked);
+  expect(api.setGives).toHaveBeenCalledTimes(1);
+});
+
+it('says in the menu that a person shares their inserts', async () => {
+  gives('on');
+  open('tab-shares');
+  const item = await inserts('Вставки: ділиться');
+  expect(item.getAttribute('aria-disabled')).toBe('true');
+});
+
+it('can ask again whoever refused, and says nothing was sent when it was not', async () => {
+  gives('off');
+  open('tab-again');
+  api.setGives.mockRejectedValue(new TeamApiError('NOT_FOUND', false));
+  const item = await inserts(ASK);
+  expect(item.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(item);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.queryByText(/^Запит надіслано/u)).toBeNull();
+  expect(await inserts(ASK)).toBeTruthy();
 });
 
 it('says that the people did not come, and reads them again by a press', async () => {

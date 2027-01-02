@@ -2,6 +2,7 @@ import '../../styles/crew-people.lazy.css';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { Copy, Mail, Minus, Plus, Puzzle, Users, X } from 'lucide-react';
 import type { CrewLead, CrewPlace } from '../../api/crew-people';
+import type { CrewGives } from '../../api/team-inserts';
 import { billingRoute } from '../../billing/route';
 import { Tween } from '../../billing/Tween';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -29,6 +30,11 @@ import { missingGb, stepDown, stepUp, type useCrewPeople } from './useCrewPeople
 /** From here a list is searched rather than looked through. */
 const LONG_LIST = 10;
 const ALMOST_FULL = 0.9;
+const INSERTS = {
+  off: 'crewAskInserts',
+  asked: 'crewInsertsAsked',
+  on: 'crewInsertsGiven'
+} as const;
 
 const icon = (Icon: typeof Plus) => (
   <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
@@ -38,8 +44,8 @@ const icon = (Icon: typeof Plus) => (
 export interface CrewPlaceMore {
   /** Who works there. */
   names?: readonly string[];
-  /** Its inserts are not given, and its owner was not asked for them. */
-  canAskInserts?: boolean;
+  /** Whether it shares its inserts: `off` can be asked, also after a refusal. */
+  inserts?: CrewGives | undefined;
 }
 
 type Hands = Pick<ReturnType<typeof useCrewPeople>, 'give' | 'change' | 'buy' | 'load'>;
@@ -97,7 +103,8 @@ export function CrewPeople({
   onAdd(email: string, gb: number): Promise<string>;
   onTakeBack(id: string): void;
   onRemove(id: string): void;
-  onAskInserts(id: string): void;
+  /** True once the ask is with the person. */
+  onAskInserts(id: string): Promise<boolean>;
 }) {
   const { t, gb, count, called } = usePoolWords();
   const { bytes } = useStorageWords();
@@ -140,6 +147,11 @@ export function CrewPeople({
     const text = await ready;
     setLink(copied ? null : text);
     if (copied) toasts?.push({ tone: 'success', text: t('crewLinkCopied') });
+  };
+
+  const askInserts = async (place: CrewPlace) => {
+    if (await onAskInserts(place.id))
+      toasts?.push({ tone: 'success', text: t('crewInsertsSent', { name: nameOf(place) }) });
   };
 
   const buy = async (...what: Parameters<Hands['buy']>) => {
@@ -323,13 +335,14 @@ export function CrewPeople({
                             onSelect: () => setLimiting(place)
                           }
                         ]),
-                    ...(more[place.id]?.canAskInserts
+                    ...(more[place.id]?.inserts
                       ? [
                           {
                             id: 'inserts',
-                            label: t('crewAskInserts'),
+                            label: t(INSERTS[more[place.id]?.inserts ?? 'off']),
                             icon: icon(Puzzle),
-                            onSelect: () => onAskInserts(place.id)
+                            disabled: more[place.id]?.inserts !== 'off',
+                            onSelect: () => void askInserts(place)
                           }
                         ]
                       : []),
