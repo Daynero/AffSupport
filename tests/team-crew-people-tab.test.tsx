@@ -85,7 +85,7 @@ it('reads the team anew after a change, and the people once', async () => {
   const second = await row('Сова');
   await waitFor(() => expect(api.crew).toHaveBeenCalledTimes(1));
   fireEvent.click(second.getByRole('button', { name: 'Більше пам’яті: Сова' }));
-  await waitFor(() => expect(api.set).toHaveBeenCalledWith('tab-give', 'b', { gb: 40 }));
+  await waitFor(() => expect(api.set).toHaveBeenCalledWith('tab-give', 'b', { gb: 35 }));
   await waitFor(() => expect(api.crew).toHaveBeenCalledTimes(2));
   expect(api.read).toHaveBeenCalledTimes(1);
 });

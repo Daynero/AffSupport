@@ -10,7 +10,7 @@ import { crewApi } from '../apps/web/src/api/team-inserts';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { SpaceCrew } from '../apps/web/src/team/crew/SpaceCrew';
-import { missingGb } from '../apps/web/src/team/crew/useCrewPeople';
+import { missingGb, stepDown, stepUp } from '../apps/web/src/team/crew/useCrewPeople';
 import { adminAuthStub } from './support/auth-stub';
 import { crewOf, crewPlace, crewServer } from './support/crew-people';
 
@@ -91,8 +91,14 @@ describe('an answer about the people of a team', () => {
     expect(parseCrewPeople(null)).toBeNull();
   });
 
-  it('counts what is missing in whole steps', () => {
+  it('counts what is missing by the ten a plan is sold by', () => {
     expect([missingGb(30, 30), missingGb(25, 30), missingGb(-40, 30)]).toEqual([0, 10, 30]);
+    expect([missingGb(0, 5), missingGb(3, 15)]).toEqual([10, 20]);
+  });
+
+  it('steps by five, and from between two steps to the nearest one', () => {
+    expect([30, 122, 124, 0].map(stepUp)).toEqual([35, 125, 125, 5]);
+    expect([30, 122, 121, 5].map(stepDown)).toEqual([25, 120, 120, 0]);
   });
 });
 
@@ -112,13 +118,54 @@ describe('the people of a team', () => {
     await row('Bob');
     press('More storage: Bob');
     press('More storage: Bob');
-    expect((await row('Bob')).getByRole('button', { name: /3 of 50\sGB/u })).toBeTruthy();
+    expect((await row('Bob')).getByRole('button', { name: /3 of 40\sGB/u })).toBeTruthy();
     await waitFor(() => expect(server.calls).toHaveLength(2));
     expect(server.calls).toEqual([
-      ['set', HOME, 'c', { gb: 40 }],
-      ['set', HOME, 'c', { gb: 50 }]
+      ['set', HOME, 'c', { gb: 35 }],
+      ['set', HOME, 'c', { gb: 40 }]
     ]);
     expect(order()).toEqual(['Lead', 'Ann', 'Bob']);
+  });
+
+  it('lose none of the presses made while the first is still on its way', async () => {
+    const server = crewServer(places());
+    let answer = () => {};
+    const held = new Promise<void>(done => (answer = done));
+    const set: CrewPeopleClient['set'] = (...sent) => held.then(() => server.client.set(...sent));
+    show(server, { ...server.client, set });
+    await row('Bob');
+    for (let n = 0; n < 4; n += 1) press('More storage: Bob');
+    press('Less storage: Bob');
+    expect((await row('Bob')).getByRole('button', { name: /3 of 45\sGB/u })).toBeTruthy();
+    expect(server.calls).toEqual([]);
+    answer();
+    await waitFor(() =>
+      expect(server.calls.map(call => call[3])).toEqual([35, 40, 45, 50, 45].map(gb => ({ gb })))
+    );
+    expect((await row('Bob')).getByRole('button', { name: /3 of 45\sGB/u })).toBeTruthy();
+  });
+
+  it('go from between two steps to the nearest one, and down no further than is taken', async () => {
+    const server = crewServer([
+      places()[0]!,
+      crewPlace('b', { person: 'Ann', gb: 32, usedGb: 28 }),
+      crewPlace('c', { person: 'Bob', gb: 32, usedGb: 3 })
+    ]);
+    show(server);
+    await row('Bob');
+    press('More storage: Bob');
+    for (let n = 0; n < 2; n += 1) press('Less storage: Ann');
+    await waitFor(() =>
+      expect(server.calls.map(call => [call[2], call[3]])).toEqual([
+        ['c', { gb: 35 }],
+        ['b', { gb: 30 }],
+        ['b', { gb: 28 }]
+      ])
+    );
+    expect((await row('Ann')).getByRole('button', { name: 'Less storage: Ann' })).toHaveProperty(
+      'disabled',
+      true
+    );
   });
 
   it('take an exact number, and never less than is taken already', async () => {
@@ -139,18 +186,18 @@ describe('the people of a team', () => {
   });
 
   it('are offered what the plan lacks, and one press adds it and gives it', async () => {
-    const server = crewServer(places(), { pool: { gb: 95, people: 4 } });
+    const server = crewServer(places(), { pool: { gb: 92, people: 4 } });
     show(server);
     await row('Bob');
     press('More storage: Bob');
-    expect((await row('Bob')).getByText(/5\sGB free/u)).toBeTruthy();
+    expect((await row('Bob')).getByText(/2\sGB free/u)).toBeTruthy();
     expect(server.calls).toEqual([]);
     fireEvent.click((await row('Bob')).getByRole('button', { name: /10\sGB/u }));
     await waitFor(() =>
-      expect(server.calls).toEqual([['buy', HOME, { gb: 105, people: 4 }, { place: 'c', gb: 40 }]])
+      expect(server.calls).toEqual([['buy', HOME, { gb: 102, people: 4 }, { place: 'c', gb: 35 }]])
     );
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /^Storage: Bob: 3 of 40/u })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /^Storage: Bob: 3 of 35/u })).toBeTruthy()
     );
   });
 
@@ -219,6 +266,15 @@ describe('a person added to the team', () => {
     const waits = await row('new@example.com');
     expect(waits.getByText('Waiting')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Email (Google account)' })).toBeNull();
+  });
+
+  it('gets GB by the same five', async () => {
+    const server = crewServer(places());
+    show(server);
+    await userEvent.type(await form(), 'new@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Less storage: Add a person' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Copy the link' }));
+    await waitFor(() => expect(server.calls).toEqual([['add', HOME, 'new@example.com', 25]]));
   });
 
   it('shows the link itself when the browser does not let it be copied', async () => {
