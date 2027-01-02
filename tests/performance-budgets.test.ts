@@ -832,6 +832,11 @@ const FEATURE_TEAM_PEOPLE_LAUNCH_ALLOWANCE = 64;
 // 53286490327): 16 builds gave 2 345 564 to 2 346 356 B, the heaviest 5 161 B over the ratchet of 2 341 195.
 // Allowed by t10k within 512 B more: 5 161, and the same 64 B of room.
 const FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE = 5_225;
+// 2027-01-02, the analysis of a team's inserts waits a pause of the server out and goes on by one press, and a
+// folder's tile counts its videos (eae754fe7, run 53290672674): the words in both languages are in the first
+// screen. 16 builds gave 2 346 315 to 2 346 960 B, the heaviest 5 765 B over the ratchet of 2 341 195, 540 B over
+// the allowance above. Allowed by t10k: 5 765 and 64 B of room, less the 5 225 already given.
+const FEATURE_TEAM_POOL_POLISH_SHARED_ALLOWANCE = 604;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -1107,6 +1112,7 @@ describeRequiring(
         PACKAGE_190_SHARED_ALLOWANCE +
         FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
         FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE +
+        FEATURE_TEAM_POOL_POLISH_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1323,6 +1329,7 @@ describeRequiring(
             PACKAGE_190_SHARED_ALLOWANCE +
             FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
             FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE +
+            FEATURE_TEAM_POOL_POLISH_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1431,6 +1438,7 @@ describeRequiring(
             PACKAGE_190_SHARED_ALLOWANCE +
             FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
             FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE +
+            FEATURE_TEAM_POOL_POLISH_SHARED_ALLOWANCE +
             RELEASE_187_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
@@ -1505,6 +1513,7 @@ describeRequiring(
         PACKAGE_190_SHARED_ALLOWANCE +
         FEATURE_TEAM_PEOPLE_SHARED_ALLOWANCE +
         FEATURE_CLOSED_SPACE_EXIT_SHARED_ALLOWANCE +
+        FEATURE_TEAM_POOL_POLISH_SHARED_ALLOWANCE +
         RELEASE_187_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
