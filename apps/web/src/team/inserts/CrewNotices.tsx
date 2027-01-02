@@ -70,7 +70,8 @@ function CrewGivesAsk({ teamId }: { teamId: string }) {
   const titleId = useId();
   const crew = crewStore.use(teamId).value;
   const [busy, setBusy] = useState<boolean | null>(null);
-  if (crew?.role !== 'joined' || crew.gives !== 'asked') return null;
+  const asks = crew?.role === 'joined' ? crew.gives === 'asked' && crew : crew?.wants;
+  if (!asks) return null;
 
   const answer = async (on: boolean, row: Element) => {
     setBusy(on);
@@ -92,8 +93,8 @@ function CrewGivesAsk({ teamId }: { teamId: string }) {
           <ul>
             <li>
               <div className="team-invitation-identity">
-                <strong>{crew.head}</strong>
-                <span>{readersText(language, crew.spaces, crew.clips)}</span>
+                <strong>{asks.head}</strong>
+                <span>{readersText(language, asks.spaces, asks.clips)}</span>
               </div>
               <div className="team-inline-actions">
                 <Button

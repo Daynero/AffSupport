@@ -8,8 +8,8 @@
 --
 -- * The days of their own plan stand, as of everybody in a team, and are told as the days they have: as many
 --   as on the day they were moved.
--- * The head may ask for their inserts. Then, and only then, the owner is asked by the head's name; a yes
---   makes the space an ordinary one of the team, a no leaves it as it was.
+-- * The head may ask for their inserts. Then, and only then, the owner is asked by the head's name, and of the
+--   team nothing else is shown; a yes makes the space an ordinary one of the team, a no leaves it as it was.
 -- * Nothing is written into the journal of any space by the move, nor by its way back.
 -- * The notice of 20270430100000 is told to nobody any more; `crew_spaces.tell` and `crew_told_seen` are left
 --   for the web that still knows them.
@@ -50,11 +50,18 @@ language sql stable security definer set search_path = '' as $$
   select c.home_id from private.crew_spaces as c where c.team_id = p_team and not c.quiet;
 $$;
 
--- The same for what is said of the team itself. Its owner is told of it while the head asks them.
-create function private.crew_told_home(p_team uuid, p_user uuid) returns uuid
+-- What the head asks of the owner of a space that was told nothing: the one thing they learn of the team.
+create function private.crew_asked(p_team uuid, p_user uuid) returns jsonb
 language sql stable security definer set search_path = '' as $$
-  select c.home_id from private.crew_spaces as c join public.teams as t on t.id = c.team_id
-   where c.team_id = p_team and (not c.quiet or (c.gives_asked_at is not null and t.owner_id = p_user));
+  select coalesce((
+    select jsonb_build_object('wants', jsonb_build_object(
+        'head', private.person_label(coalesce(private.pool_manager(h.id), h.owner_id)),
+        'clips', (select count(*) from private.space_insert_given(p_team)),
+        'spaces', (select count(*) from private.crew_spaces as o where o.home_id = h.id)))
+      from private.crew_spaces as c
+      join public.teams as t on t.id = c.team_id and t.owner_id = p_user
+      join public.teams as h on h.id = c.home_id
+     where c.team_id = p_team and c.quiet and c.gives_asked_at is not null), '{}'::jsonb);
 $$;
 
 create function private.crew_put(p_home uuid, p_team uuid, p_actor uuid, p_quiet boolean) returns void
@@ -101,7 +108,7 @@ begin
 end;
 $$;
 
-revoke all on function private.crew_quiet(uuid), private.crew_seen_home(uuid), private.crew_told_home(uuid, uuid),
+revoke all on function private.crew_quiet(uuid), private.crew_seen_home(uuid), private.crew_asked(uuid, uuid),
   private.crew_put(uuid, uuid, uuid, boolean) from public, anon, authenticated, service_role;
 
 do $edit$
@@ -162,102 +169,120 @@ $n$),
     (13, 'private.billing_subscription_json(public.space_tariffs)',
      $w$'active', p_tariff.ends_on >= private.kyiv_today(),$w$,
      $n$'active', p_tariff.ends_on + quiet.stood >= private.kyiv_today(),$n$),
-    (14, 'private.billing_terms(uuid,uuid,text,text,integer,integer,integer,text,integer)',
+    (14, 'public.billing_overview()',
+     $w$where t.team_id = tm.id and t.revoked_at is null and t.ends_on + 3 >= private.kyiv_today()$w$,
+     $n$where t.team_id = tm.id and t.revoked_at is null and t.ends_on + 3 >= private.kyiv_today()
+          - case when private.crew_quiet(tm.id) then private.crew_stood(tm.id, private.tariff_now()) else 0 end$n$),
+    (15, 'private.billing_terms(uuid,uuid,text,text,integer,integer,integer,text,integer)',
      $w$reason := 'SPACE_ON_TEAM';$w$,
      $n$reason := case when private.crew_quiet(p_team) then 'BILLING_OFF' else 'SPACE_ON_TEAM' end;$n$),
-    (15, 'public.get_space_removal_preview(uuid)',
+    (16, 'public.get_space_removal_preview(uuid)',
      $w$'tariff', private.crew_stands(p_team) or exists ($w$,
      $n$'tariff', (private.crew_stands(p_team) and (not private.crew_quiet(p_team) or exists (
       select 1 from public.space_tariffs as own where own.team_id = p_team and own.revoked_at is null))) or exists ($n$),
-    (16, 'private.ai_daily_grant(uuid)',
+    (17, 'private.ai_daily_grant(uuid)',
      $w$where share.held_from is not null and team.owner_id = p_user$w$,
      $n$where share.held_from is not null and team.owner_id = p_user and not private.crew_quiet(share.team_id)$n$),
+    (18, 'private.knowledge_reward_cells(uuid)',
+     $w$        private.crew_open(team.id)
+$w$,
+     $n$        (private.crew_open(team.id) and not private.crew_quiet(team.id))
+$n$),
+    (19, 'private.knowledge_reward_cells(uuid)',
+     $w$private.kyiv_day_end(t.ends_on + 3)$w$,
+     $n$private.kyiv_day_end(t.ends_on + 3 + private.crew_stood(team.id, private.tariff_now()))$n$),
     -- What the space reads, and what it is read by.
-    (17, 'private.space_on_team_at(uuid,timestamp with time zone)',
+    (20, 'private.space_on_team_at(uuid,timestamp with time zone)',
      $w$    select mine.whole or private.crew_held(p_team) or ($w$,
      $n$    select mine.whole or not private.crew_quiet(p_team) and (private.crew_held(p_team) or ($n$),
-    (18, 'private.space_on_team_at(uuid,timestamp with time zone)',
+    (21, 'private.space_on_team_at(uuid,timestamp with time zone)',
      $w$where head.id <> p_team and head.whole))
 $w$,
      $n$where head.id <> p_team and head.whole)))
 $n$),
-    (19, 'private.insert_sources(uuid)',
+    (22, 'private.insert_sources(uuid)',
      $w$where c.home_id = private.space_home(p_team)$w$,
      $n$where c.home_id = private.crew_seen_home(p_team)$n$),
-    (20, 'private.space_gives_inserts(uuid)',
+    (23, 'private.space_gives_inserts(uuid)',
      $w$c.home_id <> p_team)$w$,
      $n$c.home_id <> p_team and not c.quiet)$n$),
-    (21, 'private.space_inserts_left(uuid)',
+    (24, 'private.space_inserts_left(uuid)',
      $w$private.space_home(p_team)$w$,
      $n$private.crew_seen_home(p_team)$n$),
-    (22, 'private.crew_reads(uuid,uuid)',
+    (25, 'private.crew_reads(uuid,uuid)',
      $w$where c.team_id = p_reader and ($w$,
      $n$where c.team_id = p_reader and not c.quiet and ($n$),
-    (23, 'public.space_inserts_review(uuid,integer)',
+    (26, 'public.space_inserts_review(uuid,integer)',
      $w$private.space_home(p_team)$w$,
      $n$private.crew_seen_home(p_team)$n$),
-    (24, 'public.service_crew_looks_take(uuid,uuid,text[],text,numeric)',
+    (27, 'public.service_crew_looks_take(uuid,uuid,text[],text,numeric)',
      $w$private.space_home(p_team)$w$,
      $n$private.crew_seen_home(p_team)$n$),
-    (25, 'public.service_crew_looks_settle(uuid,uuid,text,boolean)',
+    (28, 'public.service_crew_looks_settle(uuid,uuid,text,boolean)',
      $w$private.space_home(p_team)$w$,
      $n$private.crew_seen_home(p_team)$n$),
-    (26, 'private.restitch_crew(uuid)',
+    (29, 'private.restitch_crew(uuid)',
      $w$private.space_home(p_team)$w$,
      $n$private.crew_seen_home(p_team)$n$),
-    (27, 'private.crew_pool_manager(uuid)',
+    (30, 'private.crew_pool_manager(uuid)',
      $w$private.space_home(p_home)$w$,
      $n$private.crew_seen_home(p_home)$n$),
-    (28, 'public.restitch_pools(uuid)',
+    (31, 'public.restitch_pools(uuid)',
      $w$private.space_home(p_team)$w$,
      $n$private.crew_seen_home(p_team)$n$),
     -- What is said of the team, in the space and to its head.
-    (29, 'public.crew_overview(uuid)',
+    (32, 'public.crew_overview(uuid)',
      $w$home uuid := private.space_home(p_team);$w$,
-     $n$home uuid := private.crew_told_home(p_team, auth.uid());$n$),
-    (30, 'public.crew_overview(uuid)',
+     $n$home uuid := private.crew_seen_home(p_team);$n$),
+    (33, 'public.crew_overview(uuid)',
+     $w$return jsonb_build_object('role', 'head',$w$,
+     $n$return private.crew_asked(p_team, me) || jsonb_build_object('role', 'head',$n$),
+    (34, 'public.crew_overview(uuid)',
+     $w$return jsonb_build_object('role', 'none');$w$,
+     $n$return private.crew_asked(p_team, me) || jsonb_build_object('role', 'none');$n$),
+    (35, 'public.crew_overview(uuid)',
      $w$'lapsed', not private.space_on_team(t.id),$w$,
      $n$'lapsed', not (private.space_on_team(t.id) or private.crew_held(t.id)),$n$),
-    (31, 'public.crew_overview(uuid)',
+    (36, 'public.crew_overview(uuid)',
      $w$left join private.crew_spaces as c on c.team_id = t.id
 $w$,
      $n$left join private.crew_spaces as c on c.team_id = t.id and c.home_id = p_team
 $n$),
-    (32, 'public.crew_overview(uuid)',
+    (37, 'public.crew_overview(uuid)',
      $w$, 'since', c.joined_at, 'tell', c.tell)$w$,
      $n$, 'since', c.joined_at)$n$),
-    (33, 'public.crew_people(uuid)',
+    (38, 'public.crew_people(uuid)',
      $w$home uuid := private.space_home(p_team);$w$,
-     $n$home uuid := private.crew_told_home(p_team, auth.uid());$n$),
-    (34, 'public.crew_people(uuid)',
+     $n$home uuid := private.crew_seen_home(p_team);$n$),
+    (39, 'public.crew_people(uuid)',
      $w$where c.team_id = p_team and c.home_id <> p_team)$w$,
      $n$where c.team_id = p_team and c.home_id <> p_team and home is not null)$n$),
-    (35, 'public.crew_shares(uuid)',
+    (40, 'public.crew_shares(uuid)',
      $w$where s.team_id = p_team and s.held_from is not null and t.owner_id = me)$w$,
      $n$where s.team_id = p_team and s.held_from is not null and t.owner_id = me and not private.crew_quiet(p_team))$n$),
-    (36, 'private.crew_gives(uuid,uuid,boolean,boolean)',
+    (41, 'private.crew_gives(uuid,uuid,boolean,boolean)',
      $w$    gives_asked_at = case when$w$,
      $n$    -- The owner said yes: from now on they know whose team it is, and are told all of it.
     quiet = c.quiet and not (p_on and p_whole),
     gives_asked_at = case when$n$),
-    (37, 'private.crew_drop(uuid,uuid)',
+    (42, 'private.crew_drop(uuid,uuid)',
      $w$  gone uuid;
 $w$,
      $n$  gone uuid;
   hushed boolean;
 $n$),
-    (38, 'private.crew_drop(uuid,uuid)',
+    (43, 'private.crew_drop(uuid,uuid)',
      $w$  loop
     insert into private.crew_past$w$,
      $n$  loop
     select c.quiet into hushed from private.crew_spaces as c where c.team_id = gone;
     insert into private.crew_past$n$),
-    (39, 'private.crew_drop(uuid,uuid)',
+    (44, 'private.crew_drop(uuid,uuid)',
      $w$      from private.crew_spaces as c where c.team_id = gone
 $w$,
      $n$      from private.crew_spaces as c where c.team_id = gone and not c.quiet
 $n$),
-    (40, 'private.crew_drop(uuid,uuid)',
+    (45, 'private.crew_drop(uuid,uuid)',
      $w$    perform private.crew_told(home, gone, p_actor, 'crew.left');$w$,
      $n$    -- Who came without a word leaves without one, unless somebody did it by hand.
     if not (hushed and p_actor is null) then

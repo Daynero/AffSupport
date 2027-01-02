@@ -347,9 +347,17 @@ export type CrewGives = 'on' | 'off' | 'asked';
 const givesOf = (value: unknown): CrewGives =>
   value === 'on' || value === 'asked' ? value : 'off';
 
+/** The head asks for the inserts of a space that was moved without a word: all its owner is told. */
+export interface CrewWants {
+  head: string;
+  clips: number;
+  spaces: number;
+}
+
 export type Crew =
   | {
       role: 'head';
+      wants?: CrewWants;
       spaces: {
         id: string;
         name: string;
@@ -373,15 +381,22 @@ export type Crew =
       clips: number;
       spaces: number;
     }
-  | { role: 'none' };
+  | { role: 'none'; wants?: CrewWants };
 
 /** What this space is in its team; null from a server that knows no teams of spaces. */
 export async function readCrew(teamId: string, signal?: AbortSignal): Promise<Crew | null> {
   const data = await ask('crew_overview', { p_team: teamId }, signal);
   if (!data) return null;
+  const by = (one: Record<string, unknown>) => ({
+    head: text(one.head),
+    clips: count(one.clips),
+    spaces: count(one.spaces)
+  });
+  const wants = data.wants ? { wants: by(data.wants as Record<string, unknown>) } : {};
   if (data.role === 'head')
     return {
       role: 'head',
+      ...wants,
       spaces: rows(data.spaces).map(space => ({
         id: text(space.id),
         name: text(space.name),
@@ -399,12 +414,10 @@ export async function readCrew(teamId: string, signal?: AbortSignal): Promise<Cr
   if (data.role === 'joined')
     return {
       role: 'joined',
-      head: text(data.head),
       gives: givesOf(data.gives),
-      clips: count(data.clips),
-      spaces: count(data.spaces)
+      ...by(data)
     };
-  return { role: 'none' };
+  return { role: 'none', ...wants };
 }
 
 /** An ask to join a team, and the spaces of the person that may. */

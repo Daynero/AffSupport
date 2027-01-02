@@ -219,6 +219,19 @@ describe('the head asks for the inserts', () => {
     spaces: 3
   };
 
+  it('is all that is shown of the team to who was moved without a word', async () => {
+    crew = { role: 'none', wants: { head: 'Roman', clips: 5, spaces: 3 } };
+    vi.spyOn(crewApi, 'answerGives').mockImplementation(async () => {
+      crew = { role: 'none' };
+    });
+    show(<CrewNotices teamId={MINE} onSoty />);
+    await crewStore.refresh(MINE);
+    expect(await screen.findByText('Asks for your inserts')).toBeTruthy();
+    expect(screen.getByText('Seen by 2 spaces · your clips: 5')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(screen.queryByText('Asks for your inserts')).toBeNull());
+  });
+
   it.each([
     ['Give the inserts', true, 'on'],
     ['Decline', false, 'off']
