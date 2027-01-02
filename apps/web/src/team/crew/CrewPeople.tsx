@@ -24,7 +24,7 @@ import { useStorageWords } from '../storage/useSpaceStorage';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { AddPerson, EmailDialog, MembersDialog } from './CrewPlaceForms';
 import { copyWhenReady, crewPlaceLink } from './place-link';
-import { GB_STEP, missingGb, type useCrewPeople } from './useCrewPeople';
+import { missingGb, stepDown, stepUp, type useCrewPeople } from './useCrewPeople';
 
 /** From here a list is searched rather than looked through. */
 const LONG_LIST = 10;
@@ -559,7 +559,7 @@ function Room({
           variant="ghost"
           label={t('crewStorageLess', { name })}
           disabled={gb <= least}
-          onClick={() => onGive(Math.max(least, gb - GB_STEP))}
+          onClick={() => onGive(Math.max(least, stepDown(gb)))}
         >
           {icon(Minus)}
         </IconButton>
@@ -567,7 +567,7 @@ function Room({
           size="sm"
           variant="ghost"
           label={t('crewStorageMore', { name })}
-          onClick={() => onGive(gb + GB_STEP)}
+          onClick={() => onGive(stepUp(gb))}
         >
           {icon(Plus)}
         </IconButton>
