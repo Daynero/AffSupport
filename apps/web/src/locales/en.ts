@@ -4819,6 +4819,8 @@ export const en = {
   teamExplorerUploadedPartial: 'Uploaded {done} of {total}',
   teamExplorerUploadNoneDone: 'Could not upload: {count}. {reason}',
   teamExplorerUploadUnread: '{line}. Could not be read: {names}.',
+  teamExplorerUploadSame: 'Identical files already here: {count}',
+  teamExplorerUploadMissing: 'Not uploaded: {names}',
   teamExplorerPendingQueued: 'Queued',
   teamExplorerPendingPreparing: 'Processing',
   teamExplorerPendingSending: 'Uploading',

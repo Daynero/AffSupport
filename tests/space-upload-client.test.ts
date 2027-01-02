@@ -26,7 +26,7 @@ import {
   rememberSpaceBackend,
   spaceStorageApi
 } from '../apps/web/src/api/space-storage';
-import { teamApi } from '../apps/web/src/api/team';
+import { teamApi, TeamApiError } from '../apps/web/src/api/team';
 import { uploadTeamFile } from '../apps/web/src/team/catalog/material-actions-client';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { hashSpaceParts } from '../apps/web/src/team/storage/spaceHash';
@@ -212,6 +212,56 @@ describe('parts', () => {
       code: 'CHECKSUM_MISMATCH'
     });
     expect(run.calls).not.toContain('complete 1');
+  });
+});
+
+describe('a server that goes away in the middle', () => {
+  const away = () => new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
+
+  it('is asked again with the same key, says it waits, and sends the bytes once', async () => {
+    const run = harness(2);
+    vi.mocked(run.api.admitUpload).mockRejectedValueOnce(away()).mockRejectedValueOnce(away());
+    vi.mocked(run.api.partUrls).mockRejectedValueOnce(away());
+    vi.mocked(run.api.completeUpload).mockRejectedValueOnce(away());
+    const waiting: boolean[] = [];
+    const result = await uploadFileToSpace(
+      { ...input(source(2)), onWaiting: now => waiting.push(now) },
+      { ...run.deps, pauses: [1, 1, 1] }
+    );
+    expect(result.materialId).toBe(MATERIAL);
+    const keys = vi.mocked(run.api.admitUpload).mock.calls.map(([asked]) => asked.idempotencyKey);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(1);
+    expect(run.calls.filter(call => call.startsWith('put'))).toHaveLength(2);
+    expect(waiting).toEqual([true, false, true, false, true, false]);
+  });
+
+  it('that stays away keeps what went up: the next attempt only completes', async () => {
+    const run = harness(2);
+    vi.mocked(run.api.completeUpload).mockRejectedValue(away());
+    const deps = { ...run.deps, pauses: [1, 1] };
+    await expect(uploadFileToSpace(input(source(2)), deps)).rejects.toMatchObject({
+      code: 'TEAM_TRANSPORT_UNAVAILABLE'
+    });
+    expect(run.api.completeUpload).toHaveBeenCalledTimes(3);
+    expect(run.calls).not.toContain('abort');
+    vi.mocked(run.api.completeUpload).mockResolvedValue(snapshot('x'));
+    await uploadFileToSpace(
+      { ...input(source(2)), idempotencyKey: 'another-key-00000000001' },
+      deps
+    );
+    expect(run.calls.filter(call => call.startsWith('put'))).toHaveLength(2);
+    const keys = vi.mocked(run.api.admitUpload).mock.calls.map(([asked]) => asked.idempotencyKey);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it('asks a refusal once', async () => {
+    const run = harness(1);
+    vi.mocked(run.api.admitUpload).mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));
+    await expect(
+      uploadFileToSpace(input(source(1)), { ...run.deps, pauses: [1, 1] })
+    ).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(run.api.admitUpload).toHaveBeenCalledTimes(1);
   });
 });
 

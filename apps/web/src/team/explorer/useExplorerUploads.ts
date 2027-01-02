@@ -4,7 +4,7 @@ import { teamApi } from '../../api/team';
 import { selectNativeDirectory } from '../../api/client';
 import { useAgentMode } from '../../lib/agent-mode';
 import { useI18n } from '../../i18n';
-import { useToasts } from '../../components/toast';
+import { useToasts, type ToastInput } from '../../components/toast';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
 import { uploadTeamFile } from '../catalog/material-actions-client';
 import { isR2Space } from '../../api/space-storage';
@@ -18,6 +18,7 @@ import {
 } from './localManifest';
 import type {
   useOptionalWorkspaceOperations,
+  WorkspaceOperationGroup,
   WorkspaceUploadRequest
 } from './WorkspaceOperationsProvider';
 import {
@@ -39,7 +40,7 @@ import type { UploadFile } from './ExplorerDropZone';
 import type { ExplorerShellClient } from './ExplorerShell';
 import { isVideoUpload } from './uploadVideoChoice';
 import { prepareTrimmedUpload } from './trimmedUpload';
-import { failedReason } from './uploadBatch';
+import { failedReason, missingOf, tallyOf } from './uploadBatch';
 import { useUploadVideoQuestion } from './useUploadVideoQuestion';
 import { roomAfterUpload, roomForUpload } from './uploadRoom';
 import { usePendingUploads } from './usePendingUploads';
@@ -49,6 +50,7 @@ import {
   batchSummary,
   pendingKind,
   visiblePending,
+  withMissing,
   withUnread,
   type UploadTally
 } from './pendingUploadState';
@@ -529,6 +531,13 @@ export function useExplorerUploads({
         );
         if (!videoChoice) return;
         let remainingConflicts = manifest.totalFiles;
+        const fileKeys = new Set(
+          manifest.entries.filter(entry => entry.kind === 'file').map(entry => entry.relativePath)
+        );
+        /** What was answered of each name: «Retry» never asks it again. */
+        const answers = new Map<string, UploadConflictChoice>();
+        const answerKey = (clash: { name: string; parentKey: string | null }) =>
+          `${clash.parentKey ?? ''}/${clash.name}`;
         const request: WorkspaceUploadRequest = {
           teamId,
           destination,
@@ -546,7 +555,7 @@ export function useExplorerUploads({
               }
             : {}),
           findConflicts: (folderId, names) => findFolderConflicts(client, teamId, folderId, names),
-          onConflict: async ({ name, existingMaterialId }) => {
+          onConflict: async ({ name, parentKey, existingMaterialId }) => {
             const previous = conflictQueue;
             let release!: () => void;
             conflictQueue = new Promise<void>(resolve => {
@@ -555,17 +564,20 @@ export function useExplorerUploads({
             await previous;
             try {
               remainingConflicts = Math.max(0, remainingConflicts - 1);
-              if (forAll) return forAll;
-              return await new Promise<UploadConflictChoice>(resolve => {
-                setConflict({
-                  request: { fileName: name, existingMaterialId, remaining: remainingConflicts },
-                  settle: (choice, rest) => {
-                    if (rest) forAll = choice;
-                    setConflict(null);
-                    resolve(choice);
-                  }
-                });
-              });
+              const choice =
+                forAll ??
+                (await new Promise<UploadConflictChoice>(resolve => {
+                  setConflict({
+                    request: { fileName: name, existingMaterialId, remaining: remainingConflicts },
+                    settle: (answer, rest) => {
+                      if (rest) forAll = answer;
+                      setConflict(null);
+                      resolve(answer);
+                    }
+                  });
+                }));
+              answers.set(answerKey({ name, parentKey }), choice);
+              return choice;
             } finally {
               release();
             }
@@ -578,59 +590,77 @@ export function useExplorerUploads({
             onChanged?.();
           }
         };
+        const name = manifest.roots[0]?.name ?? '';
+        const before = new Set(page.rows.map(row => row.id));
+        /** Says how it ended; `done` are the files an earlier attempt had already brought. */
+        const tell = async (group: WorkspaceOperationGroup, done: ReadonlySet<string>) => {
+          const files = group.items.filter(
+            item => fileKeys.has(item.relativePath) && !done.has(item.relativePath)
+          );
+          const tally = tallyOf(files, done.size ? 0 : skippedFolders, before);
+          if (tally.uploaded > 0) {
+            placeholdersSettled = true;
+            settlePending([...placeholderIds.values()]);
+          }
+          const room = await roomAfterUpload(
+            teamId,
+            files,
+            manifest.entries,
+            storageWords.current,
+            push
+          );
+          const reason = room?.text ?? failedReason(group, t);
+          const ended = (line: ToastInput) =>
+            push(
+              withUnread(
+                withRoom(
+                  withMissing(line, missingOf(files), () => void again(group), t),
+                  room
+                ),
+                done.size ? [] : manifest.issues,
+                t
+              )
+            );
+          if (group.state === 'canceled')
+            push({ tone: 'warning', text: t('teamWorkspaceCanceled') });
+          else if (group.state === 'failed' && tally.uploaded === 0)
+            ended({ tone: 'error', text: reason });
+          else if (
+            group.state === 'succeeded' &&
+            manifest.roots.length === 1 &&
+            tally.skipped === 0 &&
+            !tally.same &&
+            !done.size
+          )
+            // A dropped folder, or one file: named, as before.
+            push({ tone: 'success', text: t('teamExplorerUploadedOne', { name }) });
+          else ended(batchSummary(tally, { name, reason }, language, t));
+        };
+        /** «Retry»: the same group again, which sends only what did not go up. */
+        const again = async (group: WorkspaceOperationGroup) => {
+          const done = new Set(
+            group.items.filter(item => item.state !== 'failed').map(item => item.relativePath)
+          );
+          setUploading(count => count + 1);
+          try {
+            await tell(
+              await workspaceOperations.retryUploadGroup(group.id, {
+                ...request,
+                onConflict: async clash => answers.get(answerKey(clash)) ?? 'keep_both'
+              }),
+              done
+            );
+          } catch (cause) {
+            push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+          } finally {
+            setUploading(count => Math.max(0, count - 1));
+          }
+        };
         const group = retryGroup
           ? await workspaceOperations.retryUploadGroup(retryGroup.id, request)
           : await workspaceOperations.startUploadGroup(request);
         if (retryGroup && group.state === 'succeeded') onRetryComplete?.();
-        const singleFileReused =
-          group.state === 'succeeded' && group.items.length === 1 && group.items[0]?.reused;
-        const fileKeys = new Set(
-          manifest.entries.filter(entry => entry.kind === 'file').map(entry => entry.relativePath)
-        );
-        const files = group.items.filter(item => fileKeys.has(item.relativePath));
-        const tally: UploadTally = {
-          total: files.length + skippedFolders,
-          uploaded: files.filter(item => item.state === 'succeeded').length,
-          skipped:
-            files.filter(item => item.state === 'skipped' && !item.errorCode).length +
-            skippedFolders,
-          failed: files.filter(
-            item => item.state !== 'succeeded' && !(item.state === 'skipped' && !item.errorCode)
-          ).length
-        };
-        if (tally.uploaded > 0) {
-          placeholdersSettled = true;
-          settlePending([...placeholderIds.values()]);
-        }
-        const name = manifest.roots[0]?.name ?? '';
-        const room = await roomAfterUpload(
-          teamId,
-          files,
-          manifest.entries,
-          storageWords.current,
-          push
-        );
-        const reason = room?.text ?? failedReason(group, t);
-        const one =
-          group.state === 'succeeded' && manifest.roots.length === 1 && tally.skipped === 0;
-        if (group.state === 'canceled') push({ tone: 'warning', text: t('teamWorkspaceCanceled') });
-        else if (group.state === 'failed' && tally.uploaded === 0)
-          push(withUnread(withRoom({ tone: 'error', text: reason }, room), manifest.issues, t));
-        else if (one)
-          // A dropped folder, or one file: named, as before.
-          push({
-            tone: singleFileReused ? 'info' : 'success',
-            text: t(
-              singleFileReused ? 'teamExplorerUploadAlreadyPresent' : 'teamExplorerUploadedOne',
-              {
-                name
-              }
-            )
-          });
-        else {
-          const line = batchSummary(tally, { name, reason }, language, t);
-          push(withUnread(withRoom(line, room), manifest.issues, t));
-        }
+        await tell(group, new Set());
       } catch (cause) {
         push({
           tone: 'error',

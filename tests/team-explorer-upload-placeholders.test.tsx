@@ -12,13 +12,22 @@ import {
   type ExplorerShellClient
 } from '../apps/web/src/team/explorer/ExplorerShell';
 import { WorkspaceOperationsProvider } from '../apps/web/src/team/explorer/WorkspaceOperationsProvider';
+import {
+  MemoryWorkspaceJournalStorage,
+  WorkspaceOperationJournal
+} from '../apps/web/src/team/explorer/workspaceOperationJournal';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
-import { SETTLE_MS } from '../apps/web/src/team/explorer/uploadBatch';
-import { batchSummary, withUnread } from '../apps/web/src/team/explorer/pendingUploadState';
+import { SETTLE_MS, tallyOf } from '../apps/web/src/team/explorer/uploadBatch';
+import {
+  batchSummary,
+  withMissing,
+  withUnread
+} from '../apps/web/src/team/explorer/pendingUploadState';
 import { translate } from '../apps/web/src/i18n';
 import { MATERIAL_ACTION_SURFACES } from '../apps/web/src/team/materials/materialActionAnalytics';
 import { uploadTeamFile } from '../apps/web/src/team/catalog/material-actions-client';
 import { TeamApiError } from '../apps/web/src/api/team';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 import { teamPoolApi } from '../apps/web/src/api/team-pool';
 import { teamErrorMessageFor } from '../apps/web/src/team/errors';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
@@ -97,7 +106,7 @@ function client(): ExplorerShellClient {
   } as unknown as ExplorerShellClient;
 }
 
-function shell(agentReady = true, operations = false) {
+function shell(agentReady = true, operations = false, journal?: WorkspaceOperationJournal) {
   const explorer = (
     <ExplorerShell
       teamId={team.id}
@@ -125,7 +134,9 @@ function shell(agentReady = true, operations = false) {
       <ToastProvider>
         <TeamProvider realtime={false} initialTeams={[team]}>
           {operations ? (
-            <WorkspaceOperationsProvider teamId={team.id}>{explorer}</WorkspaceOperationsProvider>
+            <WorkspaceOperationsProvider teamId={team.id} journal={journal}>
+              {explorer}
+            </WorkspaceOperationsProvider>
           ) : (
             explorer
           )}
@@ -313,6 +324,94 @@ describe('the batch summary', () => {
     expect(skipped).toEqual({ tone: 'info', text: 'Uploaded 2, skipped 1' });
     expect(summary({ total: 1, uploaded: 0, skipped: 1, failed: 0 }).tone).toBe('info');
     expect(summary({ total: 2, uploaded: 0, skipped: 2, failed: 0 }).tone).not.toBe('error');
+  });
+});
+
+describe('a batch the connection broke', () => {
+  const files = Array.from({ length: 10 }, (_, i) => new File([`${i}`], `clip ${i}.png`));
+  const sent = () => vi.mocked(uploadTeamFile).mock.calls.map(([input]) => input.file.name);
+  const ok = (input: { file: { name: string } }) =>
+    ({ state: 'succeeded', materialId: `m-${input.file.name}` }) as never;
+  const journal = () =>
+    new WorkspaceOperationJournal({
+      actorId: 'actor',
+      storage: new MemoryWorkspaceJournalStorage()
+    });
+  afterEach(() => {
+    vi.mocked(uploadTeamFile).mockReset();
+    rememberSpaceBackend(team.id, 'drive');
+  });
+
+  it('names what did not go up, and one press sends only that', async () => {
+    const lost = new Set(['clip 4.png', 'clip 7.png']);
+    vi.mocked(uploadTeamFile).mockImplementation(async input => {
+      if (lost.has(input.file.name)) throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
+      return ok(input);
+    });
+    render(shell(true, true, journal()));
+    await drop(...files);
+    expect(
+      await screen.findByText('Uploaded 8 of 10. Not uploaded: clip 4.png, clip 7.png')
+    ).toBeTruthy();
+    vi.mocked(uploadTeamFile).mockClear();
+    lost.clear();
+    fireEvent.click(screen.getByRole('button', { name: 'Repeat' }));
+    expect(await screen.findByText('Uploaded 2 files')).toBeTruthy();
+    expect(sent().sort()).toEqual(['clip 4.png', 'clip 7.png']);
+  });
+
+  it('does not send the rest to wait once the server is known to be gone', async () => {
+    rememberSpaceBackend(team.id, 'r2');
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    vi.mocked(uploadTeamFile).mockImplementation(async () => {
+      now += 40_000;
+      throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
+    });
+    render(shell(true, true));
+    await drop(...files);
+    expect(await screen.findByText(/Not uploaded: clip 0\.png, .+, \+7/u)).toBeTruthy();
+    // The three that were already on their way, and no more.
+    expect(sent().length).toBeLessThanOrEqual(3);
+    clock.mockRestore();
+  });
+
+  it('counts exact copies apart, so nobody looks for them', async () => {
+    rememberSpaceBackend(team.id, 'r2');
+    vi.mocked(uploadTeamFile).mockImplementation(async input => {
+      const number = Number(/\d+/u.exec(input.file.name)![0]);
+      return {
+        state: 'succeeded',
+        materialId: `m-${number % 6}`,
+        reused: number >= 6
+      } as never;
+    });
+    render(shell(true, true));
+    await drop(...files);
+    expect(
+      await screen.findByText('Uploaded 6 files. Identical files already here: 4')
+    ).toBeTruthy();
+  });
+
+  it('a file made from content another folder has is a new file, not a copy', () => {
+    const item = { relativePath: 'a.png', state: 'succeeded' as const, errorCode: null };
+    const made = { ...item, reused: true, resultMaterialId: 'new' };
+    expect(tallyOf([made], 0, new Set()).same).toBe(0);
+    expect(tallyOf([made], 0, new Set(['new'])).same).toBe(1);
+  });
+
+  it('only copies, one copy, and copies beside a failure', () => {
+    const all = { total: 3, uploaded: 3, skipped: 0, failed: 0, same: 3 };
+    expect(summary(all as never).text).toBe('Identical files already here: 3');
+    expect(summary({ total: 1, uploaded: 1, skipped: 0, failed: 0, same: 1 } as never).tone).toBe(
+      'info'
+    );
+    const line = summary({ total: 4, uploaded: 3, skipped: 0, failed: 1, same: 3 } as never);
+    expect(withMissing(line, ['a.png'], vi.fn(), en)).toMatchObject({
+      tone: 'warning',
+      sticky: true,
+      text: 'Identical files already here: 3. Not uploaded: a.png'
+    });
   });
 });
 

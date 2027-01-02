@@ -90,6 +90,8 @@ export interface UploadTally {
   uploaded: number;
   skipped: number;
   failed: number;
+  /** Of `uploaded`: the folder already had the same content, so no file was added for them. */
+  same?: number;
 }
 
 /**
@@ -103,7 +105,23 @@ export function batchSummary(
   language: Language,
   t: (key: TranslationKey, values?: Record<string, string | number>) => string
 ): { tone: 'success' | 'info' | 'warning' | 'error'; text: string } {
-  const { total, uploaded, skipped, failed } = tally;
+  const { total, uploaded, skipped, failed, same = 0 } = tally;
+  if (same > 0) {
+    if (total === 1)
+      return { tone: 'info', text: t('teamExplorerUploadAlreadyPresent', { name: one.name }) };
+    const copies = t('teamExplorerUploadSame', { count: same });
+    const fresh = uploaded - same;
+    if (!fresh && !skipped && !failed) return { tone: 'info', text: copies };
+    if (!fresh && failed) return { tone: 'warning', text: copies };
+    // Counted apart: a person who sent a hundred and sees sixty-four must not look for the rest.
+    const line = batchSummary(
+      { total: total - same, uploaded: fresh, skipped, failed },
+      one,
+      language,
+      t
+    );
+    return { ...line, text: `${line.text.replace(/\.$/u, '')}. ${copies}` };
+  }
   if (total === 1) {
     if (failed === 1)
       return {
@@ -141,6 +159,34 @@ export function batchSummary(
 /** Names said in full; a folder nobody could open may hold hundreds. */
 const UNREAD_NAMED = 3;
 
+function named(names: readonly string[]): string {
+  const rest = names.length - UNREAD_NAMED;
+  const first = names.slice(0, UNREAD_NAMED).join(', ');
+  return rest > 0 ? `${first}, +${rest}` : first;
+}
+
+/**
+ * The same line when some files did not go up: which ones, and one press that sends only them.
+ * It stays until it is closed or pressed, for the files are still only on this computer.
+ */
+export function withMissing<Line extends { tone: string; text: string }>(
+  line: Line,
+  missing: readonly string[],
+  retry: () => void,
+  t: (key: TranslationKey, values?: Record<string, string | number>) => string
+) {
+  if (missing.length === 0) return line;
+  const told = missing.length === 1 && line.text.includes(missing[0]!);
+  return {
+    ...line,
+    text: told
+      ? line.text
+      : `${line.text.replace(/\.$/u, '')}. ${t('teamExplorerUploadMissing', { names: named(missing) })}`,
+    sticky: true as const,
+    action: { label: t('retry'), run: retry }
+  };
+}
+
 /**
  * The same line when this computer would not give some of the files: they were never sent, and
  * the person may be about to delete the originals. Named, never green, and it stays until closed.
@@ -154,13 +200,11 @@ export function withUnread<Line extends { tone: string; text: string }>(
     issue.code === 'UNREADABLE' && issue.relativePath ? [issue.relativePath] : []
   );
   if (unread.length === 0) return line;
-  const named = unread.slice(0, UNREAD_NAMED).join(', ');
-  const rest = unread.length - UNREAD_NAMED;
   return {
     tone: line.tone === 'error' ? 'error' : 'warning',
     text: t('teamExplorerUploadUnread', {
       line: line.text.replace(/\.$/u, ''),
-      names: rest > 0 ? `${named}, +${rest}` : named
+      names: named(unread)
     }),
     sticky: true
   };

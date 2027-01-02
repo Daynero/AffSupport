@@ -17,6 +17,7 @@ import { useOptionalTeam } from '../TeamContext';
 import { useBulkTrash } from './useBulkTrash';
 import { teamApi } from '../../api/team';
 import { isR2Space } from '../../api/space-storage';
+import { overPause } from '../../api/over-pause';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useOptionalToasts } from '../../components/toast';
 import { uploadTeamFile, type TeamFileUploadInput } from '../catalog/material-actions-client';
@@ -60,6 +61,8 @@ export interface WorkspaceOperationGroup {
   confirmedBytes?: number;
   totalBytes?: number;
   progress?: number | 'indeterminate';
+  /** Files held by a server that went away, while it is asked again. */
+  waiting?: number;
   /** Files made ready on this computer before they go up — the stitching cut off. */
   preparation?: { label: TranslationKey; total: number; done: number; running: number };
   items: WorkspaceOperationItem[];
@@ -114,6 +117,9 @@ export interface WorkspaceOperationsValue {
   ) => Promise<WorkspaceOperationGroup>;
   cancelGroup: (id: string) => boolean;
 }
+
+const LINK_LOST = 'TEAM_TRANSPORT_UNAVAILABLE';
+const LINK_LOST_MS = 30_000;
 
 const WorkspaceOperationsContext = createContext<WorkspaceOperationsValue | null>(null);
 const defaultClient: WorkspaceOperationsClient = {
@@ -490,13 +496,17 @@ export function WorkspaceOperationsProvider({
           try {
             const name = entry.relativePath.split('/').at(-1)!;
             const created = await globalSlots.current.use(() =>
-              client.ensureFolder(teamId, {
-                name,
-                parentMaterialId: parent.materialId,
-                idempotencyKey: group.items.find(
-                  item => item.clientItemKey === entry.clientItemKey
-                )!.idempotencyKey
-              })
+              overPause(
+                () =>
+                  client.ensureFolder(teamId, {
+                    name,
+                    parentMaterialId: parent.materialId,
+                    idempotencyKey: group.items.find(
+                      item => item.clientItemKey === entry.clientItemKey
+                    )!.idempotencyKey
+                  }),
+                { signal: controller.signal }
+              )
             );
             resolved.set(entry.clientItemKey, {
               driveFolderId: created.folderId,
@@ -540,9 +550,15 @@ export function WorkspaceOperationsProvider({
           let conflicts = conflictsByParent.get(parentKey);
           if (!conflicts) {
             conflicts = request.findConflicts
-              ? request.findConflicts(
-                  folderId,
-                  files.filter(file => file.parentKey === parentKey).map(file => file.source.name)
+              ? overPause(
+                  () =>
+                    request.findConflicts!(
+                      folderId,
+                      files
+                        .filter(file => file.parentKey === parentKey)
+                        .map(file => file.source.name)
+                    ),
+                  { signal: controller.signal }
                 )
               : Promise.resolve(
                   parentKey === null
@@ -554,6 +570,12 @@ export function WorkspaceOperationsProvider({
           return conflicts;
         };
         let next = 0;
+        /*
+         * A file waits about forty seconds for a server that went away. Once one has given up
+         * and nothing was heard meanwhile, the rest are not sent to wait as long each.
+         */
+        let lost = false;
+        let heard = Date.now();
         const transfer = async (entry: (typeof files)[number]) => {
           if (
             group.items.find(item => item.clientItemKey === entry.clientItemKey)?.state ===
@@ -562,6 +584,10 @@ export function WorkspaceOperationsProvider({
             return;
           if (controller.signal.aborted) {
             await mark(entry.clientItemKey, 'canceled');
+            return;
+          }
+          if (lost) {
+            await mark(entry.clientItemKey, 'failed', LINK_LOST);
             return;
           }
           const parent = parentOf(entry.parentKey);
@@ -636,6 +662,10 @@ export function WorkspaceOperationsProvider({
                     );
                     update();
                   },
+                  onWaiting: waiting => {
+                    group.waiting = (group.waiting ?? 0) + (waiting ? 1 : -1);
+                    update();
+                  },
                   idempotencyKey: item.idempotencyKey,
                   onOperationAccepted: async operationId => {
                     item.operationId = operationId;
@@ -690,8 +720,11 @@ export function WorkspaceOperationsProvider({
                 resultMaterialId: result.materialId
               });
             }
+            heard = Date.now();
             await mark(entry.clientItemKey, 'succeeded');
           } catch (cause) {
+            if (isR2Space(teamId) && errorCode(cause) === LINK_LOST)
+              lost ||= Date.now() - heard > LINK_LOST_MS;
             await mark(
               entry.clientItemKey,
               controller.signal.aborted ? 'canceled' : 'failed',

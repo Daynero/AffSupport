@@ -16,6 +16,7 @@ import type {
 } from '@video-compressor/shared';
 import { rememberSpaceMaterials, spaceStorageApi } from '../../api/space-storage';
 import { TeamApiError } from '../../api/team';
+import { isPause, overPause } from '../../api/over-pause';
 import { relaySpacePart, spacePartRelayReady } from '../../api/client';
 import {
   privateCacheActor,
@@ -84,6 +85,8 @@ export interface SpaceUploadInput {
   idempotencyKey: string;
   ingress?: SpaceIngress;
   onProgress?: (sentBytes: number, totalBytes: number) => void;
+  /** The server went away and is asked again; false once it answered, or was given up on. */
+  onWaiting?: (waiting: boolean) => void;
   signal?: AbortSignal;
 }
 
@@ -107,6 +110,8 @@ export interface SpaceUploadDeps {
   /** Resolves when the network is back (or at once when it never left). */
   online: (signal?: AbortSignal) => Promise<void>;
   sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Waits before the server is asked again after a lost link (`OVER_PAUSE_STEPS_MS`). */
+  pauses?: readonly number[];
   actor: () => string | null;
   /** This computer's Soty, for the parts the browser cannot get to R2; null where none is. */
   agent: SpacePartAgent | null;
@@ -187,6 +192,32 @@ export function defaultSpaceUploadDeps(): SpaceUploadDeps {
 }
 
 class RestartFresh extends Error {}
+
+/**
+ * Asks the server through a short pause of it, such as its functions being restarted (2027-01-02:
+ * a 502 in the middle of a hundred clips dropped every file it met). Each request may be asked
+ * twice: the admit and the complete are known by the upload, a part's URL is only signed again.
+ */
+function patiently(input: SpaceUploadInput, deps: SpaceUploadDeps) {
+  let away = 0;
+  return async <T>(ask: () => Promise<T>): Promise<T> => {
+    let waits = false;
+    try {
+      return await overPause(ask, {
+        signal: input.signal,
+        steps: deps.pauses,
+        pause: error => {
+          if (!isPause(error)) return false;
+          if (!waits && ++away === 1) input.onWaiting?.(true);
+          waits = true;
+          return true;
+        }
+      });
+    } finally {
+      if (waits && --away === 0) input.onWaiting?.(false);
+    }
+  };
+}
 
 /**
  * The browser never got an answer from R2 for a part: every attempt failed before a response
@@ -297,6 +328,7 @@ async function attempt(
   const { teamId, source, signal } = input;
   const total = source.size;
   const count = spacePartCount(total);
+  const patient = patiently(input, deps);
   const saved = key && mayResume ? await deps.journal.get(key) : null;
   const resumed = saved?.teamId === teamId && saved.md5s.length === count ? saved : null;
 
@@ -324,18 +356,20 @@ async function attempt(
   const forget = () => (key ? deps.journal.delete(key) : undefined);
   await remember();
 
-  const admitted: SpaceAdmitResult = await deps.api.admitUpload(
-    {
-      teamId,
-      parentMaterialId: input.parentMaterialId,
-      name: input.name,
-      contentType: input.contentType,
-      bytes: total,
-      contentId: identity.contentId,
-      ingress: input.ingress ?? 'explorer',
-      idempotencyKey: entry.idempotencyKey
-    },
-    signal
+  const admitted: SpaceAdmitResult = await patient(() =>
+    deps.api.admitUpload(
+      {
+        teamId,
+        parentMaterialId: input.parentMaterialId,
+        name: input.name,
+        contentType: input.contentType,
+        bytes: total,
+        contentId: identity.contentId,
+        ingress: input.ingress ?? 'explorer',
+        idempotencyKey: entry.idempotencyKey
+      },
+      signal
+    )
   );
   if (admitted.kind === 'exists') {
     await forget();
@@ -363,6 +397,7 @@ async function attempt(
           input.contentType,
           admitted.derivativeSlots,
           deps,
+          patient,
           signal
         )
       : Promise.resolve();
@@ -382,11 +417,13 @@ async function attempt(
       const numbers = missing.slice(first, first + SPACE_STORAGE_LIMITS.partUrlBatch);
       const signed = new Map(
         (
-          await deps.api.partUrls(
-            teamId,
-            uploadId,
-            numbers.map(partNumber => ({ partNumber, md5: md5s[partNumber - 1]! })),
-            signal
+          await patient(() =>
+            deps.api.partUrls(
+              teamId,
+              uploadId,
+              numbers.map(partNumber => ({ partNumber, md5: md5s[partNumber - 1]! })),
+              signal
+            )
           )
         ).map(part => [part.partNumber, part])
       );
@@ -413,11 +450,8 @@ async function attempt(
           const md5 = md5s[partNumber - 1]!;
           const range = spacePartRange(total, partNumber);
           const resign = async (): Promise<SpacePartUrl> => {
-            const [again] = await deps.api.partUrls(
-              teamId,
-              uploadId,
-              [{ partNumber, md5 }],
-              signal
+            const [again] = await patient(() =>
+              deps.api.partUrls(teamId, uploadId, [{ partNumber, md5 }], signal)
             );
             if (!again || again.partNumber !== partNumber)
               throw new TeamApiError('INVALID_RESPONSE', false);
@@ -454,6 +488,7 @@ async function attempt(
     completing = true;
     const material = await completeWithRetry(
       deps,
+      patient,
       teamId,
       uploadId,
       Array.from({ length: count }, (_, index) => ({
@@ -507,6 +542,7 @@ async function stagePictures(
   contentType: string,
   slots: readonly SpaceDerivativeVariant[],
   deps: SpaceUploadDeps,
+  patient: ReturnType<typeof patiently>,
   signal?: AbortSignal
 ): Promise<void> {
   try {
@@ -515,15 +551,17 @@ async function stagePictures(
       slots,
       ...(signal ? { signal } : {})
     });
-    const urls = await deps.api.declareDerivatives(
-      teamId,
-      uploadId,
-      {
-        derivatives: made.derivatives.map(({ blob: _blob, ...declared }) => declared),
-        media: made.media,
-        unsupported: made.unsupported
-      },
-      signal
+    const urls = await patient(() =>
+      deps.api.declareDerivatives(
+        teamId,
+        uploadId,
+        {
+          derivatives: made.derivatives.map(({ blob: _blob, ...declared }) => declared),
+          media: made.media,
+          unsupported: made.unsupported
+        },
+        signal
+      )
     );
     await Promise.all(
       urls.map(async target => {
@@ -666,17 +704,17 @@ async function browserPut(
 /** Complete is idempotent on the server, so a lost answer is asked again, a few times. */
 async function completeWithRetry(
   deps: SpaceUploadDeps,
+  patient: ReturnType<typeof patiently>,
   teamId: string,
   uploadId: string,
   parts: { partNumber: number; etag: string }[]
 ): Promise<SpaceMaterialSnapshot> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await deps.api.completeUpload(teamId, uploadId, parts);
+      return await patient(() => deps.api.completeUpload(teamId, uploadId, parts));
     } catch (failure) {
-      const retry =
-        failure instanceof TeamApiError &&
-        (failure.code === 'TEAM_TRANSPORT_UNAVAILABLE' || failure.code === 'STORAGE_UNAVAILABLE');
+      // A lost link has been waited out already.
+      const retry = failure instanceof TeamApiError && failure.code === 'STORAGE_UNAVAILABLE';
       if (!retry || attempt >= 3) throw failure;
     }
   }

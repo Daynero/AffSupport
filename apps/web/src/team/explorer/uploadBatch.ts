@@ -1,5 +1,7 @@
 import { teamErrorMessageFor } from '../errors';
 import type { TranslationKey } from '../../i18n';
+import type { UploadTally } from './pendingUploadState';
+import type { WorkspaceOperationItem } from './WorkspaceOperationsProvider';
 
 /**
  * Small, self-contained parts of the explorer's upload hook (070), kept apart so
@@ -26,4 +28,45 @@ export function failedReason(
   if (codes.size !== 1 || !code) return t('teamExplorerUploadIncomplete');
   const reason = teamErrorMessageFor({ code }, t);
   return reason === t('teamErrorUnknown') ? t('teamExplorerUploadIncomplete') : reason;
+}
+
+type Sent = Pick<WorkspaceOperationItem, 'relativePath' | 'state' | 'errorCode'> &
+  Partial<Pick<WorkspaceOperationItem, 'reused' | 'resultMaterialId'>>;
+
+/** Passed over by the person, not stopped by a fault. */
+const passedOver = (item: Sent) => item.state === 'skipped' && !item.errorCode;
+
+/** The names of the files that did not go up. */
+export function missingOf(files: readonly Sent[]): string[] {
+  return files
+    .filter(item => item.state !== 'succeeded' && !passedOver(item))
+    .map(item => item.relativePath.split('/').at(-1)!);
+}
+
+/**
+ * How the files of a group ended. A file with content the folder already had gets that file as
+ * its answer: one that stood there before (`before`), or one this same drop has just brought.
+ */
+export function tallyOf(
+  files: readonly Sent[],
+  skippedFolders: number,
+  before: ReadonlySet<string>
+): UploadTally {
+  const known = new Set(before);
+  let same = 0;
+  const uploaded = files.filter(item => item.state === 'succeeded');
+  // The ones that made a file first, so a copy that finished earlier is still the copy.
+  for (const item of [...uploaded].sort((a, b) => Number(!!a.reused) - Number(!!b.reused))) {
+    const id = item.resultMaterialId;
+    if (!id) continue;
+    if (item.reused && known.has(id)) same += 1;
+    known.add(id);
+  }
+  return {
+    total: files.length + skippedFolders,
+    uploaded: uploaded.length,
+    skipped: files.filter(passedOver).length + skippedFolders,
+    failed: missingOf(files).length,
+    same
+  };
 }

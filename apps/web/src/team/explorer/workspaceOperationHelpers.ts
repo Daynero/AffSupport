@@ -125,12 +125,16 @@ export function workspaceToastInput(
   };
   const running = group.items.some(item => item.state === 'running');
   const cut = group.preparation;
+  // Said only when everything that is going up waits: one file held back is not the upload's state.
+  const waits =
+    (group.waiting ?? 0) > 0 &&
+    group.waiting! >= group.items.filter(item => item.state === 'running').length;
   // A toast is updated by merging, so each shape names what the other one set, as gone.
   if (!cut || sent === null)
     return {
       ...base,
       tracks: undefined,
-      stageLabel: t(STAGE_LABEL[group.stage]),
+      stageLabel: t(waits ? 'studioUploadWaits' : STAGE_LABEL[group.stage]),
       detail: t('teamWorkspaceItemsProgress', { done: confirmed, total }),
       // Nothing confirmed yet while files are on their way: the bar moves instead of a still 0%.
       progress:
@@ -161,7 +165,7 @@ export function workspaceToastInput(
       },
       {
         id: 'transfer',
-        label: t('teamWorkspaceStageTransfer'),
+        label: t(waits ? 'studioUploadWaits' : 'teamWorkspaceStageTransfer'),
         color: 'info',
         value: sent > 0 ? sent : moving ? 'indeterminate' : 0,
         active: moving,

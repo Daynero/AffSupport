@@ -22,6 +22,8 @@ export interface TeamFileUploadInput {
   /** Persist the server operation identity before transferring bytes. */
   onOperationAccepted?: (operationId: string) => Promise<void>;
   onProgress?: (confirmedBytes: number, totalBytes: number) => void;
+  /** The server went away and is asked again (an R2 space). */
+  onWaiting?: (waiting: boolean) => void;
   signal?: AbortSignal;
 }
 
@@ -200,6 +202,7 @@ async function uploadTeamFileToSpace(
     source: input.file,
     idempotencyKey,
     ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+    ...(input.onWaiting ? { onWaiting: input.onWaiting } : {}),
     ...(input.signal ? { signal: input.signal } : {})
   });
   return {

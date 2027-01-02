@@ -4790,6 +4790,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamExplorerUploadedPartial: 'Завантажено {done} з {total}',
   teamExplorerUploadNoneDone: 'Не вдалося завантажити: {count}. {reason}',
   teamExplorerUploadUnread: '{line}. Не прочитано: {names}.',
+  teamExplorerUploadSame: 'Такі самі файли вже є: {count}',
+  teamExplorerUploadMissing: 'Не завантажено: {names}',
   teamExplorerPendingQueued: 'В черзі',
   teamExplorerPendingPreparing: 'Обробляється',
   teamExplorerPendingSending: 'Вантажиться',
