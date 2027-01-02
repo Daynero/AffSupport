@@ -8718,8 +8718,8 @@ runs out of time is undone whole.
 
 ## 20270504100000 — a quiet place in a team
 
-Adds `private.crew_spaces.quiet`, four functions (`crew_quiet`, `crew_seen_home`, `crew_told_home` and a `crew_put`
-that takes the mark) and changes lines in 25 functions; no row changes, and nothing is quiet until somebody is put into
+Adds `private.crew_spaces.quiet`, four functions (`crew_quiet`, `crew_seen_home`, `crew_asked` and a `crew_put`
+that takes the mark) and changes lines in 27 functions; no row changes, and nothing is quiet until somebody is put into
 a team with the mark. `public.crew_overview` no longer says `tell`: the web before this one reads that as «no». To take
 it out, run `supabase/rollback/20270504100000_a_quiet_place_in_a_team.sql`. It refuses with `QUIET_PLACES_IN_USE`
 while anyone has a quiet place, because the spaces would be told of the team at once: let them leave first.
