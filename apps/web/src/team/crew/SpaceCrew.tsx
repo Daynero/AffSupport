@@ -40,13 +40,20 @@ export function SpaceCrew({
   });
   const [busy, setBusy] = useState<string | null>(null);
   const [refused, setRefused] = useState<unknown>(null);
-  /** What the team takes may be another thing after it. */
+  /** What the team takes may be another thing after it. True once it is done. */
   const act = async (what: string, make: () => Promise<unknown>) => {
     setBusy(what);
     setRefused(null);
-    await make().catch(setRefused);
+    const done = await make().then(
+      () => true,
+      (error: unknown) => {
+        setRefused(error);
+        return false;
+      }
+    );
     await Promise.all([crewStore.refresh(teamId), refreshGivenInserts(teamId), hands.load()]);
     setBusy(null);
+    return done;
   };
 
   const wrong = refused !== null && (
@@ -89,7 +96,7 @@ export function SpaceCrew({
       space.id,
       {
         names: space.people,
-        canAskInserts: !space.own && !space.lapsed && space.gives === 'off'
+        inserts: space.own || (space.lapsed && space.gives === 'off') ? undefined : space.gives
       }
     ])
   );
@@ -110,7 +117,7 @@ export function SpaceCrew({
           }}
           onTakeBack={id => void act(id, () => crewApi.takeBack(id))}
           onRemove={id => void act(id, () => crewApi.remove(teamId, id))}
-          onAskInserts={id => void act(id, () => crewApi.setGives(teamId, id, true))}
+          onAskInserts={id => act(id, () => crewApi.setGives(teamId, id, true))}
         />
       ) : problem && crew.role === 'head' ? (
         <ErrorState message={problem} retryLabel={t('retry')} onRetry={() => void hands.load()} />
