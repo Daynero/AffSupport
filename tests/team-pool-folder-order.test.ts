@@ -38,6 +38,7 @@ const PLACES = [
 const SHARES = readFileSync(`${MIGRATIONS}/20270331100000_team_pool_shares.sql`, 'utf8');
 const ROLLBACKS = [
   '20270503100000_a_big_folder_goes_to_the_trash_in_time',
+  '20270504100000_a_quiet_place_in_a_team',
   '20270430110000_team_people_places',
   '20270430100000_team_people',
   '20270427100000_content_manager_writes',

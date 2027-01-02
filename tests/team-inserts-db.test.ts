@@ -497,8 +497,7 @@ describe('another space of the team', () => {
       clips: 0,
       spaces: 2,
       bySoty: false,
-      since: expect.any(String),
-      tell: false
+      since: expect.any(String)
     });
     const head = await as<{ spaces: Record<string, unknown>[] }>(HEAD, 'public.crew_overview($1)', [
       home

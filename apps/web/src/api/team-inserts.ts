@@ -372,8 +372,6 @@ export type Crew =
       gives: CrewGives;
       clips: number;
       spaces: number;
-      /** The space was put into the team without its owner: they are told of it once. */
-      tell: boolean;
     }
   | { role: 'none' };
 
@@ -404,8 +402,7 @@ export async function readCrew(teamId: string, signal?: AbortSignal): Promise<Cr
       head: text(data.head),
       gives: givesOf(data.gives),
       clips: count(data.clips),
-      spaces: count(data.spaces),
-      tell: data.tell === true
+      spaces: count(data.spaces)
     };
   return { role: 'none' };
 }
@@ -463,7 +460,6 @@ export const crewApi = {
     return { state: data?.state === 'waits' ? 'waits' : 'in', team };
   },
   decline: (askId: string) => tell('crew_decline', { p_ask: askId }),
-  toldSeen: (teamId: string) => tell('crew_told_seen', { p_team: teamId }),
   leave: (teamId: string) => tell('crew_leave', { p_team: teamId }),
   remove: (home: string, teamId: string) => tell('crew_remove', { p_home: home, p_team: teamId }),
   setGives: (home: string, teamId: string, on: boolean) =>

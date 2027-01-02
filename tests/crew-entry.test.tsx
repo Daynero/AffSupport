@@ -49,7 +49,7 @@ beforeEach(() => {
   vi.spyOn(teamModule, 'untypedTeamRpcIfPresent').mockImplementation(async (name, args) => {
     if (name === 'my_crew_asks') return { present: true, data: asks };
     if (name === 'crew_overview') return { present: true, data: crew };
-    if (name === 'crew_accept' || name === 'crew_decline' || name === 'crew_told_seen') {
+    if (name === 'crew_accept' || name === 'crew_decline') {
       told.push([name, args]);
       if (refuse) throw refuse;
       if (name === 'crew_accept') {
@@ -201,31 +201,7 @@ describe('the invitation into a team', () => {
   });
 });
 
-describe('the word that a space was put into a team', () => {
-  const joined = (tell: boolean) => ({
-    role: 'joined',
-    head: 'Roman',
-    gives: 'off',
-    clips: 0,
-    spaces: 2,
-    tell
-  });
-  const words = /^Your space is now in a team\. The lead is Roman\./u;
-
-  it('is said until closed, and the server is told that it was read', async () => {
-    crew = joined(true);
-    show(<CrewNotices teamId={MINE} onSoty />);
-    const notice = await screen.findByText(words);
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(told).toEqual([['crew_told_seen', { p_team: MINE }]]));
-    expect(notice.closest('.ui-collapse')?.classList.contains('is-open')).toBe(false);
-    cleanup();
-    crew = joined(false);
-    await crewStore.refresh(MINE);
-    show(<CrewNotices teamId={MINE} onSoty />);
-    expect(screen.queryByText(words)).toBeNull();
-  });
-
+describe('the notices of a space', () => {
   it('asks nothing of a Drive space', async () => {
     const spy = vi.mocked(teamModule.untypedTeamRpcIfPresent);
     show(<CrewNotices teamId={MINE} onSoty={false} />);
@@ -240,8 +216,7 @@ describe('the head asks for the inserts', () => {
     head: 'Roman',
     gives: 'asked',
     clips: 5,
-    spaces: 3,
-    tell: false
+    spaces: 3
   };
 
   it.each([

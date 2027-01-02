@@ -6688,8 +6688,6 @@ export const uk: Record<keyof typeof en, string> = {
   crewJoinSpace: 'Простір',
   crewNewSpace: 'Новий простір',
   crewSpaceBusy: '{name} · уже в команді',
-  crewTold:
-    'Ваш простір тепер у команді. Голова — {name}. Пам’ять і люди ті самі. Голова бачить імена людей і зайняті ГБ, не файли.',
   crewPlaceInvited: 'Вас запросили в команду в Soty',
   crewPlaceFor: 'Запрошення для {email}',
   crewPlaceBrowser: 'Відкрийте це посилання у Chrome або Safari: тут Google не дає ввійти.',

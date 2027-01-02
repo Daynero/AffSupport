@@ -6715,8 +6715,6 @@ export const en = {
   crewJoinSpace: 'Space',
   crewNewSpace: 'New space',
   crewSpaceBusy: '{name} · already in a team',
-  crewTold:
-    "Your space is now in a team. The lead is {name}. Storage and people are the same. The lead sees people's names and used GB, not files.",
   crewPlaceInvited: 'You are invited to a team in Soty',
   crewPlaceFor: 'Invitation for {email}',
   crewPlaceBrowser: 'Open this link in Chrome or Safari: Google does not allow signing in here.',

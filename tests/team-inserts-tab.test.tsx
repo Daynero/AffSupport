@@ -336,8 +336,7 @@ describe('the team of a space', () => {
     head: 'Roman',
     gives,
     clips: 0,
-    spaces: 3,
-    tell: false
+    spaces: 3
   });
 
   it('says who sees the inserts until the team takes them', async () => {

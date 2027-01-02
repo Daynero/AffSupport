@@ -95,7 +95,6 @@ describe('the object noun', () => {
     'crewGivesYours',
     'crewLeave',
     'crewAskInvites',
-    'crewTold',
     // What a person is told before they join, and the mark beside the name of the space after.
     'crewSpaceBusy',
     'crewPlaceInvited',

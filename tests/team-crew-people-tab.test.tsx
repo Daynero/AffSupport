@@ -51,7 +51,7 @@ const mine = (over: Partial<CrewMine> = {}): CrewMine => ({
   back: { kind: 'room', bytes: 5_000_000_000, days: null },
   ...over
 });
-const inTeam = { role: 'joined', head: 'Голова', gives: 'off', clips: 0, spaces: 2, tell: false };
+const inTeam = { role: 'joined', head: 'Голова', gives: 'off', clips: 0, spaces: 2 };
 
 let server: ReturnType<typeof crewServer>;
 beforeEach(() => {
