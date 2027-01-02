@@ -14,6 +14,7 @@ import {
   SPACE_INSERTS_MAX_CLIPS,
   type InsertsReview
 } from '../../api/team-inserts';
+import { isPause } from '../../api/over-pause';
 import { ErrorState } from '../../components/ui/index';
 import { useCredits } from '../../credits/store';
 import { useAiWithheld } from '../../credits/access';
@@ -137,7 +138,10 @@ function SpaceInserts({
   const [refused, setRefused] = useState<unknown>(null);
   const agent = useOptionalAgentStatus();
   const short = useShortClips(teamId, review?.ready?.version ?? null);
-  const theirs = own.run ? null : (review?.run ?? null);
+  // A run the connection cut may still be held for this very person for a minute: it is not another's.
+  const cut = own.error?.job ?? null;
+  const theirs =
+    own.run || (cut !== null && review?.run?.job === cut) ? null : (review?.run ?? null);
   const offer = useOffer(teamId, review, !own.run && !theirs?.live);
 
   const every = theirs?.live ? THEIR_RUN_MS : review?.preparing ? FRAMES_MS : null;
@@ -180,7 +184,8 @@ function SpaceInserts({
     );
   const folders = review?.folders ?? 0;
   const clips = review?.clips ?? 0;
-  const failed = refused ?? own.error?.cause;
+  // With nothing left to do there is nothing to go on with either.
+  const failed = refused ?? (cut !== null && review && !review.changed ? null : own.error?.cause);
   return (
     <>
       <TeamInsertsView
@@ -226,9 +231,12 @@ function SpaceInserts({
           failed
             ? !refused && own.error?.copy
               ? t(own.error.copy)
-              : teamErrorMessageFor(failed, t)
+              : isPause(failed)
+                ? t(refused ? 'teamInsertsOffline' : 'teamInsertsCut')
+                : teamErrorMessageFor(failed, t)
             : null
         }
+        cut={cut !== null}
         spaces={!alone && review && review.spaces > 1 ? review.spaces : null}
         onAdd={() => setPicking(true)}
         onLeaving={(id, leaving) => void change(() => setInsertRoot(teamId, id, { leaving }))}

@@ -18,6 +18,7 @@ vi.mock('../apps/web/src/api/space-storage', async importActual => {
 import { spaceMaterialOf, rememberSpaceMaterials } from '../apps/web/src/api/space-storage';
 import {
   clearRestitchFolderCovers,
+  folderPictures,
   useRestitchFolderCovers
 } from '../apps/web/src/team/workspace/restitch/useRestitchFolderCovers';
 
@@ -37,6 +38,20 @@ const listing = {
 afterEach(() => {
   clearRestitchFolderCovers();
   readMaterials.mockReset();
+});
+
+describe('what a folder shows for a face', () => {
+  const file = (id: string, category: string, mimeType = 'image/png') =>
+    ({ id, name: id, kind: 'file', category, mimeType }) as never;
+  it('is a picture first, a video when there is none, and never a document', () => {
+    expect(folderPictures([file('b', 'video'), file('a', 'video'), file('c', 'other')])).toEqual([
+      'a',
+      'b'
+    ]);
+    expect(
+      folderPictures([file('v', 'video'), file('odd', 'image', 'image/tiff'), file('p', 'image')])
+    ).toEqual(['p', 'v', 'odd']);
+  });
 });
 
 describe('a folder cover in an R2 space', () => {

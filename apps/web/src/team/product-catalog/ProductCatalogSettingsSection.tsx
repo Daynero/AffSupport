@@ -559,7 +559,11 @@ function LegacyCatalogImagesSection({
               </span>
               <MaterialTagChips teamId={teamId} materialId={source.materialId} />
               {source.kind === 'folder' && (
-                <small>{t('productCatalogImagesInFolder', { count: source.imageCount })}</small>
+                <small>
+                  {source.imageCount
+                    ? t('productCatalogImagesInFolder', { count: source.imageCount })
+                    : t('teamRestitchFolderNone')}
+                </small>
               )}
               {editable && (
                 <IconButton

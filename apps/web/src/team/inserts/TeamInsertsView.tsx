@@ -49,6 +49,8 @@ export interface TeamInsertsRun {
   total: number;
   /** The clips are looked at, and their themes are being named. */
   sorting: boolean;
+  /** The server does not answer for the moment: it is asked again by itself. */
+  waiting?: boolean;
   /** Today's чарунки are spent: it goes on by itself with tomorrow's. */
   tomorrow: boolean;
 }
@@ -79,6 +81,8 @@ export interface TeamInsertsViewProps {
   limit: string | null;
   run: TeamInsertsRun | null;
   error: string | null;
+  /** The last run was cut short by the connection: the button goes on with it. */
+  cut?: boolean;
   /** The space gives its inserts to a whole team of spaces. */
   spaces: number | null;
   onAdd(): void;
@@ -150,6 +154,11 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
             {/* Whoever still has чарунки today can take the next part of somebody else's run. */}
             {(!run || (run.tomorrow && run.by !== null)) && <Refresh {...props} />}
           </div>
+          {props.error && !working && (
+            <p className="team-inserts-error" role="alert">
+              {props.error}
+            </p>
+          )}
           <Collapse open={Boolean(props.noAgent) && !working}>
             <p className="team-inserts-preparing" role="status">
               {t('teamInsertsAgent')}
@@ -160,11 +169,6 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
               {t('teamInsertsPreparing', { count: props.preparing })}
             </p>
           </Collapse>
-          {props.error && !working && (
-            <p className="team-inserts-error" role="alert">
-              {props.error}
-            </p>
-          )}
         </>
       )}
     </SettingsSection>
@@ -172,7 +176,7 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
 }
 
 function Refresh(props: TeamInsertsViewProps) {
-  const { ready, waiting, today, price, missing, limit, changed } = props;
+  const { ready, waiting, today, price, missing, limit, changed, cut } = props;
   if (!changed) return null;
   const part = waiting > 0 && today < waiting;
   return (
@@ -181,14 +185,24 @@ function Refresh(props: TeamInsertsViewProps) {
         <p className="team-inserts-limit">{limit}</p>
       ) : (
         <PaidButton
-          label={part ? 'teamInsertsLookPart' : ready ? 'teamInsertsRefresh' : 'teamInsertsLook'}
+          label={
+            part
+              ? 'teamInsertsLookPart'
+              : cut
+                ? 'teamInsertsContinue'
+                : ready
+                  ? 'teamInsertsRefresh'
+                  : 'teamInsertsLook'
+          }
           values={{ part: today, total: waiting }}
           free={
-            ready
-              ? 'teamInsertsRefreshFree'
-              : waiting > 0
-                ? 'teamInsertsLookFree'
-                : 'teamInsertsGive'
+            cut
+              ? 'jobResume'
+              : ready
+                ? 'teamInsertsRefreshFree'
+                : waiting > 0
+                  ? 'teamInsertsLookFree'
+                  : 'teamInsertsGive'
           }
           price={price}
           missing={missing}
@@ -203,12 +217,17 @@ function Refresh(props: TeamInsertsViewProps) {
 
 function Run({ run, onStop }: { run: TeamInsertsRun; onStop(): void }) {
   const { t } = useI18n();
-  const words = run.sorting
-    ? t('insertsNamingThemes')
-    : t(run.tomorrow ? 'teamInsertsTomorrow' : 'teamInsertsLooking', {
-        done: run.done,
-        total: run.total
-      });
+  const words =
+    run.sorting && !run.waiting
+      ? t('insertsNamingThemes')
+      : t(
+          run.waiting
+            ? 'teamInsertsWaiting'
+            : run.tomorrow
+              ? 'teamInsertsTomorrow'
+              : 'teamInsertsLooking',
+          { done: run.done, total: run.total }
+        );
   return (
     <div className="team-inserts-run">
       <span className="team-inserts-run-copy">

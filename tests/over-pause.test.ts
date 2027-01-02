@@ -40,6 +40,14 @@ describe('overPause', () => {
     }
   });
 
+  it('goes on through what its caller calls a pause', async () => {
+    const read = vi.fn().mockRejectedValueOnce(new TeamApiError('IDEMPOTENCY_CONFLICT', true));
+    read.mockResolvedValue('here');
+    const answer = overPause(read, { pause: () => true });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(answer).resolves.toBe('here');
+  });
+
   it('stops waiting when the person stops', async () => {
     const stop = new AbortController();
     const read = vi.fn().mockRejectedValue(away());

@@ -75,6 +75,17 @@ it('counts the files of the team, and how many of its spaces take them', async (
   expect(screen.getByText('Беруть простори: 5 із 7')).toBeTruthy();
 });
 
+it('counts videos alone without a word of no pictures', async () => {
+  const pack = { ...source('pack'), kind: 'folder' as const, imageCount: 0 };
+  const files = answer(['pack'], { videos: { count: 97, sources: { pack: 97 } } });
+  files.pools.end = { ...files.pools.end, state: 'empty', eligibleCount: 0, sources: [pack] };
+  server.read.mockResolvedValue(files);
+  open();
+  expect(await (await end()).findByText('Відео: 97')).toBeTruthy();
+  expect((await end()).getByText('відео: 97')).toBeTruthy();
+  expect(screen.queryByText(/: 0/u)).toBeNull();
+});
+
 it('says nothing of takers while the head is alone', async () => {
   server.read.mockResolvedValue(answer([], { spaces: 1, taking: 0 }));
   open();

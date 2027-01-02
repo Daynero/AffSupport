@@ -472,6 +472,29 @@ describe('clip-looks: the inserts of a team', () => {
     expect(w.sent('service_space_clip_looks_release')).toHaveLength(0);
   });
 
+  it('asked again after a lost answer are not looked at, counted or paid for again', async () => {
+    for (const [taken, price] of [
+      ['included', 0],
+      ['paid', 2]
+    ] as const) {
+      const { client, calls } = model(described);
+      const options: World = { waiting: [1, 2, 3, 4], taken };
+      const w = world(options, client);
+      await expect(press([1, 2, 3, 4], w.deps, price)).resolves.toMatchObject({ looked: 4, price });
+      // The looks are kept by now, so the database has nothing left to hand out.
+      options.waiting = [];
+      await expect(press([1, 2, 3, 4], w.deps, price)).resolves.toMatchObject({ price: 0 });
+      // And where it still hands them out, the key of a paid job speaks for it.
+      if (taken === 'paid') {
+        options.waiting = [1, 2, 3, 4];
+        await expect(press([1, 2, 3, 4], w.deps, price)).resolves.toMatchObject({ price: 0 });
+      }
+      expect(calls).toHaveLength(1);
+      expect(w.balance()).toBe(100 - price);
+      expect(w.sent('service_crew_looks_take')).toHaveLength(taken === 'paid' ? 2 : 1);
+    }
+  });
+
   it('are not counted when the model is away, or the looks are not kept', async () => {
     const away = world({ waiting: [1], taken: 'included' }, model(() => new Error('down')).client);
     await expect(press([1], away.deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });

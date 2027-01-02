@@ -115,6 +115,60 @@ const show = () =>
     </ToastProvider>
   );
 
+describe('a run the connection cut', () => {
+  const away = Object.assign(new Error('away'), { code: 'TEAM_TRANSPORT_UNAVAILABLE' });
+  const said = () => document.querySelector('.team-inserts-error')?.textContent;
+  const ran = (state: runs.InsertsRunState) =>
+    vi.spyOn(runs, 'useInsertsRun').mockReturnValue(state);
+  const left = (over = {}) => ({
+    ...NOTHING,
+    roots: [folder('a', 'Nature')],
+    clips: 97,
+    waiting: 69,
+    left: 500,
+    changed: true,
+    ...over
+  });
+
+  it('is calm while it waits', async () => {
+    review = left();
+    ran({ run: { done: 28, total: 97, sorting: false, waiting: true }, error: null });
+    show();
+    expect(await screen.findByText('Waiting for the connection · 28 of 97')).toBeTruthy();
+    expect(said()).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+  });
+
+  it('says what became of the work, and goes on by one press', async () => {
+    // The server still holds the space for the run that was cut.
+    const run = { by: null, job: 'mine', done: 28, total: 97, sorting: false, later: false };
+    review = left({ run: { ...run, live: true } });
+    ran({ run: null, error: { copy: null, cause: away, job: 'mine' } });
+    show();
+    await waitFor(() =>
+      expect(said()).toBe('The connection was lost. What is done is kept, the rest is waiting.')
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the price again when the rest is past the month', async () => {
+    review = left({ waiting: 9, left: 0 });
+    vi.spyOn(api, 'readInsertsWork').mockResolvedValue([{ id: 'a', contents: contents(9) }]);
+    ran({ run: null, error: { copy: null, cause: away, job: 'mine' } });
+    show();
+    expect(await screen.findByRole('button', { name: /^Resume · \d/u })).toBeTruthy();
+  });
+
+  it('is silent when nothing was left after all', async () => {
+    review = left({ waiting: 0, changed: false });
+    ran({ run: null, error: { copy: null, cause: away, job: 'mine' } });
+    show();
+    expect(await screen.findByText('Nature')).toBeTruthy();
+    expect(said()).toBeUndefined();
+  });
+});
+
 describe('the team inserts of a space', () => {
   it('has only the way to choose folders while there are none', async () => {
     show();

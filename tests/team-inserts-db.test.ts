@@ -574,6 +574,22 @@ describe('looking within the tariff', () => {
     ]);
   });
 
+  it('hands out nothing, and counts nothing, for a press asked again after its answer was lost', async () => {
+    const emu = await clip('emu.mp4', folders.Cats!, { seen: false });
+    const before = await counted();
+    const left = (await review()).left;
+    expect((await batch(DESIGNER, 'press-lost', [emu.content])).clips).toHaveLength(1);
+    expect(await take(DESIGNER, 'press-lost', [emu.content])).toBe('included');
+    await look([emu.content]);
+    await settle(DESIGNER, 'press-lost', true);
+    expect((await batch(DESIGNER, 'press-lost', [emu.content])).clips).toEqual([]);
+    expect(await counted()).toBe(before + 1);
+    expect((await review()).left).toBe(left - 1);
+    expect(await v('select count(*)::int as v from private.ai_credit_ledger')).toBe(0);
+    await db.root('delete from private.crew_looks where content_id = $1', [emu.content]);
+    await db.root('delete from public.team_materials where name = $1', ['emu.mp4']);
+  });
+
   it('counts a clip once by what is in it, and stops at the limit of the month', async () => {
     const { content } = clips['fox.mp4']!;
     await batch(HEAD, 'press-three', [content]);

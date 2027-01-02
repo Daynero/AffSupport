@@ -43,14 +43,22 @@ function mapOf<T>(store: WeakMap<object, Map<string, T>>, client: object): Map<s
 const SCREEN_TYPES: ReadonlySet<string> = new Set(RESTITCH_SCREEN_MIME_TYPES);
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-/** A folder's pictures in name order — the ones a slot can draw first, then any other picture. */
+/**
+ * What a folder may show for a face, in name order: the pictures a slot can draw, then the videos
+ * the end can take (a folder of videos alone was a bare glyph), then any other picture.
+ */
 export function folderPictures(materials: readonly TeamMaterialSummary[]): string[] {
-  const pictures = materials
-    .filter(material => material.kind === 'file' && material.category === 'image')
+  const files = materials
+    .filter(material => material.kind === 'file')
     .sort((a, b) => byName.compare(a.name, b.name));
+  const pictures = files.filter(material => material.category === 'image');
   const usable = (material: TeamMaterialSummary) =>
     !material.mimeType || SCREEN_TYPES.has(material.mimeType);
-  return [...pictures.filter(usable), ...pictures.filter(material => !usable(material))]
+  return [
+    ...pictures.filter(usable),
+    ...files.filter(material => material.category === 'video'),
+    ...pictures.filter(material => !usable(material))
+  ]
     .slice(0, CANDIDATES)
     .map(material => material.id);
 }

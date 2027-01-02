@@ -2,6 +2,8 @@
  * The clips of the folders a space gives (100), looked at and sorted: one run a space, which goes on
  * when the settings are closed and stops with the page. Every few clips are kept on their own, so
  * nothing that cuts it short loses what was done; what is ready is given to the team on the way.
+ * A short pause of the server is waited out: the very same request is asked again, and the server
+ * knows it by its key, so nothing is looked at or paid for twice.
  *
  * Within the month of the team a batch costs nothing and says so (`price` 0): the server then never
  * takes чарунки for it. What is past the month is paid for by the press that showed the price, or, the
@@ -20,6 +22,7 @@ import {
 import { refreshCredits } from '../../credits/store';
 import type { TranslationKey } from '../../i18n';
 import { mapLimited } from '../../lib/map-limited';
+import { isPause, overPause } from '../../api/over-pause';
 import { askPaid, paidFailure } from '../../studio/ai/paidStep';
 import { studioAttempt } from '../../studio/diagnostics';
 import { teamErrorCodeOf } from '../errors';
@@ -79,9 +82,18 @@ export function withinCells(batches: readonly InsertBatch[], cells: number): Ins
 
 export interface InsertsRunState {
   /** At work in this tab; null when it is not. */
-  run: { done: number; total: number; sorting: boolean } | null;
-  /** Why the last one ended before its end: the shared words for `cause`, or `copy`. */
-  error: { copy: TranslationKey | null; cause: unknown } | null;
+  run: {
+    done: number;
+    total: number;
+    sorting: boolean;
+    /** The server does not answer for the moment: it is asked again by itself. */
+    waiting: boolean;
+  } | null;
+  /**
+   * Why the last one ended before its end: the shared words for `cause`, or `copy`. `job` is of one
+   * the connection cut: the server may still hold the space for it, so it goes on under that name.
+   */
+  error: { copy: TranslationKey | null; cause: unknown; job: string | null } | null;
 }
 
 const IDLE: InsertsRunState = { run: null, error: null };
@@ -117,10 +129,15 @@ export async function stopInserts(teamId: string): Promise<void> {
   await insertsReview.refresh(teamId);
 }
 
-const sortFolder = async (teamId: string, folderId: string, signal: AbortSignal) => {
+const sortFolder = async (
+  teamId: string,
+  folderId: string,
+  signal: AbortSignal,
+  ask: <T>(call: () => Promise<T>) => Promise<T>
+) => {
   let named = -1;
   for (let call = 0; call < SORT_CALLS && !signal.aborted; call += 1) {
-    const { state, sorted, themes } = await sortClips(teamId, folderId);
+    const { state, sorted, themes } = await ask(() => sortClips(teamId, folderId));
     // Naming the themes of a big folder may take a call of its own.
     if (state !== 'more' || (!sorted && themes === named)) return;
     named = themes;
@@ -143,8 +160,8 @@ export async function startInserts(
   working.set(teamId, mine);
   const epoch = privateCacheActorEpoch();
   const here = () => epoch === privateCacheActorEpoch();
-  const job = crypto.randomUUID();
-  const trace = studioAttempt('looks', job, job);
+  const job = states.get(teamId)?.error?.job ?? crypto.randomUUID();
+  const trace = studioAttempt('looks', job);
 
   let done = 0;
   let total = 0;
@@ -155,11 +172,56 @@ export async function startInserts(
   let enough = false;
   let failures = 0;
   let failure: unknown = null;
+  /** The server did not come back in time: nothing more is asked of it. */
+  let lost = false;
+  let asking = 0;
+  let away = 0;
   let given = Date.now();
 
   const tell = () => {
     if (here() && !signal.aborted)
-      put(teamId, { run: { done, total, sorting: sorting > 0 && done >= total }, error: null });
+      put(teamId, {
+        run: {
+          done,
+          total,
+          sorting: sorting > 0 && done >= total,
+          waiting: away > 0 && away === asking
+        },
+        error: null
+      });
+  };
+  /** Asks again through a pause of the server; only for what it knows by its name or key. */
+  const patiently = async <T>(ask: () => Promise<T>): Promise<T> => {
+    let waits = false;
+    const turn = (now: boolean) => {
+      if (waits === now) return;
+      waits = now;
+      away += now ? 1 : -1;
+      tell();
+    };
+    asking += 1;
+    try {
+      return await overPause(ask, {
+        signal,
+        pause: error => {
+          // The answer was lost, not the request: the server is still at it.
+          const still = waits && teamErrorCodeOf(error) === 'IDEMPOTENCY_CONFLICT';
+          if (!still && !isPause(error)) return false;
+          turn(true);
+          trace('uncertain');
+          return true;
+        }
+      });
+    } catch (caught) {
+      if (isPause(caught) && !signal.aborted) {
+        lost = enough = true;
+        failure = caught;
+      }
+      throw caught;
+    } finally {
+      asking -= 1;
+      turn(false);
+    }
   };
   const word = async (state: 'start' | 'run') => {
     const naming = state === 'run' && sorting > 0 && done >= total;
@@ -170,7 +232,9 @@ export async function startInserts(
   };
   const give = async () => {
     given = Date.now();
-    await refreshInserts(teamId);
+    await (lost || signal.aborted
+      ? refreshInserts(teamId)
+      : patiently(() => refreshInserts(teamId)));
     await refreshGivenInserts(teamId);
   };
 
@@ -178,19 +242,23 @@ export async function startInserts(
     if (signal.aborted || enough) return;
     const { folderId, contentIds, price } = batch;
     try {
-      await askPaid(
-        {
-          fn: 'clip-looks',
-          price,
-          body: { op: 'look', teamId, folderId, contentIds, inserts: true },
-          about: null
-        },
-        salt
+      await patiently(() =>
+        askPaid(
+          {
+            fn: 'clip-looks',
+            price,
+            body: { op: 'look', teamId, folderId, contentIds, inserts: true },
+            about: null
+          },
+          salt
+        )
       );
       trace('clips');
       done += contentIds.length;
       tell();
     } catch (caught) {
+      // Stopped by hand while it waited: nothing went wrong.
+      if (signal.aborted) return;
       const code = teamErrorCodeOf(caught);
       // Somebody is having them looked at in the Studio.
       if (code === 'IDEMPOTENCY_CONFLICT') return;
@@ -211,10 +279,10 @@ export async function startInserts(
   tell();
   let words: ReturnType<typeof setInterval> | undefined;
   try {
-    await word('start');
+    await patiently(() => word('start'));
     // A word that is lost is said again: the server waits for three of them.
     words = setInterval(() => void word('run').catch(() => undefined), WORD_EVERY_MS);
-    const work = signal.aborted ? [] : await readInsertsWork(teamId);
+    const work = signal.aborted ? [] : await patiently(() => readInsertsWork(teamId));
     const every = insertBatches(work, left);
     const asked = every.filter(
       ({ price, contentIds }) => !price || !of || contentIds.every(id => of.has(id))
@@ -226,11 +294,11 @@ export async function startInserts(
     await mapLimited(work, FOLDERS_AT_ONCE, async folder => {
       const own = batches.filter(({ folderId }) => folderId === folder.id);
       await mapLimited(own, LOOKS_AT_ONCE, batch => look(batch));
-      if (signal.aborted) return;
+      if (signal.aborted || lost) return;
       sorting += 1;
       tell();
-      await sortFolder(teamId, folder.id, signal).catch(caught => {
-        failure ??= caught;
+      await sortFolder(teamId, folder.id, signal, patiently).catch(caught => {
+        if (!signal.aborted) failure ??= caught;
       });
       sorting -= 1;
       if (!signal.aborted && Date.now() - given > GIVE_EVERY_MS)
@@ -238,7 +306,7 @@ export async function startInserts(
     });
     trace('results');
   } catch (caught) {
-    failure ??= caught;
+    if (!signal.aborted) failure ??= caught;
   }
   clearInterval(words);
   try {
@@ -258,5 +326,8 @@ export async function startInserts(
   if (cells) void refreshCredits();
   await insertsReview.refresh(teamId);
   const { copy } = paidFailure(teamErrorCodeOf(failure));
-  put(teamId, { run: null, error: failure ? { copy, cause: failure } : null });
+  put(teamId, {
+    run: null,
+    error: failure ? { copy, cause: failure, job: isPause(failure) ? job : null } : null
+  });
 }

@@ -129,16 +129,19 @@ export function CrewRestitch({ home, client }: { home: string; client: CrewResti
             {(['start', 'end'] as const).map(slot => {
               const { sources, eligibleCount: images } = files.pools[slot];
               const videos = slot === 'end' ? files.videos.count : 0;
+              const counted = images
+                ? t(videos ? 'crewRestitchCountVideos' : 'crewRestitchCount', { images, videos })
+                : videos
+                  ? t('crewRestitchVideos', { videos })
+                  : null;
               const name = t(slot === 'start' ? 'teamRestitchPartStart' : 'teamRestitchPartEnd');
               return (
                 <section key={slot} className="crew-restitch-part" aria-label={name}>
                   <div className="crew-restitch-head">
                     <h3>{name}</h3>
-                    {sources.length > 0 && (
+                    {sources.length > 0 && counted && (
                       <p className="crew-restitch-count" role="status">
-                        {videos > 0
-                          ? t('crewRestitchCountVideos', { images, videos })
-                          : t('crewRestitchCount', { images })}
+                        {counted}
                       </p>
                     )}
                   </div>

@@ -45,9 +45,12 @@ export function useRestitchClips({
       for (const source of pool?.sources ?? []) {
         if (!source.materialId) continue;
         // A video end shows one of its videos (086); a picture slot, one of its pictures.
+        // A folder's face is a picture while it has one, so for a video only a folder of videos is asked.
         if (videoEnd) {
-          if (source.kind !== 'file' || !videos?.sources[source.materialId]) continue;
+          if (!videos?.sources[source.materialId]) continue;
+          if (source.kind === 'folder' && source.imageCount > 0) continue;
         } else if (source.availability !== 'available') continue;
+        else if (source.kind === 'folder' && source.imageCount === 0) continue;
         const face =
           source.kind === 'file'
             ? ready
@@ -88,12 +91,14 @@ export function useRestitchClips({
       return { ...clip, image: face ? tile(face) : null, pending: !read };
     }
     const faces = (listing?.pools[slot].sources ?? []).flatMap(
-      ({ materialId, kind, availability }) => {
+      ({ materialId, kind, availability, imageCount }) => {
         // Who does not count the videos is still not shown one as a picture.
         if (!materialId || (!videoEnd && availability !== 'available')) return [];
         const holdsVideo = Boolean(videos?.sources[materialId]);
         if (kind === 'folder')
-          return videoEnd ? [] : [folderCoverFor ? folderCoverFor(materialId) : null];
+          return (videoEnd ? holdsVideo && imageCount === 0 : imageCount > 0)
+            ? [folderCoverFor ? folderCoverFor(materialId) : null]
+            : [];
         return holdsVideo === videoEnd ? [thumbnailFor?.(materialId) ?? null] : [];
       }
     );

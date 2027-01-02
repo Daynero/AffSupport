@@ -9,7 +9,7 @@
 /** Waits before a read is asked again: about forty seconds in all. */
 export const OVER_PAUSE_STEPS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 12_000, 12_000];
 
-const isPause = (error: unknown) =>
+export const isPause = (error: unknown) =>
   (error as { code?: unknown } | null)?.code === 'TEAM_TRANSPORT_UNAVAILABLE';
 
 const wait = (ms: number, signal?: AbortSignal) =>
@@ -20,14 +20,23 @@ const wait = (ms: number, signal?: AbortSignal) =>
 
 export async function overPause<T>(
   read: () => Promise<T>,
-  { signal, steps = OVER_PAUSE_STEPS_MS }: { signal?: AbortSignal; steps?: readonly number[] } = {}
+  {
+    signal,
+    steps = OVER_PAUSE_STEPS_MS,
+    pause = isPause
+  }: {
+    signal?: AbortSignal;
+    steps?: readonly number[];
+    /** Whether the read is asked again after this error. */
+    pause?: (error: unknown) => boolean;
+  } = {}
 ): Promise<T> {
   for (let tries = 0; ; tries += 1) {
     try {
       return await read();
     } catch (error) {
       const ms = steps[tries];
-      if (ms === undefined || !isPause(error) || signal?.aborted) throw error;
+      if (ms === undefined || signal?.aborted || !pause(error)) throw error;
       await wait(ms, signal);
     }
   }

@@ -67,9 +67,47 @@ describe('a slot’s pool', () => {
     expect(screen.getByRole('status').textContent).toContain('4 pictures in the selection pool');
     expect(screen.getByRole('status').textContent).toContain('2 files skipped.');
     expect(screen.getByText('Finals')).toBeTruthy();
-    expect(screen.getByText(/4 images/).textContent).toContain(
-      '1 by format, 0 by size, 1 animated'
-    );
+    expect(screen.getByText(/4 images/).textContent).toContain('skipped: 1 by format, 1 animated');
+    expect(screen.queryByText(/0 by size/)).toBeNull();
+  });
+
+  describe('a folder of videos', () => {
+    const clips = source({
+      materialId: 'm-clips',
+      imageCount: 0,
+      skipped: { format: 97, size: 0, animated: 0 }
+    });
+    const videos = { count: 97, sources: { 'm-clips': 97 } };
+    const shown = (slot: 'start' | 'end', over = {}) => {
+      renderPool({
+        slot,
+        videos,
+        counted: false,
+        folderCoverFor: () => 'blob:frame',
+        pool: pool({ state: 'empty', eligibleCount: 0, sources: [{ ...clips, ...over }] })
+      });
+      return document.querySelector('.team-restitch-tile')!;
+    };
+    const badge = () => document.querySelector('.team-restitch-tile-count')?.textContent;
+
+    it('counts on the end what is taken of it, names no zero, and has a face', () => {
+      const tile = shown('end');
+      expect(badge()).toBe('97');
+      expect(tile.querySelector('small')?.textContent).toBe('97 videos');
+      expect(tile.querySelector('img')?.getAttribute('src')).toBe('blob:frame');
+    });
+
+    it('counts pictures and videos together', () => {
+      const tile = shown('end', { imageCount: 3 });
+      expect(badge()).toBe('100');
+      expect(tile.querySelector('small')?.textContent).toBe('3 images · 97 videos');
+    });
+
+    it('gives nothing to the start, and says so without a zero', () => {
+      const tile = shown('start');
+      expect(badge()).toBeUndefined();
+      expect(tile.querySelector('small')?.textContent).toBe('no pictures · skipped: 97 by format');
+    });
   });
 
   it('names each unavailable source by what happened to it', () => {

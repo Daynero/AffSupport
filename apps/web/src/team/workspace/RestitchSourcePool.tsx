@@ -151,14 +151,37 @@ export function RestitchSourcePool({
   const { push } = useToasts();
   const [pickingFolder, setPickingFolder] = useState(false);
   const current = pool.sources.map(inputOf);
+  // A video is only ever taken for the end: the same folder on the start gives its pictures.
   const videosHere = (source: RestitchSource) =>
-    (source.materialId ? videos?.sources[source.materialId] : 0) ?? 0;
+    (slot === 'end' && source.materialId ? videos?.sources[source.materialId] : 0) ?? 0;
   // The server counts a video as a picture it could not use (format); on the end's slot those
   // are the pool's videos, so they are neither a warning nor a skipped file (086).
   const formatSkipped = (source: RestitchSource) =>
-    Math.max(0, source.skipped.format - (slot === 'end' ? videosHere(source) : 0));
-  const asVideo = (source: RestitchSource) =>
-    slot === 'end' && source.kind === 'file' && videosHere(source) > 0;
+    Math.max(0, source.skipped.format - videosHere(source));
+  const asVideo = (source: RestitchSource) => source.kind === 'file' && videosHere(source) > 0;
+  /** What a source gives, in words: only what it has any of. */
+  const contentsOf = (source: RestitchSource) => {
+    const folder = source.kind === 'folder';
+    const count = videosHere(source);
+    const skips = [
+      [formatSkipped(source), 'teamRestitchSkippedFormat'],
+      [source.skipped.size, 'teamRestitchSkippedSize'],
+      [source.skipped.animated, 'teamRestitchSkippedAnimated']
+    ] as const;
+    const skippedHere = skips.flatMap(([n, key]) => (n > 0 ? [t(key, { count: n })] : []));
+    return [
+      folder &&
+        (source.imageCount > 0
+          ? t('productCatalogImagesInFolder', { count: source.imageCount })
+          : count === 0 && t('teamRestitchFolderNone')),
+      count > 0 && t('teamRestitchSourceVideos', { count }),
+      (folder || count > 0) &&
+        skippedHere.length > 0 &&
+        t('teamRestitchSourceSkipped', { what: skippedHere.join(', ') })
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  };
   const unavailable = pool.sources.filter(
     source =>
       source.availability !== 'available' &&
@@ -190,7 +213,8 @@ export function RestitchSourcePool({
     pool.state === 'partial' &&
       unavailable > 0 &&
       t('teamRestitchPoolPartial', { count: unavailable }),
-    skipped > 0 && t('teamRestitchPoolSkipped', { count: skipped }),
+    // Each tile says what it left out; the sum goes with the other sums.
+    counted && skipped > 0 && t('teamRestitchPoolSkipped', { count: skipped }),
     overlap && t('teamRestitchPoolOverlap'),
     pool.overLimit && t('teamRestitchPoolOverLimit')
   ].filter(problem => typeof problem === 'string');
@@ -224,8 +248,8 @@ export function RestitchSourcePool({
                 source.availability === 'unsupported' && asVideo(source)
                   ? null
                   : availabilityKey(source.availability, storage);
-              const skippedHere =
-                formatSkipped(source) + source.skipped.size + source.skipped.animated;
+              const contents = contentsOf(source);
+              const gives = source.imageCount + videosHere(source);
               const usable =
                 Boolean(source.materialId) &&
                 (source.availability === 'available' || asVideo(source));
@@ -258,9 +282,9 @@ export function RestitchSourcePool({
                       ) : (
                         <Image size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
                       )}
-                      {source.kind === 'folder' && !reason && (
+                      {source.kind === 'folder' && !reason && gives > 0 && (
                         <span className="team-restitch-tile-count" aria-hidden="true">
-                          {source.imageCount}
+                          {gives}
                         </span>
                       )}
                     </>
@@ -277,20 +301,7 @@ export function RestitchSourcePool({
                       {t(reason)}
                     </Badge>
                   ) : (
-                    (source.kind === 'folder' || videosHere(source) > 0) && (
-                      <small>
-                        {source.kind === 'folder' &&
-                          t('productCatalogImagesInFolder', { count: source.imageCount })}
-                        {videosHere(source) > 0 &&
-                          `${source.kind === 'folder' ? ' · ' : ''}${t('teamRestitchSourceVideos', { count: videosHere(source) })}`}
-                        {skippedHere > 0 &&
-                          ` · ${t('teamRestitchSourceSkipped', {
-                            format: formatSkipped(source),
-                            size: source.skipped.size,
-                            animated: source.skipped.animated
-                          })}`}
-                      </small>
-                    )
+                    contents && <small>{contents}</small>
                   )}
                   {editable && (
                     <IconButton

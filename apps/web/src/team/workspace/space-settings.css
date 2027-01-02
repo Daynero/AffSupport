@@ -328,6 +328,9 @@
   padding: 0;
   list-style: none;
 }
+.team-space-settings .team-restitch-pool > .team-inline-note + .team-restitch-tiles {
+  margin-top: var(--space-3);
+}
 .team-space-settings .team-restitch-tile {
   position: relative;
   display: grid;
