@@ -56,7 +56,7 @@ it('sees a task, the quick launch and the short address of the settings', () => 
   const task = buildTeamRoute({ spaceId: SPACE, section: 'tasks', query: { taskId: SPACE } });
   const quick = buildTeamRoute({ spaceId: SPACE, section: 'launches', query: { quick: true } });
   const short = `/team/${SPACE}/settings`;
-  expect(parseTeamRoute(short)?.query.settings).toBe(true);
+  expect(parseTeamRoute(short)).toMatchObject({ query: { settings: true } });
   expect([task, quick, short].map(windowInAddress)).toEqual([true, true, true]);
 });
 
