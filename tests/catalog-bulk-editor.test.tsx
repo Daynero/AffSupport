@@ -636,6 +636,7 @@ describe('how many products, for several catalogs at once', () => {
     await choose('1–5 new products', 'Turn on');
     await choose('How many products to add', 'My number');
     const field = screen.getByRole('textbox', { name: 'Number of products' });
+    expect(screen.getByText(/^A whole number from 1 to [\d,]+\.$/u)).toBeTruthy();
     const apply = screen.getByRole('button', { name: /^Save for/ });
     // Not typed yet: nothing to save.
     expect(apply).toHaveProperty('disabled', true);

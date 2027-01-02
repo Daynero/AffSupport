@@ -202,6 +202,33 @@ describe('the people of a team', () => {
     );
   });
 
+  it('take any whole number, and are offered no more than a plan can have', async () => {
+    const server = crewServer(places());
+    show(server);
+    const user = userEvent.setup();
+    const ask = async (gb: string) => {
+      await user.click((await row('Bob')).getByRole('button', { name: /^Storage: Bob/u }));
+      await user.clear(screen.getByRole('textbox', { name: 'Storage: Bob' }));
+      await user.type(screen.getByRole('textbox', { name: 'Storage: Bob' }), `${gb}{Enter}`);
+    };
+    await ask('23');
+    await waitFor(() => expect(server.calls).toEqual([['set', HOME, 'c', { gb: 23 }]]));
+    // 23 of their own, 37 free, and the 10 000 a plan can have beside what its four people bring.
+    for (const gb of ['999999', '12345678']) {
+      await ask(gb);
+      const bob = await row('Bob');
+      expect(bob.getByText(/^The most you can give is 10,060\sGB\.$/u)).toBeTruthy();
+      expect(bob.queryByRole('button', { name: /^Buy/u })).toBeNull();
+    }
+    await ask('10060');
+    expect((await row('Bob')).getByRole('button', { name: /^Buy 10,000\sGB$/u })).toBeTruthy();
+    expect((await row('Bob')).getByText(/37\sGB free\. No extra charge\./u)).toBeTruthy();
+    (await row('Bob')).getByRole('button', { name: /^Buy/u }).focus();
+    await user.keyboard('{Escape}');
+    await ask('23');
+    expect(server.calls).toHaveLength(1);
+  });
+
   it('are offered nothing for nothing where the plan is a bought one', async () => {
     const server = crewServer(places(), { pool: { gb: 90, people: 3 }, stays: false });
     show(server);
@@ -278,6 +305,46 @@ describe('a person added to the team', () => {
     await waitFor(() => expect(server.calls).toEqual([['add', HOME, 'new@example.com', 25]]));
   });
 
+  it('gets the GB typed for them, between two steps too, and no more than a plan can have', async () => {
+    const server = crewServer(places());
+    show(server);
+    const email = await form();
+    await userEvent.type(email, 'new@example.com');
+    const size = () =>
+      within(screen.getByRole('form', { name: 'Add a person' })).getAllByRole('textbox')[1]!;
+    await userEvent.clear(size());
+    await userEvent.type(size(), '999999');
+    await userEvent.click(email);
+    expect(screen.getByText(/^The most you can give is 10,030\sGB\.$/u)).toBeTruthy();
+    await userEvent.type(email, '{Enter}');
+    expect(server.calls).toEqual([]);
+    await userEvent.clear(size());
+    await userEvent.type(size(), '17');
+    await userEvent.click(email);
+    expect(size()).toHaveProperty('value', '17');
+    await userEvent.click(screen.getByRole('button', { name: 'Copy the link' }));
+    await waitFor(() => expect(server.calls).toEqual([['add', HOME, 'new@example.com', 17]]));
+  });
+
+  it('who is invited already gets the same link again, and nothing is bought', async () => {
+    const late = crewPlace(ASK, { state: 'waits', email: 'late@example.com', person: '' });
+    const server = crewServer([...places(), late], { pool: { gb: 120, people: 4 } });
+    show(server);
+    const email = await form();
+    await userEvent.type(email, 'lat');
+    expect(screen.getByText(/^The team has no free seats\./u)).toBeTruthy();
+    await userEvent.clear(email);
+    await userEvent.type(email, ' LATE@example.com ');
+    expect(screen.getByText('This person is already invited.')).toBeTruthy();
+    const add = within(screen.getByRole('form', { name: 'Add a person' }));
+    await userEvent.click(add.getByRole('button', { name: 'Copy the link' }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining(`/join?place=${ASK}`))
+    );
+    expect(server.calls).toEqual([]);
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+  });
+
   it('shows the link itself when the browser does not let it be copied', async () => {
     writeText.mockRejectedValue(new Error('denied'));
     show(crewServer(places()));
@@ -290,7 +357,11 @@ describe('a person added to the team', () => {
     const server = crewServer(places(), { pool: { gb: 90, people: 3 } });
     show(server);
     await userEvent.type(await form(), 'new@example.com');
-    expect(screen.getByText('The team has no free seats.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        /^The team has no free seats\. A seat and 30\sGB will be added\. No extra charge\.$/u
+      )
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Copy the link' })).toBeNull();
     press('Buy a seat and copy the link');
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce());

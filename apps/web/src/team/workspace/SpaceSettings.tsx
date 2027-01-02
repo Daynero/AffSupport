@@ -172,14 +172,12 @@ export function SpaceSettings({
   const { t } = useI18n();
   const { activeTeam, notifyStateChanged, refreshTeams, replaceTeams, teams } = useTeam();
   const [revision, setRevision] = useState(0);
-  // An unsaved update default or a running picture upload keeps the reader in the Catalog tab
-  // until they say to leave it: a click elsewhere should not cost either silently.
-  const [catalogDraft, setCatalogDraft] = useState({ dirty: false, saving: false });
+  // An unsaved default or a running picture upload keeps the reader in the Catalog or the re-stitch
+  // tab until they say to leave it: a click elsewhere should not cost either silently.
+  const [draft, setDraft] = useState({ dirty: false, saving: false });
   const allowLeave = useCallback(
-    () =>
-      !catalogDraft.saving &&
-      (!catalogDraft.dirty || window.confirm(t('catalogUpdaterDiscardDraft'))),
-    [catalogDraft, t]
+    () => !draft.saving && (!draft.dirty || window.confirm(t('catalogUpdaterDiscardDraft'))),
+    [draft, t]
   );
   // The re-stitch tab draws only what it has read (owner 2026-12-07); reading it as the settings
   // open means the tab usually has it by the time it is picked.
@@ -385,9 +383,11 @@ export function SpaceSettings({
             teamId={teamId}
             client={client}
             readRow={readRestitchRow}
+            onDraftChange={setDraft}
             onManageCrew={
               keepsInserts
                 ? () => {
+                    if (!allowLeave()) return;
                     setTab('inserts');
                     onTabChange?.('inserts');
                   }
@@ -401,7 +401,7 @@ export function SpaceSettings({
             key={teamId}
             teamId={teamId}
             client={client}
-            onDraftChange={setCatalogDraft}
+            onDraftChange={setDraft}
           />
         )}
 

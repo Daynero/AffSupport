@@ -165,6 +165,9 @@ describe('the link of an invitation into a team', () => {
     expect(signOut).toHaveBeenCalledOnce();
     expect(takeAccountChoice()).toBe(true);
     expect(location.search).toBe(`?place=${PLACE}`);
+    // Or it is not for them at all, and their own Soty is a press away.
+    await userEvent.click(screen.getByRole('button', { name: 'To my Soty' }));
+    expect(location.pathname).toBe('/team');
   });
 
   it.each([false, true])('says that it is over (signed in: %s)', async signedIn => {

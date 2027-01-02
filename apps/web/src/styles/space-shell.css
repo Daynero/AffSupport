@@ -221,12 +221,10 @@
   opacity: 1;
   transform: none;
 }
-/* The space is in a team. Read after the header is drawn, so it stands where nothing follows it,
-   and it goes before the name gives up a letter. */
+/* The space is in a team. Read after the header is drawn, so it stands where nothing follows it.
+   Whole or not at all: a long name gives way to it. */
 .team-space-shell-crew {
-  flex: 0 9999 auto;
-  min-width: 0;
-  overflow: hidden;
+  flex: none;
   animation: ui-fade-in var(--motion-base) var(--ease-fade) both;
 }
 @media (max-width: 1024px) {
@@ -443,8 +441,9 @@
   .team-space-shell-header {
     flex-wrap: nowrap;
   }
-  /* The space's name gives way last: chips are status, the name is where you are. */
+  /* A long name gives way first, down to this much of it; only then the chips do. */
   .team-space-shell-header > .team-space-shell-identity {
+    flex-shrink: 9999;
     min-width: min(14rem, 40%);
   }
 }

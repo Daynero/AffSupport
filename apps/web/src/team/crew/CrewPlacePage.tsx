@@ -135,6 +135,9 @@ function CrewPlace({ signedIn }: { signedIn: boolean }) {
           >
             {t('teamInvitationChangeAccount')}
           </Button>
+          <Button variant="ghost" onClick={() => navigateTo('/team')}>
+            {t('crewPlaceMine')}
+          </Button>
         </>
       );
     return (

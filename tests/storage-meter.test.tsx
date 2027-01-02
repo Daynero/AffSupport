@@ -165,6 +165,10 @@ describe('StorageMeter', () => {
     expect(container.querySelector('.ui-storage-meter')!.className).toContain('is-compact');
     const css = readFileSync('apps/web/src/styles/storage-meter.css', 'utf8');
     expect(css).toMatch(/\.ui-storage-meter\.is-compact \.ui-storage-meter-legend \{[^}]*grid/u);
+    // Columns are as many as hold a whole name: two fixed ones cut «Free» in a narrow card.
+    expect(css).toMatch(
+      /is-compact \.ui-storage-meter-legend \{[^}]*auto-fit, minmax\(min\(12rem/u
+    );
   });
 
   it('draws every category from a token both themes define', () => {

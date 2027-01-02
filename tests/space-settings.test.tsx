@@ -21,6 +21,27 @@ vi.mock('../apps/web/src/api/space-storage', async importOriginal => {
   });
 });
 
+const restitchRow = vi.hoisted(() => ({
+  operation: 'restitch' as const,
+  startImageIds: [],
+  endImageIds: [],
+  fitMode: 'contain' as const,
+  finalDurationMode: 'random-30-40' as const,
+  customFinalDurationSeconds: 2700,
+  startEnabled: true,
+  endEnabled: true,
+  startDurationMode: 'one-frame' as const,
+  customStartDurationMs: 100,
+  sourceMode: 'drive' as const,
+  configured: true,
+  updatedAt: '2026-10-08T00:00:00.000Z',
+  updatedBy: 'someone'
+}));
+vi.mock('../apps/web/src/team/workspace/restitch/restitch-row', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  readRestitchRow: async () => restitchRow
+}));
+
 const STORAGE_KEY = 'wishly.active-team.v1';
 
 afterEach(() => {
@@ -77,6 +98,37 @@ describe('space settings surface', () => {
       expect(client.setProductCatalogSettings).not.toHaveBeenCalled();
     }
   );
+
+  it('asks before it drops a re-stitch that was changed and not saved', async () => {
+    const team = makeTeam({ role: 'owner', permissions: DEFAULT_ROLE_PERMISSIONS.owner });
+    const client = Object.assign(makeClient({ listTeams: vi.fn().mockResolvedValue([team]) }), {
+      getRestitchDefaults: vi.fn().mockResolvedValue(restitchRow),
+      setRestitchDefaults: vi.fn().mockResolvedValue({ ...restitchRow, startEnabled: false })
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    window.history.replaceState(null, '', `/team/${team.id}?settings=1&tab=restitch`);
+    const user = userEvent.setup();
+    renderEnteredSpace(client, team.id);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Space settings' }));
+    const start = () => dialog.findByRole('switch', { name: 'Picture at the start' });
+    const isOn = (one: HTMLElement) => one.getAttribute('aria-checked') === 'true';
+    await user.click(await start());
+    expect(isOn(await start())).toBe(false);
+    await user.click(dialog.getByRole('tab', { name: 'General' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(isOn(await start())).toBe(false);
+    await user.click(dialog.getByRole('button', { name: 'Back to space' }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(isOn(await start())).toBe(false);
+    // Saved, there is nothing to ask about.
+    await user.click(dialog.getByRole('button', { name: /^Save/u }));
+    await waitFor(() => expect(client.setRestitchDefaults).toHaveBeenCalledTimes(1));
+    await waitFor(async () => {
+      await user.click(dialog.getByRole('tab', { name: 'General' }));
+      expect(dialog.queryByRole('switch', { name: 'Picture at the start' })).toBeNull();
+    });
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
 
   it('names whose settings these are, and the gear at the name opens them (092, W4)', async () => {
     const team = makeTeam({ role: 'owner', permissions: DEFAULT_ROLE_PERMISSIONS.owner });

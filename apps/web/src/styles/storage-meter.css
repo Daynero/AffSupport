@@ -181,9 +181,10 @@ button.ui-storage-meter-item.is-selected {
 .ui-storage-meter.is-compact .ui-storage-meter-track {
   height: var(--space-2);
 }
+/* As many columns as hold a whole name and its size; in a narrow card that is one. */
 .ui-storage-meter.is-compact .ui-storage-meter-legend {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
 }
 .ui-storage-meter.is-compact .ui-storage-meter-item {
   width: 100%;

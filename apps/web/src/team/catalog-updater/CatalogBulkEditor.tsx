@@ -704,22 +704,24 @@ export function CatalogBulkEditor({
                     }}
                   />
                   {growChoice === 'exact' && (
-                    <Input
-                      aria-label={t('catalogGrowCountNumber')}
-                      width="narrow"
-                      inputMode="numeric"
-                      disabled={locked}
-                      placeholder={t('catalogGrowCountNumber')}
-                      value={draft.growCount ? String(draft.growCount) : ''}
-                      onChange={event => {
-                        resetResults();
-                        const raw = clampedGrowCountText(event.target.value, countMax.max);
-                        setDraft(current => ({
-                          ...current,
-                          growCount: raw === '' ? 0 : Number(raw)
-                        }));
-                      }}
-                    />
+                    <FormField help={t('productCatalogCountInvalid', { max: countMax.text })}>
+                      <Input
+                        aria-label={t('catalogGrowCountNumber')}
+                        width="narrow"
+                        inputMode="numeric"
+                        disabled={locked}
+                        placeholder={t('catalogGrowCountNumber')}
+                        value={draft.growCount ? String(draft.growCount) : ''}
+                        onChange={event => {
+                          resetResults();
+                          const raw = clampedGrowCountText(event.target.value, countMax.max);
+                          setDraft(current => ({
+                            ...current,
+                            growCount: raw === '' ? 0 : Number(raw)
+                          }));
+                        }}
+                      />
+                    </FormField>
                   )}
                 </div>
               )}

@@ -4950,6 +4950,10 @@
   align-items: center;
   gap: var(--space-2);
 }
+/* The fact is cut short before the action is, or the action lies over what follows it. */
+.team-agent-link > * + * {
+  flex: none;
+}
 /* The power panel's offline line: the sentence, then the way out, centred like the sentence. */
 .power-readout-action {
   display: flex;

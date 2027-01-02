@@ -6,10 +6,9 @@ import { Button, Collapse, Input, InputNumber, Modal } from '../../components/ui
 import { ownEscape } from '../../lib/own-escape';
 import { teamErrorMessageFor } from '../errors';
 import { usePoolWords } from '../pool/usePoolWords';
-import { GB_STEP, missingGb } from './useCrewPeople';
+import { GB_STEP, missingGb, mostGb } from './useCrewPeople';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
-const MOST_GB = 100_000;
 const MOST_MEMBERS = 1000;
 
 function useEmail(first: string, ownEmail: string | null) {
@@ -68,6 +67,7 @@ export function AddPerson({
   ownEmail,
   offer,
   onAdd,
+  onCopy,
   onCancel
 }: {
   people: CrewLead;
@@ -76,6 +76,8 @@ export function AddPerson({
   offer(label: string, added: Partial<CrewAmount>): ReactNode;
   /** Adds to the plan what it lacks, writes the invitation down and copies its link. */
   onAdd(email: string, gb: number, lacking: Partial<CrewAmount> | null): Promise<void>;
+  /** Copies the link of somebody who is invited already. */
+  onCopy(id: string): Promise<void>;
   onCancel(): void;
 }) {
   const { t, gb: gbText } = usePoolWords();
@@ -85,8 +87,15 @@ export function AddPerson({
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<unknown>(null);
   const { free } = people;
-  const noSeat = free !== null && free.people < 1;
-  const missing = free && !noSeat ? missingGb(free.gb, gb) : 0;
+  const typed = field.email.trim().toLowerCase();
+  // The same address is the same place: there is nothing to buy for it, only its link to send again.
+  const asked = people.places.find(
+    place => place.state === 'waits' && place.email.toLowerCase() === typed
+  );
+  const noSeat = !asked && free !== null && free.people < 1;
+  const most = mostGb(people, 0, noSeat ? 1 : 0);
+  const tooMuch = !asked && free !== null && gb > most;
+  const missing = free && !asked && !noSeat ? missingGb(free.gb, gb) : 0;
   const lacking: Partial<CrewAmount> | null = noSeat
     ? { people: 1, gb: Math.max(people.personGb, missingGb(free.gb, gb)) }
     : missing > 0
@@ -94,13 +103,25 @@ export function AddPerson({
       : null;
   // A plan without a price gets it on the same press.
   const stuck = lacking !== null && !people.stays;
+  const lacks = noSeat
+    ? t('crewNoSeats')
+    : t('crewFree', { gb: gbText(Math.max(0, free?.gb ?? 0)) });
+  const said = asked
+    ? t('crewAsked')
+    : tooMuch
+      ? t('crewMostGb', { gb: gbText(most) })
+      : !lacking || stuck
+        ? lacks
+        : noSeat
+          ? `${lacks} ${t('crewSeatAdds', { gb: gbText(lacking.gb ?? 0) })} ${t('crewNoCharge')}`
+          : `${lacks}. ${t('crewNoCharge')}`;
   const send = async () => {
     const to = field.check();
-    if (!to || stuck) return;
+    if (!to || stuck || tooMuch) return;
     setSending(true);
     setRefused(null);
     try {
-      await onAdd(to, gb, lacking);
+      await (asked ? onCopy(asked.id) : onAdd(to, gb, lacking));
     } catch (error) {
       setRefused(error);
     }
@@ -128,19 +149,20 @@ export function AddPerson({
             stepDownLabel={t('crewStorageLess', { name: t('crewAddPerson') })}
             stepUpLabel={t('crewStorageMore', { name: t('crewAddPerson') })}
             min={0}
-            max={MOST_GB}
             step={GB_STEP}
-            value={gb}
+            exact
+            invalid={tooMuch}
+            disabled={asked !== undefined}
+            value={asked?.gb ?? gb}
             onChange={value => setGb(Number.isFinite(value) ? value : 0)}
           />
         </div>
       )}
-      <Collapse open={lacking !== null} className="crew-add-lack">
+      <Collapse open={asked !== undefined || tooMuch || lacking !== null} className="crew-add-lack">
         <div className="crew-person-lack" role="status">
-          <span>
-            {noSeat ? t('crewNoSeats') : t('crewFree', { gb: gbText(Math.max(0, free?.gb ?? 0)) })}
-          </span>
+          <span>{said}</span>
           {stuck &&
+            !tooMuch &&
             offer(
               noSeat ? t('crewBuySeat') : t('crewBuyStorage', { gb: gbText(missing) }),
               lacking
@@ -156,7 +178,7 @@ export function AddPerson({
         <Button
           type="submit"
           loading={sending}
-          disabled={stuck || !field.email.trim()}
+          disabled={stuck || tooMuch || !field.email.trim()}
           leading={<Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
         >
           {!lacking || stuck

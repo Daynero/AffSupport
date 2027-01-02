@@ -58,6 +58,7 @@ export function StitchPlan({ teamId, ask, onAsk, onReady, settings, onSettings }
     push({ tone: 'error', text: teamErrorMessageFor(error, t, activeTeam?.storageBackend) })
   );
   const [readFailed, setFailed] = useState(false);
+  const [draft, setDraft] = useState({ dirty: false, saving: false });
   const known = read !== null && levels !== undefined;
   const failed = !known && (readFailed || levelsFailed);
   const load = useCallback(() => {
@@ -116,6 +117,8 @@ export function StitchPlan({ teamId, ask, onAsk, onReady, settings, onSettings }
       <Modal
         open={settings}
         onClose={() => {
+          if (draft.saving || (draft.dirty && !window.confirm(t('catalogUpdaterDiscardDraft'))))
+            return;
           onSettings(false);
           // What was changed there is what is stitched with; a length set here was of the old one.
           onAsk({ duration: null });
@@ -126,7 +129,12 @@ export function StitchPlan({ teamId, ask, onAsk, onReady, settings, onSettings }
         closeOnBackdrop={false}
         className="studio-stitch-settings"
       >
-        <RestitchDefaultsSection teamId={teamId} client={teamApi} readRow={readRestitchRow} />
+        <RestitchDefaultsSection
+          teamId={teamId}
+          client={teamApi}
+          readRow={readRestitchRow}
+          onDraftChange={setDraft}
+        />
       </Modal>
     </div>
   );

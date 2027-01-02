@@ -19,13 +19,14 @@ import {
 } from '../../components/ui/index';
 import { useBillingOpen } from '../../lib/billing-open';
 import { navigateTo } from '../../lib/navigation';
+import { ownEscape } from '../../lib/own-escape';
 import { MemberRowMenu } from '../members/MemberList';
 import { usePoolWords } from '../pool/usePoolWords';
 import { useStorageWords } from '../storage/useSpaceStorage';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { AddPerson, EmailDialog, MembersDialog } from './CrewPlaceForms';
 import { copyWhenReady, crewPlaceLink } from './place-link';
-import { missingGb, stepDown, stepUp, type useCrewPeople } from './useCrewPeople';
+import { missingGb, mostGb, stepDown, stepUp, type useCrewPeople } from './useCrewPeople';
 
 /** From here a list is searched rather than looked through. */
 const LONG_LIST = 10;
@@ -199,11 +200,14 @@ export function CrewPeople({
     const missing = short(place);
     const to = wants?.id === place.id ? wants.gb : missing ? had + missing : null;
     if (to === null || to <= had || !free) return null;
+    const most = mostGb(people, had);
+    if (to > most) return <span>{t('crewMostGb', { gb: gb(most) })}</span>;
     const more = missingGb(room, to - had);
     return (
       <>
         <span>
           {missing ? t('crewShort', { gb: gb(missing) }) : t('crewFree', { gb: gb(room) })}
+          {more > 0 && people.stays && `. ${t('crewNoCharge')}`}
         </span>
         {more === 0 ? (
           <Button size="sm" onClick={() => give(place, to)}>
@@ -249,6 +253,10 @@ export function CrewPeople({
           ownEmail={ownEmail}
           offer={offer}
           onCancel={() => setAdding(false)}
+          onCopy={async id => {
+            await copy(id);
+            setAdding(false);
+          }}
           onAdd={async (email, size, lacking) => {
             let bought = true;
             const add = async () => {
@@ -296,6 +304,7 @@ export function CrewPeople({
             name={nameOf(place)}
             names={more[place.id]?.names}
             lack={lack(place)}
+            onForget={wants?.id === place.id ? () => setWants(null) : null}
             onGive={held ? next => give(place, next) : null}
             action={
               place.state === 'waits' && (
@@ -417,6 +426,7 @@ function Place({
   name,
   names = [],
   lack,
+  onForget,
   action,
   menu,
   onGive
@@ -425,6 +435,8 @@ function Place({
   name: string;
   names?: readonly string[] | undefined;
   lack: ReactNode;
+  /** Takes back the GB asked for and not there; none while nothing was asked. */
+  onForget: (() => void) | null;
   action: ReactNode;
   menu: Parameters<typeof MemberRowMenu>[0]['items'];
   /** None while the plan shares no storage. */
@@ -439,7 +451,12 @@ function Place({
   const last = useRef<ReactNode>(null);
   if (lack) last.current = lack;
   return (
-    <li className="crew-person" data-state={place.state} aria-label={name}>
+    <li
+      className="crew-person"
+      data-state={place.state}
+      aria-label={name}
+      onKeyDown={ownEscape(onForget !== null, () => onForget?.())}
+    >
       <div className="crew-person-row">
         <span className="crew-person-who">
           <strong title={name}>
@@ -522,7 +539,7 @@ function Room({
   const done = () => {
     if (typed === null) return;
     setTyped(null);
-    if (/^\d{1,6}$/u.test(typed.trim())) onGive?.(Number(typed));
+    if (/^\d{1,15}$/u.test(typed.trim())) onGive?.(Number(typed));
   };
   return (
     <div className="crew-person-room">

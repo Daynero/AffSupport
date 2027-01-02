@@ -123,12 +123,15 @@ export function RestitchDefaultsSection({
   teamId,
   client,
   readRow,
-  onManageCrew
+  onManageCrew,
+  onDraftChange
 }: {
   teamId: string;
   client: RestitchDefaultsClient;
   /** Opens the place where the team's files are kept (102), for the head of the team. */
   onManageCrew?: () => void;
+  /** What was changed and not saved: leaving asks first. */
+  onDraftChange?: (state: { dirty: boolean; saving: boolean }) => void;
   /**
    * The space's own row, as saved (071, `restitch/restitch-row.ts`). The space settings pass it;
    * without it the screen reads the effective settings and rebuilds the switches from their
@@ -171,6 +174,9 @@ export function RestitchDefaultsSection({
   const [useOwner, setUseOwner] = useState(cached?.inherits ?? true);
   /** The form as last read, so a refresh underneath never overwrites what the person changed. */
   const formAsRead = useRef<RestitchForm>(form);
+  const dirty = !sameForm(form, formAsRead.current);
+  useEffect(() => onDraftChange?.({ dirty, saving }), [dirty, saving, onDraftChange]);
+  useEffect(() => () => onDraftChange?.({ dirty: false, saving: false }), [onDraftChange]);
   const [switching, setSwitching] = useState(false);
   const preparation = useRestitchPreparation(teamId);
   const r2 = activeTeam?.storageBackend === 'r2';
@@ -343,6 +349,7 @@ export function RestitchDefaultsSection({
       const stored = await (isOwner
         ? client.setRestitchDefaults(teamId, chosen)
         : client.setMemberRestitchDefaults!(teamId, chosen));
+      formAsRead.current = form;
       setDefaults(stored);
       if (leveled) void restitchPoolsStore.refresh(teamId);
       if (client.listRestitchSources) setListing(await client.listRestitchSources(teamId, scope));
@@ -376,7 +383,8 @@ export function RestitchDefaultsSection({
       setUseOwner(checked);
       const effective = await settingsFor(checked);
       setDefaults(effective);
-      setForm(formOf(effective));
+      formAsRead.current = formOf(effective);
+      setForm(formAsRead.current);
       if (client.listRestitchSources) {
         setListing(
           await client.listRestitchSources(teamId, checked && !leveled ? 'owner' : 'self')

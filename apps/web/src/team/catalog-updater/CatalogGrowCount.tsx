@@ -60,10 +60,16 @@ export function CatalogGrowCountChoice({
   // The number last typed comes back when «my number» is chosen again in the same sitting.
   const typed = useRef(draft.mode === 'exact' ? draft.text : '3');
   if (draft.mode === 'exact' && draft.text !== '') typed.current = draft.text;
-  // The field cannot hold a number out of range (it is clamped as typed), so it never says one.
-  const invalid = draft.mode === 'exact' && draft.text !== '' && growCountOf(draft) === undefined;
+  // Clamped as typed, the field is either a number that will do or empty: then it says what will.
+  const exact = draft.mode === 'exact';
+  const invalid = exact && growCountOf(draft) === undefined;
+  const range = t('productCatalogCountInvalid', { max: countMax.text });
   return (
-    <FormField label={t('catalogGrowCountLabel')} help={help} error={error}>
+    <FormField
+      label={t('catalogGrowCountLabel')}
+      help={exact ? [range, help].filter(Boolean).join(' ') : help}
+      error={error ?? (invalid ? range : undefined)}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <SegmentedControl
           label={t('catalogGrowCountLabel')}
@@ -76,7 +82,7 @@ export function CatalogGrowCountChoice({
           ]}
           onChange={mode => onChange(mode === 'random' ? { mode } : { mode, text: typed.current })}
         />
-        {draft.mode === 'exact' && (
+        {exact && (
           <Input
             aria-label={t('catalogGrowCountNumber')}
             aria-invalid={invalid || undefined}

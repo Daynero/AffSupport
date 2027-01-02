@@ -66,6 +66,19 @@ function tsxFiles(dir: string): string[] {
   });
 }
 
+describe('the header of a space', () => {
+  it('shortens the name before a chip, and a chip before its action', () => {
+    expect(block('.team-space-shell-crew')).toMatch(/flex: none;/);
+    const name = rules.filter(
+      ([list]) => list === '.team-space-shell-header > .team-space-shell-identity'
+    );
+    expect(name.some(([, body]) => /flex-shrink: 9999;/.test(body))).toBe(true);
+    expect(readFileSync('apps/web/src/styles/components.css', 'utf8')).toMatch(
+      /\.team-agent-link > \* \+ \* \{\s*flex: none;/
+    );
+  });
+});
+
 describe('page shell width', () => {
   it('grows with the display instead of freezing at a pixel cap', () => {
     const root = block(':root');

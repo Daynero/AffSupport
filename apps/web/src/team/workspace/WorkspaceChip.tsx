@@ -57,7 +57,8 @@ export function WorkspaceChip({
   const body = (
     <>
       {busy && <span className="ui-chip-spinner" aria-hidden="true" />}
-      {children}
+      {/* In an element of its own: a flex row cuts bare words off without the «…». */}
+      {typeof children === 'string' ? <span>{children}</span> : children}
     </>
   );
 

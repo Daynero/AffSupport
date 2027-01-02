@@ -13,6 +13,8 @@ import { teamErrorMessageFor } from '../errors';
 export const GB_STEP = 5;
 /** A plan is sold by this much; the server takes no other sum. */
 const PLAN_STEP = 10;
+/** And no plan has more than this beside what its people bring. */
+const MOST_EXTRA_GB = 10_000;
 
 export const stepUp = (gb: number): number => (Math.floor(gb / GB_STEP) + 1) * GB_STEP;
 export const stepDown = (gb: number): number => (Math.ceil(gb / GB_STEP) - 1) * GB_STEP;
@@ -31,6 +33,14 @@ export function withGb(people: CrewLead, id: string, gb: number): CrewLead {
 /** GB to add to the plan so that `gb` more can be given: whole steps, and none while there is room. */
 export const missingGb = (free: number, gb: number): number =>
   Math.max(0, Math.ceil((gb - Math.max(0, free)) / PLAN_STEP) * PLAN_STEP);
+
+/** The most GB one person can have: all that is free, and all that can still be added to the plan. */
+export const mostGb = ({ pool, free, personGb }: CrewLead, had = 0, newPeople = 0): number =>
+  !pool || !free
+    ? 0
+    : had +
+      Math.max(0, free.gb) +
+      Math.max(0, (pool.people + newPeople) * personGb + MOST_EXTRA_GB - pool.gb);
 
 /**
  * The people of a team. GB move under the hand at once and are sent one after another. A refusal

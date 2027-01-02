@@ -174,6 +174,8 @@ export interface InputNumberProps {
   min?: number;
   max?: number;
   step?: number;
+  /** What is typed stays as typed, between two steps or past the bounds: the screen says what of it. */
+  exact?: boolean;
   size?: UiSize;
   invalid?: boolean;
   disabled?: boolean;
@@ -205,6 +207,7 @@ export function InputNumber({
   min,
   max,
   step,
+  exact = false,
   size = 'md',
   invalid = false,
   disabled,
@@ -223,6 +226,7 @@ export function InputNumber({
       minValue={min}
       maxValue={max}
       step={step}
+      commitBehavior={exact ? 'validate' : 'snap'}
       isDisabled={disabled}
       isInvalid={invalid}
       className={uiClasses('input-number', {
