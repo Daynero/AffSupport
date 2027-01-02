@@ -644,7 +644,7 @@ it('is taken out by its rollback and goes back in', async () => {
   // What was laid on it later comes off first. The last one stays off: it is laid on the bodies of the people
   // of a team, and those are not written again here.
   await db.db.exec(
-    readFileSync('supabase/rollback/20270504100000_a_quiet_place_in_a_team.sql', 'utf8')
+    readFileSync('supabase/rollback/20270504110000_a_quiet_place_in_a_team.sql', 'utf8')
   );
   await without(db, '20270424120000_team_restitch_pools.sql', async () => {
     await db.db.exec(file('rollback'));

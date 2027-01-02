@@ -14,7 +14,7 @@
 -- * The notice of 20270430100000 is told to nobody any more; `crew_spaces.tell` and `crew_told_seen` are left
 --   for the web that still knows them.
 --
--- One column with a default and functions. Reverse: supabase/rollback/20270504100000_a_quiet_place_in_a_team.sql.
+-- One column with a default and functions. Reverse: supabase/rollback/20270504110000_a_quiet_place_in_a_team.sql.
 
 set local lock_timeout = '250ms';
 

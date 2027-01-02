@@ -1,4 +1,4 @@
--- Takes 20270504100000 back: the functions as they were, word for word. Whoever was moved without a word
+-- Takes 20270504110000 back: the functions as they were, word for word. Whoever was moved without a word
 -- would be told of the team at once, so they leave it first, by hand and on purpose:
 --   select private.crew_standing_end(home_id) from private.crew_standing;
 begin;
@@ -207,7 +207,7 @@ $n$)
     body := pg_get_functiondef(one.fn::regprocedure);
     for i in 1..cardinality(one.was) loop
       if array_length(string_to_array(body, one.was[i]), 1) <> 2 then
-        raise exception '% is not the body 20270504100000 left: %', one.fn, one.was[i];
+        raise exception '% is not the body 20270504110000 left: %', one.fn, one.was[i];
       end if;
       body := replace(body, one.was[i], one.now[i]);
     end loop;

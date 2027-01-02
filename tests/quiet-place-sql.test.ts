@@ -5,7 +5,7 @@ import { createTeamTestDb, type TeamTestDb } from './support/team-db';
 import { trialWorld } from './support/team-trial';
 
 /**
- * A space moved into a team without a word (20270504100000) keeps every screen it had. Not a list of the
+ * A space moved into a team without a word (20270504110000) keeps every screen it had. Not a list of the
  * answers somebody thought of: every read a signed-in person may ask of the server with a space in hand, or
  * with nothing, is asked before the move and after it, as the owner and as a member, and compared whole.
  */
@@ -226,7 +226,7 @@ const days = async (one: Somebody) => {
 
 async function world(paid: boolean) {
   at('2027-01-05');
-  db = await createTeamTestDb({ throughMigration: '20270504100001' });
+  db = await createTeamTestDb({ throughMigration: '20270504110001' });
   // New accounts: чарунки come from a plan alone, or no difference would be seen.
   await db.root(
     "update private.ai_settings set legacy_accounts_before = '2020-01-01', no_plan_daily_grant = 5, knowledge_reward_enabled = true"
@@ -322,192 +322,206 @@ const NUMBERS = [
   'private.team_seat_limit($1) #0'
 ];
 
-describe.each(['closed', 'open'])('moved without a word, payments %s', payments => {
-  beforeAll(async () => {
-    await world(payments === 'open');
-  }, 300_000);
-  const known = (name: string) => (payments === 'open' ? SOLD[name]! : []);
-  afterAll(async () => {
-    restoreClock();
-    await db.close();
-  });
-
-  it('asks what the screens ask', () => {
-    expect(reads.length).toBeGreaterThan(80);
-    expect(reads.map(read => read.call)).toEqual(
-      expect.arrayContaining([
-        ...MORE,
-        'billing_overview',
-        'crew_overview',
-        'crew_people',
-        'crew_shares',
-        'get_space_removal_preview',
-        'get_space_storage_summary',
-        'get_team_pool',
-        'list_my_teams_v2',
-        'list_team_audit_events',
-        'my_crew_asks',
-        'restitch_pools',
-        'space_inserts',
-        'team_seats'
-      ])
-    );
-    // The owner of each is answered, not refused: an error twice would be equal too.
-    for (const [name, seen] of Object.entries(before))
-      for (const call of [
-        'get_team_tariff',
-        'crew_people',
-        'space_inserts',
-        'restitch_pools',
-        'team_seats'
-      ])
-        expect(seen[`owner ${call} #0`], `${name} ${call}`).not.toMatch(/^!/);
-  });
-
-  it.each(['solo', 'lead', 'old', 'free'])(
-    'the screens of «%s» are word for word what they were',
-    async name => {
-      const one = people[name]!;
-      await moved(one.team);
-      expect(changed(before[name]!, await screens(one.teams, viewers(one)))).toEqual(known(name));
-    },
-    120_000
-  );
-
-  it('is written into no journal, and the head sees everybody', async () => {
-    expect(await journal()).toEqual([]);
-    const seen = await places();
-    expect(seen.map(one => one.id).sort()).toEqual(
-      [home, ...Object.values(people).map(one => one.team)].sort()
-    );
-    expect(seen.find(one => one.id === people.lead!.team)).toMatchObject({ members: 4, people: 3 });
-    expect(seen.find(one => one.id === people.free!.team)).toMatchObject({ gb: 35, members: 50 });
-  });
-
-  it('what the head changes is the new number, and nothing else', async () => {
-    const { free, lead } = people as Record<string, Somebody>;
-    const give = (team: string, gb: number, members: number) =>
-      asPerson(head, 'public.crew_place_set($1, $2, $3, $4)', [home, team, gb, members]);
-    await give(free!.team, 60, 5);
-    expect(changed(before.free!, await screens(free!.teams, viewers(free!)))).toEqual(
-      [...known('free'), ...NUMBERS].sort()
-    );
-    expect(await value('private.space_capacity_bytes($1)::text', [free!.team])).toBe(`${60 * GB}`);
-    expect(await asPerson(free!.owner, 'public.get_team_tariff($1)', [free!.team])).toMatchObject({
-      seatsTotal: 5,
-      onTeam: null
+// Every screen of everybody is some hundreds of calls: on a busy machine more than the usual five seconds.
+describe.each(['closed', 'open'])(
+  'moved without a word, payments %s',
+  { timeout: 60_000 },
+  payments => {
+    beforeAll(async () => {
+      await world(payments === 'open');
+    }, 300_000);
+    const known = (name: string) => (payments === 'open' ? SOLD[name]! : []);
+    afterAll(async () => {
+      restoreClock();
+      await db.close();
     });
-    await give(lead!.team, 200, 4);
-    expect(
-      JSON.stringify(
-        await asPerson(lead!.owner, 'public.get_space_storage_summary($1)', [lead!.team])
-      )
-    ).toContain(`${200 * GB}`);
-    await give(lead!.team, 120, 4);
-    await give(free!.team, 35, 50);
-    for (const name of ['lead', 'free'])
+
+    it('asks what the screens ask', () => {
+      expect(reads.length).toBeGreaterThan(80);
+      expect(reads.map(read => read.call)).toEqual(
+        expect.arrayContaining([
+          ...MORE,
+          'billing_overview',
+          'crew_overview',
+          'crew_people',
+          'crew_shares',
+          'get_space_removal_preview',
+          'get_space_storage_summary',
+          'get_team_pool',
+          'list_my_teams_v2',
+          'list_team_audit_events',
+          'my_crew_asks',
+          'restitch_pools',
+          'space_inserts',
+          'team_seats'
+        ])
+      );
+      // The owner of each is answered, not refused: an error twice would be equal too.
+      for (const [name, seen] of Object.entries(before))
+        for (const call of [
+          'get_team_tariff',
+          'crew_people',
+          'space_inserts',
+          'restitch_pools',
+          'team_seats'
+        ])
+          expect(seen[`owner ${call} #0`], `${name} ${call}`).not.toMatch(/^!/);
+    });
+
+    it.each(['solo', 'lead', 'old', 'free'])(
+      'the screens of «%s» are word for word what they were',
+      async name => {
+        const one = people[name]!;
+        await moved(one.team);
+        expect(changed(before[name]!, await screens(one.teams, viewers(one)))).toEqual(known(name));
+      },
+      120_000
+    );
+
+    it('is written into no journal, and the head sees everybody', async () => {
+      expect(await journal()).toEqual([]);
+      const seen = await places();
+      expect(seen.map(one => one.id).sort()).toEqual(
+        [home, ...Object.values(people).map(one => one.team)].sort()
+      );
+      expect(seen.find(one => one.id === people.lead!.team)).toMatchObject({
+        members: 4,
+        people: 3
+      });
+      expect(seen.find(one => one.id === people.free!.team)).toMatchObject({ gb: 35, members: 50 });
+    });
+
+    it('what the head changes is the new number, and nothing else', async () => {
+      const { free, lead } = people as Record<string, Somebody>;
+      const give = (team: string, gb: number, members: number) =>
+        asPerson(head, 'public.crew_place_set($1, $2, $3, $4)', [home, team, gb, members]);
+      await give(free!.team, 60, 5);
+      expect(changed(before.free!, await screens(free!.teams, viewers(free!)))).toEqual(
+        [...known('free'), ...NUMBERS].sort()
+      );
+      expect(await value('private.space_capacity_bytes($1)::text', [free!.team])).toBe(
+        `${60 * GB}`
+      );
+      expect(await asPerson(free!.owner, 'public.get_team_tariff($1)', [free!.team])).toMatchObject(
+        {
+          seatsTotal: 5,
+          onTeam: null
+        }
+      );
+      await give(lead!.team, 200, 4);
       expect(
-        changed(before[name]!, await screens(people[name]!.teams, viewers(people[name]!)))
-      ).toEqual(known(name));
-  });
-
-  it('asks for the inserts only when the head does, and then shows that alone', async () => {
-    const one = people.lead!;
-    const was = before.lead!;
-    const now = async () => screens(one.teams, viewers(one));
-    const ask = () => asPerson(head, 'public.crew_set_gives($1, $2, true)', [home, one.team]);
-    const answer = (on: boolean) =>
-      asPerson(one.owner, 'public.crew_answer_gives($1, $2)', [one.team, on]);
-    expect(await refusal(answer(true))).toBe('WRONG_STATE');
-    await ask();
-    const asked = await now();
-    expect(changed(was, asked)).toEqual([...known('lead'), 'owner crew_overview #0'].sort());
-    // They lead their own plan as before, and no word of the other one but the ask.
-    expect(await overview(one.owner, one.team)).toMatchObject({
-      role: 'head',
-      wants: { head: expect.any(String), clips: 1, spaces: 5 }
-    });
-    expect(await overview(one.member, one.team)).toEqual({ role: 'none' });
-    await answer(false);
-    expect(changed(was, await now())).toEqual(known('lead'));
-    // «Give» is the word of the owner: from now on it is a team they know of.
-    await ask();
-    await answer(true);
-    expect(await overview(one.owner, one.team)).toMatchObject({ role: 'joined', gives: 'on' });
-    expect(await asPerson(one.owner, 'public.get_team_tariff($1)', [one.team])).toMatchObject({
-      onTeam: { home: 'Home' }
-    });
-  });
-
-  it('the days are as many two months later, and go on from there off the team', async () => {
-    const then = {
-      solo: [
-        ['2027-02-14', 40, 'active'],
-        ['2027-04-10', 40, 'active']
-      ],
-      old: [
-        ['2027-04-01', 86, 'active'],
-        ['2027-05-26', 86, 'active']
-      ]
-    } as const;
-    for (const name of ['solo', 'old'] as const)
-      expect(await days(people[name]!)).toEqual(then[name][0]);
-    at('2027-03-01');
-    await db.root('select private.crew_sync_due()');
-    await db.root('select private.queue_tariff_notices()');
-    for (const name of ['solo', 'old'] as const) {
-      const one = people[name]!;
-      expect(await days(one), name).toEqual(then[name][1]);
-      // The settings, the payments and the removal say one thing.
-      if (payments === 'open')
-        expect(await subscription(one), name).toMatchObject({
-          endsOn: then[name][1][0],
-          daysLeft: then[name][1][1]
-        });
-      for (const team of one.teams)
-        expect(await value('private.team_workspace_allowed($1)', [team]), name).toBe(true);
-    }
-    expect(
-      await db.root(
-        'select n.kind, n.period_end::text, t.team_id, t.plan_code from public.space_tariff_notices as n join public.space_tariffs as t on t.id = n.tariff_id'
-      )
-    ).toEqual([]);
-    for (const name of ['solo', 'old'] as const)
-      await db.root('select private.crew_drop($1, null)', [people[name]!.team]);
-    for (const name of ['solo', 'old'] as const)
-      expect(await days(people[name]!), name).toEqual(then[name][1]);
-    at('2027-03-02');
-    expect(await days(people.solo!)).toEqual(['2027-04-10', 39, 'active']);
-    // The head pressed for other numbers, and that is in the head's own.
-    expect((await journal()).filter(line => !line.startsWith('Home crew.share'))).toEqual([]);
-  });
-
-  it('goes back in, and the one who was invited is told all as before', async () => {
-    const one = people.solo!;
-    const was = await screens(one.teams, viewers(one));
-    await moved(one.team);
-    expect(changed(was, await screens(one.teams, viewers(one)))).toEqual(known('solo'));
-    await db.root('select private.crew_drop($1, null)', [one.team]);
-    await add(one.team, false);
-    const loud = await screens(one.teams, viewers(one));
-    const told = changed(was, loud);
-    expect(told).toEqual(
-      expect.arrayContaining(
-        ['crew_overview', 'crew_people', 'crew_shares', 'get_team_tariff', 'space_inserts'].map(
-          call => `owner ${call} #0`
+        JSON.stringify(
+          await asPerson(lead!.owner, 'public.get_space_storage_summary($1)', [lead!.team])
         )
-      )
-    );
-    expect(await overview(one.owner, one.team)).toMatchObject({ role: 'joined' });
-    expect(await count("public.team_audit_events where action = 'crew.joined'")).toBeGreaterThan(0);
-  });
+      ).toContain(`${200 * GB}`);
+      await give(lead!.team, 120, 4);
+      await give(free!.team, 35, 50);
+      for (const name of ['lead', 'free'])
+        expect(
+          changed(before[name]!, await screens(people[name]!.teams, viewers(people[name]!)))
+        ).toEqual(known(name));
+    });
 
-  it('is not taken back while somebody would be told by it', async () => {
-    const back = readFileSync(
-      'supabase/rollback/20270504100000_a_quiet_place_in_a_team.sql',
-      'utf8'
-    );
-    expect(await refusal(db.db.exec(back))).toContain('QUIET_PLACES_IN_USE');
-    await db.db.exec('rollback');
-  });
-});
+    it('asks for the inserts only when the head does, and then shows that alone', async () => {
+      const one = people.lead!;
+      const was = before.lead!;
+      const now = async () => screens(one.teams, viewers(one));
+      const ask = () => asPerson(head, 'public.crew_set_gives($1, $2, true)', [home, one.team]);
+      const answer = (on: boolean) =>
+        asPerson(one.owner, 'public.crew_answer_gives($1, $2)', [one.team, on]);
+      expect(await refusal(answer(true))).toBe('WRONG_STATE');
+      await ask();
+      const asked = await now();
+      expect(changed(was, asked)).toEqual([...known('lead'), 'owner crew_overview #0'].sort());
+      // They lead their own plan as before, and no word of the other one but the ask.
+      expect(await overview(one.owner, one.team)).toMatchObject({
+        role: 'head',
+        wants: { head: expect.any(String), clips: 1, spaces: 5 }
+      });
+      expect(await overview(one.member, one.team)).toEqual({ role: 'none' });
+      await answer(false);
+      expect(changed(was, await now())).toEqual(known('lead'));
+      // «Give» is the word of the owner: from now on it is a team they know of.
+      await ask();
+      await answer(true);
+      expect(await overview(one.owner, one.team)).toMatchObject({ role: 'joined', gives: 'on' });
+      expect(await asPerson(one.owner, 'public.get_team_tariff($1)', [one.team])).toMatchObject({
+        onTeam: { home: 'Home' }
+      });
+    });
+
+    it('the days are as many two months later, and go on from there off the team', async () => {
+      const then = {
+        solo: [
+          ['2027-02-14', 40, 'active'],
+          ['2027-04-10', 40, 'active']
+        ],
+        old: [
+          ['2027-04-01', 86, 'active'],
+          ['2027-05-26', 86, 'active']
+        ]
+      } as const;
+      for (const name of ['solo', 'old'] as const)
+        expect(await days(people[name]!)).toEqual(then[name][0]);
+      at('2027-03-01');
+      await db.root('select private.crew_sync_due()');
+      await db.root('select private.queue_tariff_notices()');
+      for (const name of ['solo', 'old'] as const) {
+        const one = people[name]!;
+        expect(await days(one), name).toEqual(then[name][1]);
+        // The settings, the payments and the removal say one thing.
+        if (payments === 'open')
+          expect(await subscription(one), name).toMatchObject({
+            endsOn: then[name][1][0],
+            daysLeft: then[name][1][1]
+          });
+        for (const team of one.teams)
+          expect(await value('private.team_workspace_allowed($1)', [team]), name).toBe(true);
+      }
+      expect(
+        await db.root(
+          'select n.kind, n.period_end::text, t.team_id, t.plan_code from public.space_tariff_notices as n join public.space_tariffs as t on t.id = n.tariff_id'
+        )
+      ).toEqual([]);
+      for (const name of ['solo', 'old'] as const)
+        await db.root('select private.crew_drop($1, null)', [people[name]!.team]);
+      for (const name of ['solo', 'old'] as const)
+        expect(await days(people[name]!), name).toEqual(then[name][1]);
+      at('2027-03-02');
+      expect(await days(people.solo!)).toEqual(['2027-04-10', 39, 'active']);
+      // The head pressed for other numbers, and that is in the head's own.
+      expect((await journal()).filter(line => !line.startsWith('Home crew.share'))).toEqual([]);
+    });
+
+    it('goes back in, and the one who was invited is told all as before', async () => {
+      const one = people.solo!;
+      const was = await screens(one.teams, viewers(one));
+      await moved(one.team);
+      expect(changed(was, await screens(one.teams, viewers(one)))).toEqual(known('solo'));
+      await db.root('select private.crew_drop($1, null)', [one.team]);
+      await add(one.team, false);
+      const loud = await screens(one.teams, viewers(one));
+      const told = changed(was, loud);
+      expect(told).toEqual(
+        expect.arrayContaining(
+          ['crew_overview', 'crew_people', 'crew_shares', 'get_team_tariff', 'space_inserts'].map(
+            call => `owner ${call} #0`
+          )
+        )
+      );
+      expect(await overview(one.owner, one.team)).toMatchObject({ role: 'joined' });
+      expect(await count("public.team_audit_events where action = 'crew.joined'")).toBeGreaterThan(
+        0
+      );
+    });
+
+    it('is not taken back while somebody would be told by it', async () => {
+      const back = readFileSync(
+        'supabase/rollback/20270504110000_a_quiet_place_in_a_team.sql',
+        'utf8'
+      );
+      expect(await refusal(db.db.exec(back))).toContain('QUIET_PLACES_IN_USE');
+      await db.db.exec('rollback');
+    });
+  }
+);

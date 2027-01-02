@@ -453,7 +453,7 @@ it('is taken out by its rollback and goes back in', async () => {
   const pools = '20270424120000_team_restitch_pools';
   const people = '20270430100000_team_people';
   const places = '20270430110000_team_people_places';
-  const quiet = '20270504100000_a_quiet_place_in_a_team';
+  const quiet = '20270504110000_a_quiet_place_in_a_team';
   const file = (path: string, name: string) => readFileSync(`supabase/${path}/${name}.sql`, 'utf8');
   const covered = () => one('select private.task_cleanup_coverage_verified() as v');
   expect(await covered()).toBe(true);
