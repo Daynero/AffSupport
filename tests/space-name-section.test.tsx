@@ -45,6 +45,20 @@ describe('renaming a space', () => {
     expect(await screen.findByRole('heading', { name: 'Nutra PL' })).toBeTruthy();
   });
 
+  it('takes the typed name back on Escape, and leaves the next one to the window', () => {
+    renderSection(vi.fn());
+    const outside = vi.fn();
+    window.addEventListener('keydown', outside);
+    const field = screen.getByLabelText<HTMLInputElement>('Space name');
+    fireEvent.change(field, { target: { value: 'Other' } });
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(field.value).toBe(team.name);
+    expect(outside).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(outside).toHaveBeenCalledTimes(1);
+    window.removeEventListener('keydown', outside);
+  });
+
   it('says so when another of your spaces has the name', async () => {
     renderSection(vi.fn().mockRejectedValue(new TeamApiError('NAME_CONFLICT', false)));
     fireEvent.change(screen.getByLabelText('Space name'), { target: { value: 'Other' } });

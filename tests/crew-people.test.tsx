@@ -9,6 +9,7 @@ import { TeamApiError } from '../apps/web/src/api/team';
 import { crewApi } from '../apps/web/src/api/team-inserts';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
+import { Modal } from '../apps/web/src/components/ui/index';
 import { SpaceCrew } from '../apps/web/src/team/crew/SpaceCrew';
 import { missingGb, stepDown, stepUp } from '../apps/web/src/team/crew/useCrewPeople';
 import { adminAuthStub } from './support/auth-stub';
@@ -341,6 +342,30 @@ describe('a person added to the team', () => {
   });
 });
 
+describe('Escape', () => {
+  it('closes the form of a new person, and the window around it only on the next one', async () => {
+    const onClose = vi.fn();
+    const server = crewServer(places());
+    render(
+      <ToastProvider>
+        <Modal title="Settings" onClose={onClose}>
+          <SpaceCrew teamId={HOME} crew={crewOf(server.lead().places)} client={server.client} />
+        </Modal>
+      </ToastProvider>
+    );
+    await row('Ann');
+    press('Add a person');
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Email (Google account)' }),
+      'a{Escape}'
+    );
+    expect(screen.queryByRole('form', { name: 'Add a person' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the menu of a person', () => {
   const choose = async (name: string, item: string | RegExp) => {
     fireEvent.click((await row(name)).getByRole('button', { name: `Actions: ${name}` }));
@@ -410,6 +435,43 @@ describe('the menu of a person', () => {
     await userEvent.clear(number);
     await userEvent.type(number, '7{Enter}');
     await waitFor(() => expect(server.calls.at(-1)).toEqual(['set', HOME, 'b', { members: 7 }]));
+  });
+
+  it('keeps the window and the address typed in it when the server says no', async () => {
+    const server = waiting();
+    const set = vi.fn().mockRejectedValue(new TeamApiError('CREW_ASKED', false));
+    show(server, { ...server.client, set });
+    await choose('late@example.com', 'Change the email');
+    const field = await screen.findByRole('textbox', { name: 'Email (Google account)' });
+    await userEvent.clear(field);
+    await userEvent.type(field, 'other@example.com{Enter}');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toBeTruthy();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect((field as HTMLInputElement).value).toBe('other@example.com');
+    set.mockImplementation(server.client.set);
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await row('other@example.com');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('offers nothing that a plan which shares no storage would refuse, and says why', async () => {
+    const server = crewServer(
+      [
+        { ...places()[0]!, gb: null },
+        { ...places()[1]!, gb: null },
+        crewPlace(ASK, { state: 'waits', email: 'late@example.com', person: '', space: '' })
+      ],
+      { held: false }
+    );
+    show(server);
+    const late = await row('late@example.com');
+    expect(late.getByText(/^30\sGB$/u)).toBeTruthy();
+    expect(late.queryByRole('button', { name: /storage/iu })).toBeNull();
+    expect(screen.getByText(/^This plan does not share storage now/u)).toBeTruthy();
+    fireEvent.click(late.getByRole('button', { name: 'Actions: late@example.com' }));
+    expect(await screen.findByRole('menuitem', { name: 'Cancel the invitation' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Change the email' })).toBeNull();
   });
 
   it('takes nobody off who is the head, and says no limit there is not', async () => {

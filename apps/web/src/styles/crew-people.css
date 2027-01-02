@@ -101,6 +101,7 @@
   align-items: center;
   gap: 0 var(--space-2);
   min-width: 0;
+  font-size: var(--text-caption);
 }
 /* A button without a plate reads as the words around it, and begins where they do. */
 .crew-person-gb > .ui-button,

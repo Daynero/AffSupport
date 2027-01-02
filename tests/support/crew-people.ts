@@ -30,11 +30,15 @@ export function crewServer(places: CrewPlace[], plan: Partial<CrewLead> = {}) {
     stays: true,
     personGb: 30,
     ...plan,
-    pool,
-    free: {
-      gb: pool.gb - list.reduce((sum, { gb }) => sum + (gb ?? 0), 0),
-      people: pool.people - list.length
-    },
+    // A plan that is not shared now has no numbers, and lets nothing be changed.
+    pool: plan.held === false ? null : pool,
+    free:
+      plan.held === false
+        ? null
+        : {
+            gb: pool.gb - list.reduce((sum, { gb }) => sum + (gb ?? 0), 0),
+            people: pool.people - list.length
+          },
     places: list
   });
   const put = (id: string, change: Partial<CrewPlace>) => {
@@ -55,6 +59,7 @@ export function crewServer(places: CrewPlace[], plan: Partial<CrewLead> = {}) {
     },
     set: async (home, id, change) => {
       calls.push(['set', home, id, change]);
+      if (plan.held === false) throw new TeamApiError('WRONG_STATE', false);
       put(id, change);
       return lead();
     },

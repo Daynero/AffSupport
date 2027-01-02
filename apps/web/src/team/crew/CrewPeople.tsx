@@ -121,7 +121,7 @@ export function CrewPeople({
   const [renaming, setRenaming] = useState<CrewPlace | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const places = useOrder(people.places);
-  const { pool, free } = people;
+  const { pool, free, held } = people;
   const room = Math.max(0, free?.gb ?? 0);
 
   const nameOf = (place: CrewPlace) =>
@@ -240,6 +240,9 @@ export function CrewPeople({
           </span>
         </p>
       )}
+      {!held && places.some(place => place.state !== 'head') && (
+        <p className="crew-people-sum">{t('crewNotHeld')}</p>
+      )}
       {adding && (
         <AddPerson
           people={people}
@@ -293,7 +296,7 @@ export function CrewPeople({
             name={nameOf(place)}
             names={more[place.id]?.names}
             lack={lack(place)}
-            onGive={next => give(place, next)}
+            onGive={held ? next => give(place, next) : null}
             action={
               place.state === 'waits' && (
                 <Button
@@ -310,12 +313,16 @@ export function CrewPeople({
             menu={
               place.state === 'waits'
                 ? [
-                    {
-                      id: 'email',
-                      label: t('crewChangeEmail'),
-                      icon: icon(Mail),
-                      onSelect: () => setRenaming(place)
-                    },
+                    ...(held
+                      ? [
+                          {
+                            id: 'email',
+                            label: t('crewChangeEmail'),
+                            icon: icon(Mail),
+                            onSelect: () => setRenaming(place)
+                          }
+                        ]
+                      : []),
                     {
                       id: 'back',
                       label: t('crewTakeBack'),
@@ -325,7 +332,7 @@ export function CrewPeople({
                     }
                   ]
                 : [
-                    ...(place.members === null || !people.held
+                    ...(place.members === null || !held
                       ? []
                       : [
                           {
@@ -363,7 +370,7 @@ export function CrewPeople({
         ))}
       </ul>
       {shown.length === 0 && <p className="crew-people-none">{t('crewNobodyFound')}</p>}
-      {problem && (
+      {problem && !limiting && !renaming && (
         <Alert color="error" live="alert">
           {problem}
         </Alert>
@@ -387,6 +394,7 @@ export function CrewPeople({
           members={limiting.members ?? 1}
           least={Math.max(1, limiting.people)}
           most={limiting.mostMembers}
+          problem={problem}
           onClose={() => setLimiting(null)}
           onSave={members => hands.change(limiting.id, { members })}
         />
@@ -395,6 +403,7 @@ export function CrewPeople({
         <EmailDialog
           email={renaming.email}
           ownEmail={ownEmail}
+          problem={problem}
           onClose={() => setRenaming(null)}
           onSave={email => hands.change(renaming.id, { email })}
         />
@@ -418,7 +427,8 @@ function Place({
   lack: ReactNode;
   action: ReactNode;
   menu: Parameters<typeof MemberRowMenu>[0]['items'];
-  onGive(gb: number): void;
+  /** None while the plan shares no storage. */
+  onGive: ((gb: number) => void) | null;
 }) {
   const { t, count } = usePoolWords();
   const [open, setOpen] = useState(false);
@@ -501,7 +511,8 @@ function Room({
   name: string;
   gb: number;
   full: boolean;
-  onGive(gb: number): void;
+  /** None while the plan shares no storage. */
+  onGive: ((gb: number) => void) | null;
 }) {
   const { t, gb: gbText, count } = usePoolWords();
   const [typed, setTyped] = useState<string | null>(null);
@@ -511,12 +522,16 @@ function Room({
   const done = () => {
     if (typed === null) return;
     setTyped(null);
-    if (/^\d{1,6}$/u.test(typed.trim())) onGive(Number(typed));
+    if (/^\d{1,6}$/u.test(typed.trim())) onGive?.(Number(typed));
   };
   return (
     <div className="crew-person-room">
       <div className="crew-person-gb">
-        {typed === null ? (
+        {!onGive ? (
+          <span>
+            {waits ? gbText(gb) : t('crewUsedOf', { used: count(used), total: count(gb) })}
+          </span>
+        ) : typed === null ? (
           <Button
             size="xs"
             variant="ghost"
@@ -566,25 +581,27 @@ function Room({
           value={share(place) * 100}
         />
       )}
-      <span className="crew-person-step">
-        <IconButton
-          size="sm"
-          variant="ghost"
-          label={t('crewStorageLess', { name })}
-          disabled={gb <= least}
-          onClick={() => onGive(Math.max(least, stepDown(gb)))}
-        >
-          {icon(Minus)}
-        </IconButton>
-        <IconButton
-          size="sm"
-          variant="ghost"
-          label={t('crewStorageMore', { name })}
-          onClick={() => onGive(stepUp(gb))}
-        >
-          {icon(Plus)}
-        </IconButton>
-      </span>
+      {onGive && (
+        <span className="crew-person-step">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label={t('crewStorageLess', { name })}
+            disabled={gb <= least}
+            onClick={() => onGive(Math.max(least, stepDown(gb)))}
+          >
+            {icon(Minus)}
+          </IconButton>
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label={t('crewStorageMore', { name })}
+            onClick={() => onGive(stepUp(gb))}
+          >
+            {icon(Plus)}
+          </IconButton>
+        </span>
+      )}
     </div>
   );
 }

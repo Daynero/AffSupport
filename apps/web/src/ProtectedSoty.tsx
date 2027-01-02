@@ -14,6 +14,7 @@ import { ToolDeck } from './tools/ToolDeck';
 import { useToolActive } from './tools/tool-active';
 import { useI18n } from './i18n';
 import { navigateTo, registerRoutePreparer } from './lib/navigation';
+import { windowInAddress } from './lib/window-in-address';
 import { useInstallHandoff } from './lib/install-handoff';
 import { recoverableLazy } from './lib/recoverable-lazy';
 import { HintLayer, RouteSkeleton } from './components/ui/index';
@@ -127,8 +128,9 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
               </TeamProvider>
             </AgentLockProvider>
           </UpdateCenter>
-          {/* A person who came to pay pays first: the welcome waits for the next screen. */}
-          {!path.startsWith('/billing') && <ProfileOnboarding />}
+          {/* A person who came to pay pays first, and a window the address opened is closed
+              first: the welcome waits for the next screen. */}
+          {!path.startsWith('/billing') && !windowInAddress(route) && <ProfileOnboarding />}
         </ReleaseTesterGate>
         <NextChannelBadge />
       </PowerProvider>

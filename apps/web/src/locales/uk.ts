@@ -6642,6 +6642,7 @@ export const uk: Record<keyof typeof en, string> = {
   crewInSpaceNames: 'Учасників: {count}. Простір {name}',
   crewFree: 'Вільно {gb}',
   crewShort: 'Бракує {gb}',
+  crewNotHeld: 'Зараз тариф не ділить пам’ять між людьми. ГБ та email змінити не можна.',
   crewGiveMore: 'Додати {gb}',
   crewBuyStorage: 'Докупити {gb}',
   crewBuySeat: 'Докупити місце',

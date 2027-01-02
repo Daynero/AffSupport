@@ -3,6 +3,7 @@ import { Copy } from 'lucide-react';
 import type { CrewAmount, CrewLead } from '../../api/crew-people';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, Collapse, Input, InputNumber, Modal } from '../../components/ui/index';
+import { ownEscape } from '../../lib/own-escape';
 import { teamErrorMessageFor } from '../errors';
 import { usePoolWords } from '../pool/usePoolWords';
 import { GB_STEP, missingGb } from './useCrewPeople';
@@ -110,6 +111,7 @@ export function AddPerson({
       className="crew-add"
       noValidate
       aria-label={t('crewAddPerson')}
+      onKeyDown={ownEscape(true, onCancel)}
       onSubmit={event => {
         event.preventDefault();
         void send();
@@ -174,12 +176,14 @@ export function AddPerson({
 function SmallDialog({
   title,
   busy,
+  refused,
   onClose,
   onSave,
   children
 }: {
   title: string;
   busy: boolean;
+  refused: string | null;
   onClose(): void;
   onSave(): void;
   children: ReactNode;
@@ -196,6 +200,11 @@ function SmallDialog({
         }}
       >
         {children}
+        {refused && (
+          <p className="crew-field-wrong" role="alert">
+            {refused}
+          </p>
+        )}
         <div className="crew-add-foot">
           <Button type="submit" loading={busy}>
             {t('crewSave')}
@@ -209,15 +218,19 @@ function SmallDialog({
   );
 }
 
-/** Saves and closes; what the server refused is said by the list under it. */
-function useSaving(onClose: () => void) {
+/** Saves and closes; refused, it stays with what was typed and says why. */
+function useSaving(problem: string | null, onClose: () => void) {
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   return {
     busy,
-    save: async (make: () => Promise<unknown>) => {
+    refused: failed ? problem : null,
+    save: async (make: () => Promise<boolean>) => {
       setBusy(true);
-      await make();
-      onClose();
+      const done = await make();
+      setBusy(false);
+      setFailed(!done);
+      if (done) onClose();
     }
   };
 }
@@ -228,6 +241,7 @@ export function MembersDialog({
   members,
   least,
   most,
+  problem,
   onSave,
   onClose
 }: {
@@ -236,17 +250,20 @@ export function MembersDialog({
   least: number;
   /** Of the plan; null where only the product limits it. */
   most: number | null;
-  onSave(members: number): Promise<unknown>;
+  /** What the server said no with. */
+  problem: string | null;
+  onSave(members: number): Promise<boolean>;
   onClose(): void;
 }) {
   const { t } = usePoolWords();
   const titleId = useId();
   const [value, setValue] = useState(members);
-  const { busy, save } = useSaving(onClose);
+  const { busy, refused, save } = useSaving(problem, onClose);
   return (
     <SmallDialog
       title={t('crewSpaceMembersTitle')}
       busy={busy}
+      refused={refused}
       onClose={onClose}
       onSave={() => (value === members ? onClose() : void save(() => onSave(value)))}
     >
@@ -270,21 +287,24 @@ export function MembersDialog({
 export function EmailDialog({
   email,
   ownEmail,
+  problem,
   onSave,
   onClose
 }: {
   email: string;
   ownEmail: string | null;
-  onSave(email: string): Promise<unknown>;
+  problem: string | null;
+  onSave(email: string): Promise<boolean>;
   onClose(): void;
 }) {
   const { t } = usePoolWords();
   const field = useEmail(email, ownEmail);
-  const { busy, save } = useSaving(onClose);
+  const { busy, refused, save } = useSaving(problem, onClose);
   return (
     <SmallDialog
       title={t('crewChangeEmail')}
       busy={busy}
+      refused={refused}
       onClose={onClose}
       onSave={() => {
         const to = field.check();

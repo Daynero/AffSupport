@@ -6671,6 +6671,7 @@ export const en = {
   crewInSpaceNames: 'Members: {count}. Space {name}',
   crewFree: '{gb} free',
   crewShort: '{gb} short',
+  crewNotHeld: 'This plan does not share storage now. GB and emails cannot be changed.',
   crewGiveMore: 'Add {gb}',
   crewBuyStorage: 'Buy {gb}',
   crewBuySeat: 'Buy a seat',

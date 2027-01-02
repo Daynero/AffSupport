@@ -36,6 +36,7 @@ import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { crossfadePart } from '../../lib/auto-crossfade';
 import { teamApi } from '../../api/team';
+import { ownEscape } from '../../lib/own-escape';
 import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
 import { agentCountKey, taskCountKey } from '../accounts/plural';
@@ -322,7 +323,11 @@ export function TaskLabelsSection({
       }
     >
       {(canEdit || editLost) && (
-        <form className="team-task-labels-create" onSubmit={event => void create(event)}>
+        <form
+          className="team-task-labels-create"
+          onSubmit={event => void create(event)}
+          onKeyDown={ownEscape(name !== '', () => setName(''))}
+        >
           <label className="team-task-labels-name">
             <span>{t('teamTaskTagName')}</span>
             <Input

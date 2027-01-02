@@ -92,6 +92,24 @@ describe('space preferences', () => {
     expect(api.setTaskProgressMaxDefault).not.toHaveBeenCalled();
   });
 
+  it('takes the typed maximum back on Escape without writing it or closing the window', async () => {
+    const user = userEvent.setup();
+    const api = client();
+    wrap(api);
+    const outside = vi.fn();
+    window.addEventListener('keydown', outside);
+    const field = await screen.findByLabelText<HTMLInputElement>('Slider maximum in new tasks');
+    await user.clear(field);
+    await user.type(field, '250');
+    outside.mockClear();
+    await user.keyboard('{Escape}');
+    expect(field.value).toBe('100');
+    expect(outside).not.toHaveBeenCalled();
+    await user.tab();
+    expect(api.setTaskProgressMaxDefault).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', outside);
+  });
+
   it('keeps a refused transcript choice and says so', async () => {
     const user = userEvent.setup();
     const api = client({

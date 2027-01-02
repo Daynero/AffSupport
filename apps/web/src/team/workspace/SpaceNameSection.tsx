@@ -4,6 +4,7 @@ import { Button, FormField, Input } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { TeamApiError } from '../../api/team';
+import { ownEscape } from '../../lib/own-escape';
 import { teamErrorMessageFor } from '../errors';
 import { useTeam } from '../TeamContext';
 import { SettingsSection } from './SettingsSection';
@@ -52,6 +53,10 @@ export function SpaceNameSection({ teamId, client }: { teamId: string; client: S
     <SettingsSection icon={PencilLine} titleId={titleId} title={t('teamRenameTitle')}>
       <form
         className="team-space-name-form"
+        onKeyDown={ownEscape(name !== current, () => {
+          setName(current);
+          setConflict(false);
+        })}
         onSubmit={event => {
           event.preventDefault();
           void save();

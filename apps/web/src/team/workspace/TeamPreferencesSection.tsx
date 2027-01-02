@@ -11,6 +11,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { FileText, ListChecks } from 'lucide-react';
 import { FormField, Input, Select } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
+import { ownEscape } from '../../lib/own-escape';
 import { useTeam } from '../TeamContext';
 import { SaveStateWord, useSaveState } from './SaveStateWord';
 import { SettingsSection } from './SettingsSection';
@@ -160,6 +161,10 @@ export function TeamPreferencesSection({
                   event.preventDefault();
                   saveProgress();
                 }
+                ownEscape(progressMax !== storedMax.current, () => {
+                  setProgressMax(storedMax.current);
+                  setProgressInvalid(false);
+                })(event);
               }}
             />
           </FormField>

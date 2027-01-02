@@ -251,6 +251,15 @@ describe('the dictionary in settings', () => {
     wrap(<TaskLabelsSection teamId={TEAM_ID} client={api} />);
 
     await screen.findByText('Hot');
+    // Escape empties the name first; the window around it does not hear that one.
+    const outside = vi.fn();
+    window.addEventListener('keydown', outside);
+    await user.type(screen.getByLabelText('Name'), 'Warm');
+    outside.mockClear();
+    await user.keyboard('{Escape}');
+    expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('');
+    expect(outside).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', outside);
     await user.type(screen.getByLabelText('Name'), 'Cold');
     await user.click(screen.getByRole('radio', { name: 'Blue' }));
     await user.click(screen.getByRole('button', { name: /Add tag/u }));
