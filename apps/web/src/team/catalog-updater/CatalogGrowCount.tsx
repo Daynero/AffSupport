@@ -85,7 +85,7 @@ export function CatalogGrowCountChoice({
         {exact && (
           <Input
             aria-label={t('catalogGrowCountNumber')}
-            aria-invalid={invalid || undefined}
+            invalid={invalid}
             width="narrow"
             inputMode="numeric"
             value={draft.text}
