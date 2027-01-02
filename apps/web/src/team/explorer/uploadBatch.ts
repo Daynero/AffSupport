@@ -36,11 +36,17 @@ type Sent = Pick<WorkspaceOperationItem, 'relativePath' | 'state' | 'errorCode'>
 /** Passed over by the person, not stopped by a fault. */
 const passedOver = (item: Sent) => item.state === 'skipped' && !item.errorCode;
 
+/** Still only on this computer: it failed, or its folder could not be made. */
+const notUp = (item: Sent) => item.state !== 'succeeded' && !passedOver(item);
+
 /** The names of the files that did not go up. */
 export function missingOf(files: readonly Sent[]): string[] {
-  return files
-    .filter(item => item.state !== 'succeeded' && !passedOver(item))
-    .map(item => item.relativePath.split('/').at(-1)!);
+  return files.filter(notUp).map(item => item.relativePath.split('/').at(-1)!);
+}
+
+/** What «Retry» leaves alone: everything that went up or was passed over. */
+export function settledOf(items: readonly Sent[]): Set<string> {
+  return new Set(items.filter(item => !notUp(item)).map(item => item.relativePath));
 }
 
 /**

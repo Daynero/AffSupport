@@ -26,7 +26,7 @@ import {
 import { translate } from '../apps/web/src/i18n';
 import { MATERIAL_ACTION_SURFACES } from '../apps/web/src/team/materials/materialActionAnalytics';
 import { uploadTeamFile } from '../apps/web/src/team/catalog/material-actions-client';
-import { TeamApiError } from '../apps/web/src/api/team';
+import { teamApi, TeamApiError } from '../apps/web/src/api/team';
 import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 import { teamPoolApi } from '../apps/web/src/api/team-pool';
 import { teamErrorMessageFor } from '../apps/web/src/team/errors';
@@ -358,6 +358,57 @@ describe('a batch the connection broke', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Repeat' }));
     expect(await screen.findByText('Uploaded 2 files')).toBeTruthy();
     expect(sent().sort()).toEqual(['clip 4.png', 'clip 7.png']);
+  });
+
+  it('counts the files of a folder that could not be made, when «Retry» brings them', async () => {
+    vi.mocked(uploadTeamFile).mockImplementation(async input => ok(input));
+    const folder = vi
+      .spyOn(teamApi, 'ensureUploadFolder')
+      .mockRejectedValueOnce(new TeamApiError('TEAM_CONFLICT', false))
+      .mockResolvedValue({
+        folderId: 'made',
+        materialId: 'made',
+        name: 'pack',
+        created: true
+      } as never);
+    const leaf = (file: File) => ({
+      name: file.name,
+      isFile: true,
+      isDirectory: false,
+      file: (give: (value: File) => void) => give(file)
+    });
+    const pack = () => {
+      const batches = [files.slice(1, 3).map(leaf), []];
+      return {
+        name: 'pack',
+        isFile: false,
+        isDirectory: true,
+        createReader: () => ({
+          readEntries: (give: (entries: unknown[]) => void) => give(batches.shift() ?? [])
+        })
+      };
+    };
+    render(shell(true, true, journal()));
+    await waitFor(() => expect(document.querySelector('.team-explorer-dropzone')).toBeTruthy());
+    fireEvent.drop(document.querySelector('.team-explorer-dropzone')!, {
+      dataTransfer: {
+        types: ['Files'],
+        files: [],
+        items: [leaf(files[0]!), pack()].map(entry => ({
+          kind: 'file',
+          getAsFile: () => null,
+          webkitGetAsEntry: () => entry
+        }))
+      }
+    });
+    expect(
+      await screen.findByText('Uploaded 1 of 3. Not uploaded: clip 1.png, clip 2.png')
+    ).toBeTruthy();
+    vi.mocked(uploadTeamFile).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Repeat' }));
+    expect(await screen.findByText('Uploaded 2 files')).toBeTruthy();
+    expect(sent().sort()).toEqual(['clip 1.png', 'clip 2.png']);
+    folder.mockRestore();
   });
 
   it('does not send the rest to wait once the server is known to be gone', async () => {

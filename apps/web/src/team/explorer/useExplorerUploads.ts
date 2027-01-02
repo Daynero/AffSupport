@@ -40,7 +40,7 @@ import type { UploadFile } from './ExplorerDropZone';
 import type { ExplorerShellClient } from './ExplorerShell';
 import { isVideoUpload } from './uploadVideoChoice';
 import { prepareTrimmedUpload } from './trimmedUpload';
-import { failedReason, missingOf, tallyOf } from './uploadBatch';
+import { failedReason, missingOf, settledOf, tallyOf } from './uploadBatch';
 import { useUploadVideoQuestion } from './useUploadVideoQuestion';
 import { roomAfterUpload, roomForUpload } from './uploadRoom';
 import { usePendingUploads } from './usePendingUploads';
@@ -638,9 +638,7 @@ export function useExplorerUploads({
         };
         /** «Retry»: the same group again, which sends only what did not go up. */
         const again = async (group: WorkspaceOperationGroup) => {
-          const done = new Set(
-            group.items.filter(item => item.state !== 'failed').map(item => item.relativePath)
-          );
+          const done = settledOf(group.items);
           setUploading(count => count + 1);
           try {
             await tell(
